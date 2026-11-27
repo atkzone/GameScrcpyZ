@@ -563,6 +563,7 @@ public:
 - `up`：只执行「上传 / 删除远端」两类动作；遇到表 2/7/9/10 的下载或删除本地动作 → 跳过并在报告记 `skipped (one-way up)`。
 - `down`：对称处理。
 - 冲突在单向模式下仍按冲突处理（保护数据），不静默覆盖；用户可在报告里一键"以本地为准/以远端为准"重跑。
+- **实现偏差**：表 10/12 不造冲突副本，按"保护性下载 / 上传"执行；表 4 与 9.5 的命名冲突统一取 9.5。理由见 9.11。
 
 ### 9.5 冲突
 
@@ -610,6 +611,29 @@ public:
 - `tests/unit/app/FolderSyncLockTests.cpp`：运行锁互斥、陈旧锁 24 h 后接管。
 - `tests/integration/app/FolderSyncAdbTests.cpp`（需 `GS_ADB_TEST_SERIAL`）：真实设备上跑 8 个场景——新增、修改、删除、冲突、只读属性、mtime 保留、锁定文件跳过、取消。
 - 测试夹具：`tests/fakes` 里新增 `FakeFileTree`（内存树 + 可注入 mtime/mode），**不要**在单测里连真机。
+
+### 9.11 落地情况（P6，纯引擎，无 UI）
+
+这一轮只做"能算的部分"，一行 adb 也没有盲改——本机没有 Qt6 与编译器，真机执行这一层必须等环境就绪。
+
+| 文件 | 内容 |
+|---|---|
+| `FolderSync.h/.cpp` | `SyncDirection` / `SyncDeletePolicy`、`SyncEntry` / `SyncTree`、`SyncPair`、`cleanSync*Root`、`**` 匹配器、`folder-sync.json` 读写（`QSaveFile`）、模式 ⇄ `std::filesystem::perms`、`chmod` / `touch` 命令、隔离区路径 |
+| `FolderSyncPlan.h/.cpp` | 9.4 决策表、方向过滤、删除策略、冲突文件命名、报告计数 |
+| `FolderSyncState.h/.cpp` | 基线结构、读写与截断、`recordSynced` |
+| `FolderSyncScan.h/.cpp` | 本地遍历（`std::filesystem`）、远端遍历（`SyncLister` 回调）、过滤/深度/条目上限 |
+| `FolderSyncLock.h/.cpp` | 进程内 `SyncRunGuard`、`.gamescrcpy-sync.lock` 标记、24 h 陈旧判定 |
+
+**与前面章节的偏差（实现里都有注释，这里记账）**：
+
+1. **9.4 表第 10/12 行不产生冲突副本。** 这两行只剩一份数据（另一侧删了），若按"冲突"执行会凭空造一份 `sync-conflict-*`，而其实只要把活着的那份拉回来（10）或推回去（12）。实现里它们是 `Pull` + `remote-changed-local-deleted` / `Push` + `local-changed-remote-deleted`，报告仍归"保数据"一类。
+2. **9.4 表第 4 行与 9.5 的命名规则互相矛盾**（表说"保留远端原名"、9.5 说"本地优先保留原名"）。统一按 9.5：本地保留原名，远端那份另存 `sync-conflict-remote-*`。
+3. **目录不比较 mtime。** 写子文件会改目录 mtime，比较它等于每轮都"有变化"。`syncEntriesAgree` 对两个目录只比"都是目录"。
+4. **配置与基线用 `QSaveFile` 落盘**，不是 `platform::AtomicFile`：前者本来就是"写临时文件再改名"，与 `FileBookmarks` 同一套，且不必给测试目标多接一个库。
+5. **`touch -t` 前加 `TZ=UTC`。** `touch -t` 按设备本地时区解释时间戳，不加会把 mtime 挪几个小时，基线与真机永远对不上。
+6. **`SyncRunGuard` 与标记文件分工。** 前者管同进程双击，后者管另一个 session；标记读不出来时按"陈旧"处理（宁可让用户确认一次，也不要一个坏字节把目录永久锁死）。
+
+**没做（P7 及以后）**：`FolderSyncRunner` 队列、真正的 push/pull、隔离区搬移、报告 JSON 落盘、UI 与胶囊按钮。这些都必须能编译、能连真机才敢动。
 
 ---
 
@@ -690,7 +714,7 @@ public:
 | P3 | 文件管理基础（**已实施**） | 收藏/常驻/上次目录/右上角菜单 | `FileBookmarksTests` 全绿（本机未跑）；手动：重启程序后回到上次目录 |
 | P4 | 多标签 + 分栏（**已实施**，跨窗格拖拽待做） | `FilePanes` 状态层与持久化、双 `PhoneFiles` 实例、标签条、`FilesWorkspace` 分栏容器与分隔条 | 标签恢复、上限 12、方向切换不丢、两窗格互不影响（单测）；跨窗格拖拽未做 |
 | P5 | Android/data 直连（**已实施**，Shizuku 待 P9） | 快捷跳转（`More` 菜单）、`classifyListing` 能力探测、`FileAccessMemo` 记忆、`PhoneFiles::alert` 降级文案、`AdbFileBackend` 单一入口 | `PhoneFileBackendTests` 全绿（本机未跑）；三种机型矩阵（Android 11/13/15）手动待做 |
-| P6 | 同步引擎 | 扫描、基线、三方对比、冲突、锁、属性、隔离区 | 决策表 40+ 断言；真机 8 场景 |
+| P6 | 同步引擎（**核心已实施**） | 决策表、基线、两端扫描、运行锁、属性映射与隔离区路径；执行器、报告落盘、UI 属 P7 | 决策表 98 断言、配置 105、基线 45、扫描 42、锁 21（均未跑）；真机 8 场景待做 |
 | P7 | 同步 UI + 胶囊按钮 | `FolderSyncPage`、`FolderSyncDialog`、`StatusCapsule` 插槽、批量与报告 | 多选批量、取消、报告可读、胶囊按钮可达 |
 | P8 | 收尾 | 帮助文档（`src/app/help/zh_CN/*.md` + `index.json`）、i18n 补全、`CHANGELOG.md`、性能与内存自查 | 门禁全绿 + 帮助里能查到新功能 |
 | P9（可选） | Shizuku 路线 | 协议 `0x2xxx` + 能力位 14 + companion 实现 | 向量双端通过；无 adb 场景可读写 Android/data |
@@ -710,9 +734,11 @@ public:
 | `tests/unit/app/ScreenPowerTests.cpp` | 自动熄屏触发次数 | 6 |
 | `tests/unit/app/FilePanesTests.cpp` | 标签/分栏状态 | 15 |
 | `tests/unit/app/FilesLastFolderTests.cpp` | 目录恢复 | 8 |
-| `tests/unit/app/FolderSyncPlanTests.cpp` | 决策表 | 40 |
-| `tests/unit/app/FolderSyncStateTests.cpp` | 基线读写 | 12 |
-| `tests/unit/app/FolderSyncLockTests.cpp` | 锁 | 8 |
+| `tests/unit/app/FolderSyncPlanTests.cpp` | 决策表 | 40（**已实施**：15 用例 / 11 子用例 / 98 断言） |
+| `tests/unit/app/FolderSyncConfigTests.cpp` | 过滤匹配、根路径清洗、配置读写与落盘、模式与命令 | 40（**已实施**：12 用例 / 105 断言） |
+| `tests/unit/app/FolderSyncStateTests.cpp` | 基线读写 | 12（**已实施**：7 用例 / 4 子用例 / 45 断言） |
+| `tests/unit/app/FolderSyncScanTests.cpp` | 本地遍历、远端遍历、上限、坏名字 | 24（**已实施**：8 用例 / 42 断言） |
+| `tests/unit/app/FolderSyncLockTests.cpp` | 锁 | 8（**已实施**：4 用例 / 21 断言） |
 | `tests/unit/app/PhoneFileBackendTests.cpp` | 后端选择、受保护目录判定、失败归类、按机按目录记忆 | 8（**已实施**：5 用例 / 55 断言） |
 
 ### 13.2 手工验收矩阵（真机，至少 1 台 Android 13 + 1 台 Android 15）
@@ -867,6 +893,22 @@ python tools/gen_icons.py --check              # 图标已生成
   实跑 `check_source_rules.py`（0 违规）、两个 `.ts` 的 XML 解析、QML 与 7 个 C++ 文件的括号平衡、
   `page.files.*` 46 个标识符的存在性检查
 - 未做：Shizuku 路线（P9）；写单文件被拒仍只有 toast
+- 是否已提交：是（本次提交）
+
+## 2026-11-28 · P6 同步引擎核心（无 UI）
+- 改了什么：新增 5 对文件——`FolderSync.h/.cpp`（方向/删除策略、`SyncEntry`/`SyncTree`、`SyncPair`、
+  根路径清洗、`**` 匹配器、`folder-sync.json` 读写、模式 ⇄ `perms`、`chmod`/`TZ=UTC touch`、
+  隔离区路径）、`FolderSyncPlan.h/.cpp`（9.4 决策表、方向过滤、删除策略、冲突命名、报告计数）、
+  `FolderSyncState.h/.cpp`（基线读写与截断、`recordSynced`、两侧快照）、`FolderSyncScan.h/.cpp`
+  （本地 `std::filesystem` 遍历、远端 `SyncLister` 回调遍历、深度/条目上限）、`FolderSyncLock.h/.cpp`
+  （`SyncRunGuard`、标记文件、24 h 陈旧）
+- 为什么：需求 M5（文件夹同步）的引擎层，P6；执行器与 UI 留 P7
+- 影响文档：本文档 9.4 / 9.11 / 12 / 13.1 / 附录 B
+- 测试：新增 `FolderSyncPlanTests`（98 断言）、`FolderSyncConfigTests`（105）、`FolderSyncStateTests`（45）、
+  `FolderSyncScanTests`（42）、`FolderSyncLockTests`（21），全部登记 `gs_app_tests`；本机仍无 Qt6 与编译器，
+  实跑 `check_source_rules.py`（0 违规）、15 个新文件的括号与字符串平衡、头文件声明与实现的对照
+- 未做：执行器（push/pull、隔离区搬移）、报告落盘、UI、胶囊按钮
+- 不改 `CHANGELOG.md`：用户还看不到这个功能，写进去只会让人去找一个不存在的入口
 - 是否已提交：是（本次提交）
 ```
 
