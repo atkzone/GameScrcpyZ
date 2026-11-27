@@ -718,8 +718,7 @@ i18n 补全（`.ts` 未跑 lupdate，存量另有百余条欠账）、真机验�
   放进 `settings.json` 会让一个功能的状态分居两个文件、两处写盘、两套"改完什么时候生效"。设置页的
   `SettingsCatalog` 还要求每条设置登记 `Facets` 才会被搜索到，代价换不来收益。UI 因此落在同步页右上角的
   齿轮里（`NumberField` ×3，"完成"即关——没有可取消的东西，值在提交时就落盘）。
-- 隔离区清理**只动本机侧**（`.gamescrcpy-sync/trash/<yyyyMMdd>` 里 8 位日期的目录）。手机侧的
-  `TrashRemote` 需要先列举远端再逐条删，留给以后；界面上直说"手机上的那份不动"。
+- 隔离区清理只管 `.gamescrcpy-sync/trash/<yyyyMMdd>` 里 8 位日期的目录（P8c 起两侧都清，见 9.15）。
 - 报告清理在**写完本次报告之后**跑：刚跑完的那一份永远不会被自己删掉。
 
 **历史报告**：`reportHistory(pairId)` 返回最多 30 行（每行要解一份 JSON 才有计数，30 份是页面可接受的
@@ -733,7 +732,36 @@ i18n 补全（`.ts` 未跑 lupdate，存量另有百余条欠账）、真机验�
 对话框只问电脑上那一侧。**不做跨页跳转**：跳过去还要让同步页知道要预选哪个远端目录，多一条隐式通道，
 而就地弹窗一样能把事办完。
 
+### 9.15 落地情况（P8c，手机侧隔离区清理）
 
+**上一轮为什么只清了本机**：远端 `TrashRemote` 先把手机上的那份 `rename` 进
+`<远端根>/.gamescrcpy-sync/trash/<yyyyMMdd>/`。要清理它得先列举、再逐个删；而 adb 的 `LIST` 在目录
+**还不存在**时会回 `FAIL`——直接把这次失败当问题报，会给每一台"还没删过东西"的手机挂一条假警告。
+
+**三层，各管一件事**：
+
+- `staleSyncTrashDays(names, keepDays, now)`（`FolderSync.h`，纯函数）：从名字列表里挑出该删的日期。
+  本机侧 `pruneSyncTrash` 改成先走它后，"哪几天该走"只有一处判断，两侧不可能给出不同答案。
+  名字必须**正好 8 位**且是合法日期：`notes`、`2025112`、`2025112401`、`20251301` 以及同名的
+  普通文件一律不动——隔离区里不是本程序写的东西就是用户的。
+- `sweepRemoteSyncTrash(trashRoot, keepDays, now, lister, transport)`（`FolderSyncRun.h`）：
+  列举 → 只留目录项 → 命名 → 逐个 `removeRemote`。**单个失败不中断**，第一条原因留在 `problem`，
+  已经删掉的日期仍在 `removed` 里（页面照样能说"清掉了 N 个"）。`keepDays <= 0` 或空 root
+  时**连列举都不做**：手机上一次列举是一次往返，而答案已知是"不用动"。
+- `FolderSyncService::runPair`：只在 `quarantineDays > 0` 时先探一次
+  `test -d <trashRoot> || exit 3`。"目录还不存在"（退出码 3，靠本程序自己拼出来的
+  `shell exited with 3` 那句识别）＝安静跳过；**别的失败**（断连、权限）才写进报告。
+  **不认设备端的措辞**：不同 ROM、中文 ROM 的 `No such file or directory` 说法都不一样，拿文本判定
+  迟早出错。
+
+**报告多了两个键**：`trashedDays`（数组，实际删掉的日期目录名）与 `trashProblem`（第一处失败原因）。
+两者都只在非空时写进 JSON，老报告照常读（`SyncReport::operator==` 里是默认空值，既有往返用例不受影响）。
+页面在详情里显示"顺手清掉了手机隔离区里的 N 个日期目录"（`textTertiary`），失败时用 `warningText`
+写原因——整轮同步里这是**唯一**不落在电脑磁盘、用户看不见的部分，报告不写就等于没发生。
+
+**失败面与预期**：手机断开 → `probe` 失败 → 只写 `trashProblem`，`report.problem` 仍为空
+（同步本身可能完全成功，不该整轮判红）；某一天的目录被别的程序占着 → 其余照删；隔离区根本不存在 →
+报告里什么也不写。`pruneSyncReports` 仍在写盘之后，顺序不变。
 
 ---
 
@@ -822,6 +850,7 @@ i18n 补全（`.ts` 未跑 lupdate，存量另有百余条欠账）、真机验�
 | P7b | 同步 UI + 胶囊按钮（**已实施**） | `FolderSyncService`（队列 + 取消）、`FolderSyncPage`、`FolderSyncDialog`、`StatusCapsule` 插槽、导航插入 | 多选批量、取消、报告可读、胶囊一键同步（本机未编译）；真机验收待做 |
 | P8 | 收尾（**已实施**） | 帮助文档（`src/app/help/index.json` + `en/`、`zh_CN/` 的 `files.md` / `folder-sync.md`，并补进 `mirror-window.md`）、i18n 补全、`CHANGELOG.md`、性能与内存自查 | 静态门禁全绿 + 帮助里能查到新功能；`gs_app_tests` 仍需编译后跑 |
 | P8b | 收尾补漏（**已实施**） | `SyncTuning`（报告份数 / 占用重试 / 隔离天数）与两处清理、`reportHistory` + `openReport` + 历史下拉、文件页“同步这个文件夹”、新文案译文 | 配置 14 用例 / 142 断言、执行器 16 用例 / 112 断言（均未跑）；真机验收待做 |
+| P8c | 远端隔离区（**已实施**） | `staleSyncTrashDays`（两侧共用的日期判断）、`sweepRemoteSyncTrash`（列举 + 逐个删 + 失败不中断）、报告新增 `trashedDays` / `trashProblem`、页面状态行与帮助/译文 | 配置 15 用例 / 148 断言、执行器 18 用例 / 135 断言（均未跑）；真机验收待做 |
 | P9（可选） | Shizuku 路线 | 协议 `0x2xxx` + 能力位 14 + companion 实现 | 向量双端通过；无 adb 场景可读写 Android/data |
 
 每个阶段结束必须：`git commit`（英文、≤72 字符首行）→ 跑 4 条门禁 → 更新 `CHANGELOG.md`。
@@ -840,11 +869,11 @@ i18n 补全（`.ts` 未跑 lupdate，存量另有百余条欠账）、真机验�
 | `tests/unit/app/FilePanesTests.cpp` | 标签/分栏状态 | 15 |
 | `tests/unit/app/FilesLastFolderTests.cpp` | 目录恢复 | 8 |
 | `tests/unit/app/FolderSyncPlanTests.cpp` | 决策表 | 40（**已实施**：15 用例 / 11 子用例 / 98 断言） |
-| `tests/unit/app/FolderSyncConfigTests.cpp` | 过滤匹配、根路径清洗、配置读写与落盘、模式与命令、旋钮默认与夹取、隔离区按天清理 | 40（**已实施**：14 用例 / 142 断言） |
+| `tests/unit/app/FolderSyncConfigTests.cpp` | 过滤匹配、根路径清洗、配置读写与落盘、模式与命令、旋钮默认与夹取、隔离区按天清理与日期命名 | 40（**已实施**：15 用例 / 148 断言） |
 | `tests/unit/app/FolderSyncStateTests.cpp` | 基线读写 | 12（**已实施**：7 用例 / 4 子用例 / 45 断言） |
 | `tests/unit/app/FolderSyncScanTests.cpp` | 本地遍历、远端遍历、上限、坏名字 | 24（**已实施**：8 用例 / 42 断言） |
 | `tests/unit/app/FolderSyncLockTests.cpp` | 锁 | 8（**已实施**：4 用例 / 21 断言） |
-| `tests/unit/app/FolderSyncRunTests.cpp` | 执行器：动作落地与顺序、属性、失败/锁定/取消、报告往返与落盘、报告按份数清理 | 60（**已实施**：16 用例 / 112 断言） |
+| `tests/unit/app/FolderSyncRunTests.cpp` | 执行器：动作落地与顺序、属性、失败/锁定/取消、报告往返与落盘、报告按份数清理、手机侧隔离区清扫 | 60（**已实施**：18 用例 / 135 断言） |
 | `tests/unit/app/FolderSyncBatchTests.cpp` | 批量选择：配置顺序、点名被拒、设备批量 | 15（**已实施**：5 用例 / 23 断言） |
 | （P7b 无新增单测） | 队列与页面是接线层：QObject、线程、adb 都在里面，单测搭不出这套；它下面的判断已由 Plan/Scan/State/Run/Batch 的断言覆盖 | — |
 | `tests/unit/app/PhoneFileBackendTests.cpp` | 后端选择、受保护目录判定、失败归类、按机按目录记忆 | 8（**已实施**：5 用例 / 55 断言） |
@@ -868,6 +897,8 @@ i18n 补全（`.ts` 未跑 lupdate，存量另有百余条欠账）、真机验�
 | 同步：被占用文件 | 记 locked，重试后仍失败则跳过，不影响其它文件 |
 | 同步：属性保留 | 远端 `stat` 的 mode/mtime 与本地一致（±2 s） |
 | 同步：批量 3 组 | 串行执行，可取消当前组 |
+| 同步：隔离天数 = 3，两端各有 4 天前的目录 | 跑一轮后两侧过期日期目录消失，报告写"清掉 N 个"；手机上 `ls` 复核 |
+| 同步：手机侧从未删过东西 | 隔日目录不存在时**不报错**，报告里没有清理那一行 |
 | 胶囊区按钮 | 点击**就地同步**当前设备的 enabled 组并 toast（不跳页，见 9.13 偏差） |
 
 ### 13.3 收尾门禁（缺一不算完成）
@@ -1150,4 +1181,34 @@ python tools/gen_icons.py --check              # 图标已生成
   3 个 QML 文件括号与 `Theme.*` 令牌、`FolderSync.*` 19 个被调用成员与头文件对照、`objectName` 无重复、
   `.ts` 合法 XML（195 context）且新页面 `qsTr` 全部有译文
 - 未做：远端隔离区清理、存量百余条旧文案、真机验收、`all_qmllint`、P9（Shizuku）
+- 是否已提交：是（本次提交）
+
+## 2026-11-28 · P8c 手机侧隔离区清理
+- 改了什么：
+  - `FolderSync.h/.cpp`：抽出 `syncTrashRoot()`；新增 `staleSyncTrashDays(names, keepDays, now)`，
+    `pruneSyncTrash` 改为复用它（"哪几天该走"只有一处判断）
+  - `FolderSyncRun.h/.cpp`：新增 `SyncTrashSweep{removed, problem}` 与
+    `sweepRemoteSyncTrash(trashRoot, keepDays, now, lister, transport)`；`SyncReport` 加
+    `trashedDays` / `trashProblem`，JSON 只在非空时写入（老报告照常读）
+  - `FolderSyncService.cpp`：`runPair` 里只在 `quarantineDays > 0` 时用 `test -d … || exit 3` 探一次，
+    存在才列举并清扫；结果塞进报告；`reportVariant` 交出 `trashedDays` / `trashProblem`
+  - `FolderSyncPage.qml`：详情新增两行（清掉的天数 / 失败原因）；选项弹窗底部那句"只清电脑这侧"
+    改成"两侧都清"
+  - 帮助 `folder-sync.md` 中英各改隔离区段；`gamescrcpy_zh_CN.ts` 改 1 条、加 1 条；`CHANGELOG.md` 补一句
+- 为什么：隔离天数只在电脑侧生效，手机上的 `.gamescrcpy-sync/trash` 只增不减，而用户以为设了天数两边都清。
+- 几个决定：
+  1. **日期判断只写一处**：两侧共用 `staleSyncTrashDays`；否则本机"今天算第一天"、远端"昨天算第一天"
+     这种偏差只会在真机上现形。
+  2. **不认设备端文本**：`LIST` 对不存在的目录回 `FAIL`，措辞随 ROM 变；用 `test -d … || exit 3`
+     的退出码区分"还没有隔离区"与真失败。
+  3. **失败不中断、只留第一条原因**：一天的目录被占用，不该让其余过期目录永远留着。
+  4. **报告加两个键而不是塞进 items**：清理不是同步计划的一步，记成 `Failed` 会把"失败 1"错算到文件上。
+- 影响文档：本文档 9.14（那句改口径）/ 新增 9.15 / 12（P8c 行）/ 13.1；帮助两篇；`CHANGELOG.md`
+- 测试：`FolderSyncConfigTests` 14/142 → 15/148（日期命名与窗口边界、非法名字不动）；
+  `FolderSyncRunTests` 16/112 → 18/135（正常清扫与收敛、单条失败不中断、零窗口不列举、列举失败上报、
+  空 root 不问手机、报告往返带清扫结果）。**均未编译**
+- 静态门禁：`check_source_rules.py` 0 违规、7 个改动文件括号/字符串平衡、头文件新声明都能在 .cpp 找到定义、
+  QML 括号与 `Theme.*` 令牌、`FolderSync.*` 成员对照、`.ts` 合法 XML（195 context，`FolderSyncPage` 40 条
+  全部有译文）
+- 未做：存量百余条旧文案、真机验收（含手机侧清扫）、`all_qmllint`、P9（Shizuku）
 - 是否已提交：是（本次提交）
