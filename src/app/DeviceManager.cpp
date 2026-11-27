@@ -3782,6 +3782,14 @@ bool DeviceManager::keymapBinds(const QString& serial, const QKeyEvent& key) con
     return event && m_input->binds(event->source);
 }
 
+bool DeviceManager::keymapBindsMouse(const QString& serial, Qt::MouseButton button) const
+{
+    if (m_input == nullptr || !m_input->engaged() || m_input->target() != serial) {
+        return false;
+    }
+    return m_input->keycodeOf(button).has_value();
+}
+
 void DeviceManager::setInputProfile(std::shared_ptr<const input::Profile> profile, std::filesystem::path folder)
 {
     m_override = std::move(profile);

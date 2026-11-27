@@ -33,7 +33,7 @@ QVariant ShortcutModel::data(const QModelIndex& index, int role) const
     case TitleRole:
         return row.title;
     case KeysRole:
-        return Commands::keyCaps(row.keys);
+        return row.caps;
     case DefaultTextRole:
         return Commands::keyText(row.defaults);
     case DefaultPortableRole:
@@ -42,6 +42,8 @@ QVariant ShortcutModel::data(const QModelIndex& index, int role) const
         return row.custom;
     case ConflictedRole:
         return row.conflicted;
+    case BoundRole:
+        return row.bound;
     default:
         return {};
     }
@@ -51,7 +53,7 @@ QHash<int, QByteArray> ShortcutModel::roleNames() const
 {
     return {{CommandIdRole, "commandId"},       {TitleRole, "title"},   {KeysRole, "keys"},
             {DefaultTextRole, "defaultText"},   {CustomRole, "custom"}, {ConflictedRole, "conflicted"},
-            {DefaultPortableRole, "defaultPortable"}};
+            {DefaultPortableRole, "defaultPortable"}, {BoundRole, "bound"}};
 }
 
 void ShortcutModel::setDevice(bool device)

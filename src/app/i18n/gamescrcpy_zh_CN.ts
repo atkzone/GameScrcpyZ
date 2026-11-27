@@ -4911,6 +4911,22 @@
 <context>
     <name>Commands</name>
     <message>
+        <source>Mouse %1</source>
+        <translation>鼠标 %1</translation>
+    </message>
+    <message>
+        <source>Hold</source>
+        <translation>长按</translation>
+    </message>
+    <message>
+        <source>This app cannot bind that chord.</source>
+        <translation>这个组合没法绑定。</translation>
+    </message>
+    <message>
+        <source>Left and right also click the picture, so they need Ctrl, Alt or Win.</source>
+        <translation>左键和右键还要用来点击画面，所以必须带上 Ctrl、Alt 或 Win。</translation>
+    </message>
+    <message>
         <source>Show or hide the toolbar</source>
         <translation>显示 / 隐藏工具栏</translation>
     </message>
@@ -18823,6 +18839,10 @@
 <context>
     <name>SettingsPage</name>
     <message>
+        <source>Mouse buttons 1–5 can be bound as well, click or hold, while a GameScrcpy window has focus.</source>
+        <translation>鼠标 1–5 键也能绑定，可绑单击或长按；只在 GameScrcpy 窗口有焦点时生效。</translation>
+    </message>
+    <message>
         <source>Rest the pointer at the top</source>
         <translation>停一下出现</translation>
     </message>
@@ -19429,8 +19449,8 @@
         <translation>恢复默认（%1）</translation>
     </message>
     <message>
-        <source>Press the new keys…</source>
-        <translation>按下新的快捷键…</translation>
+        <source>Press a key or mouse button…</source>
+        <translation>按下新的按键或鼠标键…</translation>
     </message>
     <message>
         <source>Esc cancels · Backspace clears</source>

@@ -31,6 +31,7 @@ public:
         DefaultPortableRole,
         CustomRole,
         ConflictedRole,
+        BoundRole,
     };
     Q_ENUM(Role)
 

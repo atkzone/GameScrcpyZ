@@ -312,6 +312,8 @@ qt_add_qml_module(GameScrcpy
         JsSequence.h
         JsonFile.cpp
         JsonFile.h
+        KeyBinding.cpp
+        KeyBinding.h
         KeyCapture.cpp
         KeyCapture.h
         KeyForwarding.cpp

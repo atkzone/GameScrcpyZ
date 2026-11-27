@@ -245,6 +245,7 @@ public:
     void stepProfile(const QString& serial, int step);
     [[nodiscard]] bool cameraLockedFor(const QString& serial) const;
     [[nodiscard]] bool keymapBinds(const QString& serial, const QKeyEvent& key) const;
+    [[nodiscard]] bool keymapBindsMouse(const QString& serial, Qt::MouseButton button) const;
     void setInputProfile(std::shared_ptr<const input::Profile> profile, std::filesystem::path folder = {});
     void setScriptStore(std::filesystem::path folder);
     void forceTouchBackend(TouchBackend backend);

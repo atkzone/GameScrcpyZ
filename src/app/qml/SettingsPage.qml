@@ -1343,6 +1343,24 @@ Item {
                 }
             }
 
+            Item {
+                width: parent.width
+                height: note.visible ? note.implicitHeight + Theme.space.md : 0
+                visible: !shortcutCard.device
+
+                Text {
+                    id: note
+
+                    x: Theme.space.lg + Theme.space.xxs
+                    width: parent.width - 2 * x
+                    textFormat: Text.PlainText
+                    text: qsTr("Mouse buttons 1–5 can be bound as well, click or hold, while a GameScrcpy window has focus.")
+                    color: Theme.colors.textTertiary
+                    font.pixelSize: Theme.type.caption.size
+                    wrapMode: Text.Wrap
+                }
+            }
+
             Repeater {
                 model: entries
 

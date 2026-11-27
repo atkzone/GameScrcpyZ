@@ -15,39 +15,22 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-constexpr Qt::KeyboardModifiers kShortcutModifiers =
-    Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier;
+constexpr Qt::KeyboardModifiers kShortcutModifiers = kBindingModifiers;
 
 bool bound(QKeyCombination keys)
 {
-    const Qt::Key key = keys.key();
-    return key != Qt::Key_unknown && key != Qt::Key(0);
-}
-
-bool modifierKey(int key)
-{
-    switch (key) {
-    case Qt::Key_Shift:
-    case Qt::Key_Control:
-    case Qt::Key_Meta:
-    case Qt::Key_Alt:
-    case Qt::Key_AltGr:
-    case Qt::Key_CapsLock:
-    case Qt::Key_NumLock:
-    case Qt::Key_ScrollLock:
-    case Qt::Key_Super_L:
-    case Qt::Key_Super_R:
-    case Qt::Key_Hyper_L:
-    case Qt::Key_Hyper_R:
-        return true;
-    default:
-        return false;
-    }
+    return boundKey(keys);
 }
 
 bool overlaps(CommandScope a, CommandScope b)
 {
     return a == CommandScope::Global || b == CommandScope::Global || a == b;
+}
+
+Binding defaultBinding(const Command& command)
+{
+    return Binding{.kind = boundKey(command.shortcut) ? BindingKind::Key : BindingKind::None,
+                   .keys = command.shortcut};
 }
 
 QString keyName(Qt::Key key)
@@ -179,15 +162,7 @@ bool Commands::plain(QKeyCombination combination)
 
 QKeyCombination Commands::parseKeys(const QString& portable)
 {
-    const QKeySequence sequence = QKeySequence::fromString(portable, QKeySequence::PortableText);
-    if (sequence.count() != 1) {
-        return {};
-    }
-    const QKeyCombination keys = sequence[0];
-    if (!bound(keys) || modifierKey(keys.key()) || (keys.keyboardModifiers() & ~kShortcutModifiers).toInt() != 0) {
-        return {};
-    }
-    return keys;
+    return parseKeyCombination(portable);
 }
 
 QString Commands::portableKeys(QKeyCombination combination)
@@ -219,14 +194,13 @@ void Commands::applyUserShortcuts(const ShortcutMap& shortcuts)
             m_kept.emplace(id, keys);
             continue;
         }
-        const QKeyCombination parsed = parseKeys(QString::fromStdString(keys));
-        if (!keys.empty() && !bound(parsed)) {
-            qWarning("keeping the shortcut \"%s\" for %s unused: not a single key combination", keys.c_str(),
-                     id.c_str());
+        const std::optional<Binding> parsed = parseBinding(QString::fromStdString(keys));
+        if (!keys.empty() && (!parsed || !bindingAllowed(*parsed))) {
+            qWarning("keeping the shortcut \"%s\" for %s unused: not a usable binding", keys.c_str(), id.c_str());
             m_kept.emplace(id, keys);
             continue;
         }
-        setOverride(*command, parsed);
+        setOverride(*command, parsed.value_or(Binding{}));
     }
     rebuildShortcuts();
 }
@@ -238,8 +212,15 @@ void Commands::setShortcutStore(std::function<void(const ShortcutMap&)> store)
 
 QKeyCombination Commands::shortcut(QStringView id) const
 {
-    const Binding* found = binding(id);
-    return found != nullptr && found->active ? found->keys : QKeyCombination();
+    const Entry* found = binding(id);
+    return found != nullptr && found->active && found->chord.kind == BindingKind::Key ? found->chord.keys
+                                                                                     : QKeyCombination();
+}
+
+Binding Commands::shortcutBinding(QStringView id) const
+{
+    const Entry* found = binding(id);
+    return found != nullptr && found->active ? found->chord : Binding{};
 }
 
 QString Commands::match(QKeyCombination keys, CommandScope window) const
@@ -249,9 +230,29 @@ QString Commands::match(QKeyCombination keys, CommandScope window) const
     }
     const auto& commands = m_table.all();
     for (std::size_t i = 0; i < commands.size(); ++i) {
-        const Binding& candidate = m_bindings[i];
+        const Entry& candidate = m_bindings[i];
         const CommandScope scope = commands[i].scope;
-        if (candidate.active && candidate.keys == keys && (scope == CommandScope::Global || scope == window)) {
+        if (candidate.active && candidate.chord.kind == BindingKind::Key && candidate.chord.keys == keys &&
+            (scope == CommandScope::Global || scope == window)) {
+            return commands[i].id;
+        }
+    }
+    return {};
+}
+
+QString Commands::matchMouse(Qt::MouseButton button, Qt::KeyboardModifiers modifiers, bool hold,
+                             CommandScope window) const
+{
+    if (button == Qt::NoButton) {
+        return {};
+    }
+    const auto& commands = m_table.all();
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+        const Entry& candidate = m_bindings[i];
+        const CommandScope scope = commands[i].scope;
+        if (candidate.active && candidate.chord.kind == BindingKind::Mouse && candidate.chord.button == button &&
+            candidate.chord.modifiers == modifiers && candidate.chord.hold == hold &&
+            (scope == CommandScope::Global || scope == window)) {
             return commands[i].id;
         }
     }
@@ -317,12 +318,12 @@ QString Commands::icon(const QString& id) const
 
 QString Commands::shortcutText(const QString& id) const
 {
-    return keyText(shortcut(id));
+    return bindingText(shortcutBinding(id));
 }
 
 QStringList Commands::shortcutCaps(const QString& id) const
 {
-    return keyCaps(shortcut(id));
+    return bindingCaps(shortcutBinding(id));
 }
 
 QVariantMap Commands::device(const QString& serial) const
@@ -341,26 +342,52 @@ std::vector<ShortcutInfo> Commands::shortcutList() const
     list.reserve(commands.size());
     for (std::size_t i = 0; i < commands.size(); ++i) {
         const Command& command = commands[i];
-        const Binding& assigned = m_bindings[i];
+        const Entry& assigned = m_bindings[i];
         list.push_back({.id = command.id,
                         .title = QCoreApplication::translate("Commands", command.title),
                         .device = command.target == CommandTarget::Device,
-                        .keys = assigned.keys,
+                        .keys = assigned.chord.kind == BindingKind::Key ? assigned.chord.keys : QKeyCombination(),
                         .defaults = command.shortcut,
                         .custom = assigned.user,
-                        .conflicted = bound(assigned.keys) && !assigned.active});
+                        .conflicted = boundChord(assigned.chord) && !assigned.active,
+                        .binding = assigned.chord,
+                        .bound = boundChord(assigned.chord),
+                        .caps = bindingCaps(assigned.chord)});
     }
     return list;
 }
 
 QStringList Commands::keyCapsOf(const QString& keys) const
 {
-    return keyCaps(parseKeys(keys));
+    return bindingCaps(parseBinding(keys).value_or(Binding{}));
 }
 
 bool Commands::plainKeys(const QString& keys) const
 {
+    if (keys.trimmed().startsWith(u"Mouse:"_s, Qt::CaseInsensitive)) {
+        return false;
+    }
     return plain(parseKeys(keys));
+}
+
+QString Commands::shortcutProblem(const QString& keys) const
+{
+    const QString text = keys.trimmed();
+    if (text.isEmpty()) {
+        return {};
+    }
+    const std::optional<Binding> parsed = parseBinding(text);
+    if (!parsed) {
+        return QCoreApplication::translate("Commands", "This app cannot bind that chord.");
+    }
+    if (bindingAllowed(*parsed)) {
+        return {};
+    }
+    if (parsed->kind == BindingKind::Mouse) {
+        return QCoreApplication::translate(
+            "Commands", "Left and right also click the picture, so they need Ctrl, Alt or Win.");
+    }
+    return QCoreApplication::translate("Commands", "This app cannot bind that chord.");
 }
 
 void Commands::applyRecentCommands(const std::vector<std::string>& ids)
@@ -400,13 +427,14 @@ QStringList Commands::conflicts(const QString& id, const QString& keys) const
 {
     QStringList titles;
     const Command* command = m_table.find(id);
-    const QKeyCombination wanted = parseKeys(keys);
-    if (command == nullptr || !bound(wanted)) {
+    const std::optional<Binding> wanted = parseBinding(keys);
+    if (command == nullptr || !wanted || !boundChord(*wanted)) {
         return titles;
     }
     const auto& commands = m_table.all();
     for (std::size_t i = 0; i < commands.size(); ++i) {
-        if (commands[i].id != id && m_bindings[i].keys == wanted && overlaps(command->scope, commands[i].scope)) {
+        if (commands[i].id != id && sameChord(m_bindings[i].chord, *wanted) &&
+            overlaps(command->scope, commands[i].scope)) {
             titles.append(QCoreApplication::translate("Commands", commands[i].title));
         }
     }
@@ -416,19 +444,21 @@ QStringList Commands::conflicts(const QString& id, const QString& keys) const
 bool Commands::setShortcut(const QString& id, const QString& keys)
 {
     const Command* command = m_table.find(id);
-    const QKeyCombination wanted = parseKeys(keys);
-    if (command == nullptr || (!keys.isEmpty() && !bound(wanted))) {
+    const std::optional<Binding> wanted = parseBinding(keys);
+    if (command == nullptr || (!keys.trimmed().isEmpty() && (!wanted || !bindingAllowed(*wanted)))) {
         return false;
     }
-    if (bound(wanted)) {
+    const Binding chord = wanted.value_or(Binding{});
+    if (boundChord(chord)) {
         const auto& commands = m_table.all();
         for (std::size_t i = 0; i < commands.size(); ++i) {
-            if (commands[i].id != id && m_bindings[i].keys == wanted && overlaps(command->scope, commands[i].scope)) {
+            if (commands[i].id != id && sameChord(m_bindings[i].chord, chord) &&
+                overlaps(command->scope, commands[i].scope)) {
                 setOverride(commands[i], {});
             }
         }
     }
-    setOverride(*command, wanted);
+    setOverride(*command, chord);
     rebuildShortcuts();
     storeShortcuts();
     return true;
@@ -484,22 +514,23 @@ void Commands::scheduleRefresh()
         Qt::QueuedConnection);
 }
 
-const Commands::Binding* Commands::binding(QStringView id) const
+const Commands::Entry* Commands::binding(QStringView id) const
 {
     const auto& commands = m_table.all();
     const auto found = std::ranges::find_if(commands, [id](const Command& command) { return command.id == id; });
     return found == commands.end() ? nullptr : &m_bindings[static_cast<std::size_t>(found - commands.begin())];
 }
 
-void Commands::setOverride(const Command& command, QKeyCombination keys)
+void Commands::setOverride(const Command& command, const Binding& chord)
 {
     const std::string id = command.id.toStdString();
     m_kept.erase(id);
-    const bool unchanged = bound(keys) ? keys == command.shortcut : !bound(command.shortcut);
+    const Binding defaults = defaultBinding(command);
+    const bool unchanged = chord == defaults;
     if (unchanged) {
         m_user.erase(id);
     } else {
-        m_user.insert_or_assign(id, portableKeys(keys).toStdString());
+        m_user.insert_or_assign(id, portableBinding(chord).toStdString());
     }
 }
 
@@ -510,9 +541,9 @@ void Commands::rebuildShortcuts()
     for (std::size_t i = 0; i < commands.size(); ++i) {
         const auto user = m_user.find(commands[i].id.toStdString());
         if (user == m_user.end()) {
-            m_bindings[i].keys = commands[i].shortcut;
+            m_bindings[i].chord = defaultBinding(commands[i]);
         } else {
-            m_bindings[i].keys = parseKeys(QString::fromStdString(user->second));
+            m_bindings[i].chord = parseBinding(QString::fromStdString(user->second)).value_or(Binding{});
             m_bindings[i].user = true;
         }
     }
@@ -520,13 +551,14 @@ void Commands::rebuildShortcuts()
     std::iota(order.begin(), order.end(), std::size_t{0});
     std::ranges::stable_partition(order, [this](std::size_t i) { return m_bindings[i].user; });
     for (const std::size_t i : order) {
-        Binding& candidate = m_bindings[i];
-        if (!bound(candidate.keys)) {
+        Entry& candidate = m_bindings[i];
+        if (!boundChord(candidate.chord)) {
             continue;
         }
         candidate.active = std::ranges::none_of(order, [&](std::size_t j) {
-            const Binding& other = m_bindings[j];
-            return other.active && other.keys == candidate.keys && overlaps(commands[i].scope, commands[j].scope);
+            const Entry& other = m_bindings[j];
+            return other.active && sameChord(other.chord, candidate.chord) &&
+                   overlaps(commands[i].scope, commands[j].scope);
         });
     }
     emit shortcutsChanged();

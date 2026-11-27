@@ -673,6 +673,8 @@ int main(int argc, char* argv[])
     });
     shortcutDispatcher.setBlocked(
         [&devices](const QString& serial, const QKeyEvent& key) { return devices.keymapBinds(serial, key); });
+    shortcutDispatcher.setMouseBlocked(
+        [&devices](const QString& serial, Qt::MouseButton button) { return devices.keymapBindsMouse(serial, button); });
     shortcutDispatcher.setHelpTopic([](const QQuickWindow& window) {
         if (const auto* mirror = qobject_cast<const gs::app::MirrorWindow*>(&window); mirror != nullptr) {
             if (mirror->editor() != nullptr && mirror->editor()->logicShown()) {

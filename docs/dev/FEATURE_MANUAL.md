@@ -1,0 +1,743 @@
+# GameScrcpy 功能扩展开发手册
+
+- 仓库：`https://github.com/atkzone/GameScrcpyZ`（GameScrcpy 2.2.x 分支线）
+- 基线提交：`6bcf2db`（`Changelog: 2.2.1 is dated 2026-11-17`）
+- 本文档的作用：把「鼠标快捷键 / 熄屏亮屏 / 文件管理强化 / Android·data 免 root 访问 / 文件夹同步」五组需求，落成开发 AI 不需要再提问就能施工的规格
+- 施工目标分支：`feature/files-sync`
+- 施工顺序：第 12 章里程碑，逐阶段交付，每阶段跑完第 13 章门禁才算完成
+
+> 开工前先读仓库自带的 `AGENTS.md` 与 `CONTRIBUTING.md`。本文档只补充「这批需求怎么做」，不覆盖仓库既有规约；两者冲突时以仓库规约为准。
+
+---
+
+## 1. 需求与现状对照
+
+### 1.1 五组需求 × 现状 × 差距 × 落点
+
+| # | 需求 | 仓库现状（真实文件/类） | 差距 | 落点 |
+|---|---|---|---|---|
+| M1 | 快捷键支持鼠标按钮：左/中/右/X1/X2；点击、长按 | `Commands`（`src/app/Commands.*`）只认 `QKeyCombination`；`ShortcutDispatcher`（`src/app/ShortcutDispatcher.cpp:81`）只过滤 `KeyPress/KeyRelease`；`src/ui/controls/KeyCaptureField.qml:20` 已发射 `mouseCaptured(button, modifiers)`，**全仓库无人接收** | 绑定模型、序列化、派发、长按语义、UI 行渲染全部缺失 | 第 5 章 |
+| M2 | 投屏后自动熄屏；投屏时双击画面切换熄屏/亮屏 | `device.screenOff` 命令已存在（`src/app/DeviceCommands.cpp:178`），走协议 `SetDisplayPower`（能力位 3），手机端 `ScreenPower.java` 实现"投屏时关显示、画面继续"；`MirrorInputItem::mouseDoubleClickEvent`（`src/app/MirrorInputItem.cpp:347`）存在但只做 `setAccepted`，无动作 | 自动熄屏触发点、双击切换动作、防误触档位、设置项缺失 | 第 6 章 |
+| M3 | 收藏夹 + 右上角菜单 + 常驻收藏区 + 上次目录 + 多标签 + 分栏 | `FilesPage.qml`（38 KB）单目录、单视图；`PhoneFiles`（`src/app/PhoneFiles.*`）是 `QML_SINGLETON`，一台设备一个实例、一个 `m_folder` | 收藏/标签/分栏/记忆全部缺失；模型需从"单目录"扩到"每窗格一目录" | 第 7 章 |
+| M4 | 免 root 访问 `/sdcard/Android/data` 并增删改 | `filesRoot()="/sdcard"`，`phoneFolder()` 只做路径规范化，`AdbClient::list/pushFile/pullFile/removePaths/renamePath/makeFolders` 走 adb sync 协议（`LIS2`/`LIST`），adbd 以 shell 身份运行，**本身就能读写 Android/data** | 缺显式入口、缺权限/机型探测、缺失败文案、缺 Shizuku 备用后端 | 第 8 章 |
+| M5 | 多组同步文件夹、批量、双向、冲突、增量、文件锁、保留属性、胶囊区按钮 | `SyncGroups`（`src/app/SyncGroups.*` + `SyncDialog.qml`）是**多台手机同步操作**，与文件夹同步无关；`FileTransfers` 提供 push/pull 队列 | 文件夹同步引擎、配置、基线、冲突策略、隔离区全部从零 | 第 9 章 |
+
+### 1.2 必须复用的既有资产（不要重造）
+
+| 资产 | 位置 | 用途 |
+|---|---|---|
+| adb 原生客户端 | `src/adb/include/gs/adb/AdbClient.h` | `list/stat/pushFile/pullFile/removePaths/renamePath/makeFolders/features` |
+| 传输队列 | `src/app/FileTransfers.*` | 单文件进度、取消、3 并发 worker |
+| 文件模型 | `src/app/PhoneFiles.*` | `PhoneFileModel`（含多选锚点）、`TransferListModel` |
+| 命令系统 | `src/app/Commands.*`、`CommandTable.*`、`DeviceCommands.*` | 命令注册、快捷键、可用性、勾选态 |
+| 快捷键捕获控件 | `src/ui/controls/KeyCaptureField.qml` | 已支持键/鼠标/滚轮捕获与冲突提示 |
+| 主题令牌 | `src/ui/theme/*.qml` | 颜色/尺寸/间距/圆角/字体/动效唯一来源 |
+| 控件库 | `src/ui/controls/*.qml`（45 个） | 新页面只许组合，不许自绘 |
+| 图标 | `src/ui/icons/IconPaths.js`（110 个，`tools/gen_icons.py` 生成） | 新增图标走 `custom/*.svg` |
+| 原子写 | `src/platform/include/gs/platform/AtomicFile.h` | 同步基线/配置落盘 |
+| 设置存储 | `src/app/AppSettings.*`、`Settings.h/.cpp` | 增量字段、按设备分桶 |
+
+---
+
+## 2. 技术基线与环境
+
+### 2.1 工具链（版本不可漂移）
+
+| 工具 | 版本 | 说明 |
+|---|---|---|
+| Windows | 10 / 11 x64 | 本机 Win10 19045 |
+| Visual Studio | 2022 或更新（MSVC，含"使用 C++ 的桌面开发"） | 本机**未安装**，需装 Build Tools |
+| Qt | 6.10.x `msvc2022_64`（Qt Quick / Quick Controls 2 / Shader Tools / Test） | 本机**未安装** |
+| CMake | ≥ 3.28，生成器 Ninja | Qt 安装器可勾选 |
+| Python | ≥ 3.10 | 本机可用 3.13.12 |
+| JDK | 17 | 本机 `D:\jdk-17\jdk-17.0.20.1+1` |
+| Android SDK | platforms 35 / 36，build-tools 35 / 36 | 本机 `C:\Users\Arthurs\AppData\Local\Android\Sdk` |
+
+依赖全部在 `third_party/`（固定版本，配置阶段不联网，禁止 `FetchContent`、禁止新增下载）。
+
+### 2.2 构建与门禁（每个阶段收尾都要跑）
+
+```powershell
+$env:GS_QT_DIR = 'C:\Qt\6.10\msvc2022_64'
+. .\tools\dev-env.ps1
+cmake --workflow --preset msvc-debug          # 配置 + 构建 + CTest
+cmake --build --preset msvc-debug --target all_qmllint
+python tools/check_source_rules.py
+python tools/gen_icons.py --check             # CTest gs_icons_generated 同义
+```
+
+- 只跑相关用例：`ctest --preset msvc-debug -R Files`
+- 手机相关用例只在设置 `GS_ADB_TEST_SERIAL` 时运行，否则显示跳过（**跳过≠通过**，见 K1）
+- 界面无手机预览：`GameScrcpy.exe --demo-device tests\data\video\emulator_h265.media`
+- Android 端只在动协议时才需要：`cd android; .\gradlew.bat build`
+
+### 2.3 本机环境缺口（先补齐再动手）
+
+1. 装 VS 2022 Build Tools + "使用 C++ 的桌面开发"工作负载（含 Windows SDK）。
+2. 装 Qt 6.10.x `msvc2022_64`，勾选 Qt Quick、Quick Controls 2、Shader Tools、Qt Test，并勾选 CMake/Ninja。
+3. `GS_QT_DIR` 指向套件目录；`JAVA_HOME` 指向 `D:\jdk-17\jdk-17.0.20.1+1`。
+4. 具体命令与坑见 `Z:\wdDaily\程序调试运行手册\GameScrcpyZ-开发环境与踩坑手册.md`。
+
+---
+
+## 3. 全局硬约束（违反即返工）
+
+| 编号 | 约束 | 检查方式 |
+|---|---|---|
+| G1 | 产品代码不跑/不解析 `dumpsys`、`wm` 这类面向人的命令输出（R5） | `tools/check_source_rules.py` |
+| G2 | 不用固定延时做同步：不 `sleep`、不用带延时的单发定时器、不用 `postDelayed`（R9）。延时本身是功能时，同一行写 `source-rule-allow R9: <理由>` | 同上；本批需求的"长按判定""重试退避"属例外，必须打标记 |
+| G3 | 每个 QML `Text` 必须写 `textFormat` | 同上 |
+| G4 | `src/ui/controls` 里的控件只从主题取颜色/尺寸/时长，禁止裸数值 | 同上 + 人工 review |
+| G5 | 界面文字写英文（`tr()`/`qsTr()`），中文只进 `src/app/i18n/gamescrcpy_zh_CN.ts`；改完跑 `update_translations` 并把新增条目全译 | `gs_source_rules` + `gs_app_tests` |
+| G6 | 新增 `.cpp/.h` 必须登记进 `src/app/CMakeLists.txt`；新增 `.qml` 必须登记进 `qt_add_qml_module(... QML_FILES ...)`；新增单测文件必须登记进 `tests/CMakeLists.txt` 的对应 `gs_add_unit_test(... SOURCES ...)` | 链接/构建失败即暴露 |
+| G7 | 新行为必须带测试；修缺陷先写会失败的测试 | review |
+| G8 | 代码基本不写注释（文件头一句说明除外） | review |
+| G9 | 设计记录与验收条目带编号：本批预留 **ADR-0120 ~ ADR-0126**（先 `grep -r "ADR-01" tests` 确认最大号，冲突则顺延）；测试名里带编号，便于追溯 | review |
+| G10 | 不改协议就不动 `protocol/`；一旦动协议，先改 `protocol/SPEC.md`，再跑 `python protocol/tools/gen_vectors.py`，C++ 与 Java 两侧逐字节通过 | `gs_protocol_tests` + Gradle |
+
+---
+
+## 4. 命名与术语（防撞车）
+
+仓库里已有"同步"这个词，含义是**多台手机同步操作**（`SyncGroups`/`SyncDialog`）。本批的"文件夹同步"必须换名，否则后续维护会混淆：
+
+| 概念 | 采用名 | 禁用名 |
+|---|---|---|
+| 多机同步操作（既有） | `SyncGroups` / `SyncDialog` | — |
+| 文件夹双向同步（新增） | `FolderSync` / `FolderSyncPair` / `FolderSyncPage` / `FolderSyncDialog` | `SyncFolder`、`SyncManager`、`SyncEngine` |
+| 命令 id | `mirror.folderSync`、`device.filesFavorites`、`files.tab.new` 等 | 复用已有 `device.files` |
+| 设置组 | `settings.files`、`settings.screen`、`settings.mouseShortcuts`、`settings.folderSync` | `sync.*`（已占用） |
+| 数据文件 | `folder-sync.json`、`folder-sync\<pairId>.state.json` | `sync.json` |
+
+---
+
+## 5. 模块 M1：鼠标快捷键
+
+### 5.1 目标行为
+
+- 支持把命令绑到：左键、中键、右键、X1（`Qt::BackButton`）、X2（`Qt::ForwardButton`），每种键可绑"点击"和"长按"两个动作。
+- 生效范围：**仅 GameScrcpy 自己的窗口内**（应用级事件过滤器已覆盖全部窗口，见 `main.cpp:688` `app.installEventFilter(&shortcutDispatcher)`）。
+- 与画面输入的关系：鼠标键被命令占用时，该次事件被消费，不再下发给手机；未占用时行为完全不变。
+
+### 5.2 数据模型（新增 `src/app/KeyBinding.h/.cpp`）
+
+```cpp
+namespace gs::app {
+
+enum class BindingKind : std::uint8_t { None, Key, Mouse };
+
+struct Binding {
+    BindingKind kind = BindingKind::None;
+    QKeyCombination keys;              // kind == Key
+    Qt::MouseButton button = Qt::NoButton;  // kind == Mouse
+    bool hold = false;                 // 仅在 Mouse 时有意义：长按
+    Qt::KeyboardModifiers modifiers;   // kind == Mouse 时的修饰键
+};
+
+// 便携串：Key 沿用 QKeySequence::PortableText（"Ctrl+Shift+K"）；
+// Mouse 用 "Mouse:<button>:<mods>:<hold>"，例：
+//   Mouse:Back::click       Mouse:Forward::hold
+//   Mouse:Middle:Ctrl:click Mouse:Right:Alt+Shift:click
+[[nodiscard]] std::optional<Binding> parseBinding(const QString& portable);
+[[nodiscard]] QString portableBinding(const Binding& binding);
+[[nodiscard]] QString bindingText(const Binding& binding);      // "Mouse 5 · Hold"
+[[nodiscard]] bool bindingAllowed(const Binding& binding);      // 见 5.3
+}
+```
+
+- 存储沿用 `ShortcutMap`（`std::map<std::string, std::string>`，id → 便携串），不新建存储。`applyUserShortcuts` 里先尝试 `parseBinding`，失败再回落到现有的 `parseKeys`，**旧配置必须原样可用**。
+- 未知命令 id 仍按既有逻辑保留（`m_kept`）。
+
+### 5.3 合法性规则（必须在捕获时就拦住并给提示）
+
+| 规则 | 理由 |
+|---|---|
+| 左键、右键绑定**必须带** Ctrl / Alt / Win 之一 | 裸左键会被画面输入和普通点击吞掉，绑了也用不上 |
+| 中键、X1、X2 允许裸绑 | 不与主要交互冲突 |
+| 长按阈值 `hold` 默认 350 ms，取值 200–1000，可在设置里改 | 太短误触，太长手感差 |
+| 长按判定：按下后 350 ms 内未抬起且移动 ≤ 4 px | 移动超阈值视为拖拽，不判定长按 |
+| 同一键位的 `click` 与 `hold` 不得绑定同一命令 | 无意义，UI 直接禁用 |
+| 冲突判定沿用 `Commands::match`：同一 `CommandScope` 内不可重复 | 与现有键冲突提示一致 |
+
+### 5.4 派发改造（`src/app/ShortcutDispatcher.cpp`）
+
+> 实施记录（P1 已落地）：长按改为**在抬起时刻判定**，不再起单次定时器。理由有两条：按住期间触发动作会让"按下还没松手就已经执行"变成常态；`QTimer::singleShot`/`setSingleShot(true)` 会被 R9 拦下，而这里本来就只是"这次按了多久"，用 `QElapsedTimer` 直接量即可。判定逻辑抽成纯函数 `classifyMouse(elapsedMs, distancePx, thresholdMs)`，测试不需要时钟也不需要 `sleep`。
+
+1. `eventFilter` 增加 `QEvent::MouseButtonPress` / `MouseButtonRelease` / `MouseMove`（`QMouseEvent`）。
+2. Press 时：用 `Commands::matchMouse(button, modifiers, hold=false/true, scope)` 分别取 click 与 hold 两个 id；都为空 → 原样放行，行为不变；命中 → 记下按下坐标 + `QElapsedTimer`，并 `return true` 消费按下。
+3. Release 时：按 `classifyMouse` 判定。`None`（位移超 4 px）→ 什么都不触发；`Click` → 触发 click 绑定的命令；`Hold` → 触发 hold 绑定的命令。按下已被消费，抬起一律 `return true`。
+4. 移动超过 `kHoldMoveTolerancePx`（4 px）、或应用失去激活（`ApplicationStateChange` 已处理）→ 清掉待判定的按下，不触发。
+5. `Commands::matchMouse(Qt::MouseButton, Qt::KeyboardModifiers, bool hold, CommandScope)` 为新增；键路径的 `Commands::match` 签名不变。
+6. `m_blocked`（键位方案占用的键）对鼠标同样生效：`DeviceManager::keymapBindsMouse` 走 `MirrorInputItem::keycodeOf` 判断该键是否已被键位方案占用；已占用则以键位方案优先（**方案优先于全局快捷键**）。
+7. 捕获期间不被抢：焦点落在 `KeyCapture` 上时鼠标分支直接放行（`capturesMouse`），否则"改绑一个已存在的鼠标键"会被旧绑定吃掉。
+
+### 5.5 UI（`src/app/qml/ShortcutRow.qml` + 快捷键页）
+
+> 实施记录（P1 已落地）：快捷键页用的是 C++ 的 `KeyCapture`（`src/app/KeyCapture.*`），不是 QML 的 `KeyCaptureField`。鼠标支持加在 `KeyCapture::mousePressEvent/mouseReleaseEvent`：按下记时钟，抬起按 `classifyMouse` 决定 click/hold，再发 `captured("Mouse:...")`。`KeyCaptureField.mouseCaptured` 至今无人接，本次不动它。
+
+- 捕获到鼠标键 → `Commands.setShortcut(id, portableBinding(...))`；被 5.3 规则拒绝时用 `Commands.shortcutProblem(portable)` 取原因，显示在行下方的警告文字里，并且不显示"照用"按钮。
+- 行内显示：`ShortcutInfo::caps`（= `bindingCaps`）→ 键帽形式。鼠标键的键帽文案固定为英文源串 `Mouse 1/2/3/4/5` 与 `Hold`，中文译为「鼠标 1/2/3/4/5」「长按」。
+- 快捷键页（Hub 卡片）顶部一段 `Theme.type.caption` 的说明文字：鼠标键可在本程序窗口内绑定，可绑单击或长按。
+
+### 5.6 测试（`tests/unit/app/MouseBindingTests.cpp`，登记进 `gs_shortcut_tests`）
+
+> 实施记录（P1 已落地）：`MouseBindingTests.cpp` 与 `ShortcutDispatcherTests.cpp` 一起编进 `gs_shortcut_tests`。那个目标只编 `Commands`/`CommandTable`/`DeviceCommands`/`ShortcutDispatcher`/`KeyBinding` 和 Qt，不经整个 app 库；登记进 `gs_app_tests` 会多编一份同样的用例而没有任何新覆盖。
+
+- `parseBinding`/`portableBinding` 往返：5 种按钮 × 点击/长按 × 有无修饰，60 条断言。
+- 旧格式 `"Ctrl+Shift+K"` 仍解析为 `BindingKind::Key`。
+- 非法串（`"Mouse:"`、`"Mouse:Back:Ctrl"` 段数不对、`"Mouse:Back::tap"`、未知按钮、未知修饰、`"Ctrl+NotAKey"`）返回 `nullopt`。
+- 合法性分层：`parseBinding` 只管结构，`bindingAllowed` 管规则——`"Mouse:Left:"` 能解析但 `bindingAllowed` 为假，这样 UI 才能说出"左键要带 Ctrl/Alt/Win"而不是默默失败。
+- `bindingAllowed`：裸左键/右键拒绝（含只带 Shift），带 Ctrl/Alt/Win 通过；裸中键/X1/X2 通过。
+- `sameChord`：按钮相同但 click/hold 不同、修饰不同都不算冲突。
+- 长按判定：纯函数，349 ms → click、350/351 ms → hold、位移 5 px → none、阈值夹取 200–1000。
+- 派发：`ShortcutDispatcherTests.cpp` 新增 5 条用例（按下不触发、抬起触发、长按走 hold、位移取消、键位方案优先、模态与缺失修饰的拦截）。
+
+---
+
+## 6. 模块 M2：熄屏与亮屏
+
+### 6.1 现有能力（直接用，不要重复造）
+
+- 命令 `device.screenOff`：`checked` = 当前是否熄屏（`DeviceFacts::screenOff`），执行 `host.setScreenOff(serial, !screenOff)`。
+- 下发路径：`SessionController::setScreenOff` → `sendScreen()` → 协议 `SetDisplayPower{on}`，仅在 `SessionPhase::Streaming` 且握手能力位 3（`Welcome::kDisplayPower`）就绪时发送。
+- 手机端：`android/server/.../ScreenPower.java` 把显示电源关掉，**投屏继续**；会话结束时 `restore()` 自动点亮。
+- 已有先例：任务启动前若 `entry->wake && row.screenOff` 会自动点亮（`DeviceManager.cpp:5435`）。
+
+### 6.2 自动熄屏
+
+- 新增设置：`settings.screen.offAfterMirrorStart`（boolean，默认 `false`，作用域 Device+Global）。
+- 触发点：`SessionController::stateChanged(SessionState)` 首次进入 `Streaming`，且该会话尚未执行过自动熄屏（用 per-serial 的 `bool autoOffDone` 防重复）→ `DeviceManager::setScreenOff(serial, true)`。
+- 重连（`Reconnecting` → `Streaming`）不再触发；用户手动点亮后也不再强制关掉。
+- 失败不弹窗，只记 `qInfo`，因为部分机型无该能力位（此时命令本身不可用）。
+
+### 6.3 双击画面切换（本次定义）
+
+- 落点：`MirrorInputItem::mouseDoubleClickEvent`（`src/app/MirrorInputItem.cpp:347`）。
+- 行为：满足 6.4 的判定条件 → 触发 `device.screenOff` 命令（同一命令即"切换"语义），并 `accept` 事件；不满足 → 保持现状（只 accept、不下发）。
+- 现状说明：Qt 的双击序列是 press→release→doubleClick→release，当前实现下双击只给手机发**一次**触摸；改造后这次触摸仍保留，只额外切换电源。
+- 亮屏后的锁屏边界：**PC 端不注入密码、不调用任何解锁接口**。若设备已锁屏，画面显示系统锁屏界面，由用户在本机输入密码或用面容/指纹解锁。UI 上要给一行提示（英文源串 `Unlock on the phone with your password or face`）。
+
+### 6.4 防误触档位（设置 `settings.screen.doubleTapToggle`，四选一）
+
+| 值 | 行为 | 适用 |
+|---|---|---|
+| `frame`（默认） | 双击落在画面**内容区**内即切换 | 需求原文 |
+| `letterbox` | 仅双击落在画面外的黑边区域时切换 | 游戏内双击敏感时 |
+| `ctrl` | 按住 Ctrl 再双击才切换 | 最保守 |
+| `off` | 关闭双击切换 | 不用 |
+
+- 判定"是否在内容区"：`MirrorInputItem::normalized(m_content, pos, false)` 返回 `nullopt` 即黑边。
+- 切换后 600 ms 内不再响应第二次双击（用一个 `QElapsedTimer` 节流，不用单发定时器，规避 R9）。
+
+### 6.5 测试
+
+- `tests/unit/app/ScreenToggleTests.cpp`：四档位判定矩阵（内容区/黑边 × 有无 Ctrl × 节流窗口内），12 条断言起。
+- `tests/unit/app/ScreenPowerTests.cpp`：自动熄屏只在首次进入 `Streaming` 时触发一次；重连不触发；能力位缺失时不发消息。
+
+---
+
+## 7. 模块 M3：文件管理强化
+
+### 7.1 视图模型改造（关键结构性改动）
+
+现状 `PhoneFiles` 是单例 + 单 `m_folder` + 单 `PhoneFileModel`。多标签/分栏需要"每窗格一套目录状态"：
+
+```cpp
+// 新增 src/app/FilePanes.h/.cpp
+struct FilePaneState {
+    QString id;            // "tab-1" 等
+    QString path;          // /sdcard/...
+    QString title;         // 标签显示名 = 目录名
+    int scrollRow = 0;
+};
+
+class FilePanes : public QObject {
+    Q_OBJECT
+    // pane A / pane B 各自持有一组 FilePaneState 与活动索引
+    // splitEnabled / splitOrientation: "vertical"(左右) | "horizontal"(上下)
+};
+```
+
+- `PhoneFiles` 保留为"该设备当前的 adb 后端"（列表、传输、增删改），**目录状态搬到 `FilePanes`**；两个窗格可同时看不同目录，后端仍然是同一个 `PhoneFiles` 实例，通过带 `paneId` 参数的 `listPane(paneId, path)` 复用同一 worker 队列。
+- 迁移要求：`FilesPage.qml` 现有 `PhoneFiles.folder/crumbs/entries/model` 的绑定必须继续可用（用一个默认窗格 A 兼容），不做大爆炸式重写。
+
+### 7.2 数据模型（设置里，按设备存）
+
+| 键 | 类型 | 默认 | 含义 |
+|---|---|---|---|
+| `files.favorites` | `list<{name, path}>` | `[]` | 收藏夹条目，手动增删、可重命名 |
+| `files.pinnedFavorites` | `bool` | `false` | 是否常驻文件管理顶部（收藏区） |
+| `files.rememberLast` | `bool` | `true` | 打开时恢复到上次目录 |
+| `files.lastFolder` | `string` | `/sdcard` | 上次所在目录（自动写） |
+| `files.tabs` | `list<{id, path}>` | `[]` | 已打开的标签（自动写，上限 12） |
+| `files.activeTab` | `int` | `0` | 活动标签下标 |
+| `files.splitEnabled` | `bool` | `false` | 是否分栏 |
+| `files.splitOrientation` | `string` | `vertical` | `vertical`（左右）/`horizontal`（上下） |
+| `files.splitPath` | `string` | `""` | 第二窗格目录 |
+
+- 作用域：全部为设备级（`AppSettings::setDeviceValue(id, path, value)`），不同手机各自记住自己的。
+- 上限与清洗：标签 ≤ 12，收藏 ≤ 64；路径一律过 `phoneFolder()` 校验，非法值在读取时丢弃并记日志。
+
+### 7.3 收藏夹 + 右上角菜单
+
+- 入口：`FilesPage.qml` 顶部工具栏最右侧新增一个 `ToolbarButton`（`icon: "ellipsis"`，`text: qsTr("More")`），点开 `Menu`，条目依次为：
+  - `Add to favorites`（当前目录，已在收藏中则变为 `Remove from favorites`）
+  - `Show favorites at the top`（勾选项，对应 `pinnedFavorites`）
+  - `Remember last folder`（勾选项）
+  - 分隔线
+  - `Split view`（勾选项）+ `Split side by side` / `Split top and bottom`（单选，仅分栏开启时可用）
+  - `New tab` / `Close tab`
+  - 分隔线
+  - `Folder sync…`（打开第 9 章面板）
+- 收藏夹本体：菜单第一项下方另给 `MenuLabel`「Favorites」，逐条列收藏（`folder-open` 图标 + 路径 elide），点击跳转该目录。
+- 磁贴式收藏若做卡片，必须用 `Card` 控件 + `Theme.radius.lg`，不要自绘背景。
+
+### 7.4 常驻收藏区
+
+- 开启 `pinnedFavorites` 后，文件管理内容区顶部固定一条高 `Theme.size.toolbar`（44）的横向滚动收藏条：每个条目高 `Theme.size.chip`（28），`Theme.radius.pill`，底色 `Theme.colors.stateHover`，hover 变 `Theme.colors.stateSelected`，文字 `Theme.type.label`，图标 `folder-open`。
+- 该条不随列表滚动；列表 `anchors.top` 接其下沿，`Theme.space.sm` 间距。
+- 空态：显示一行 `Theme.type.caption` 文字 `No favorites yet` + 一个 `Add current folder` 文字按钮。
+
+### 7.5 上次目录恢复
+
+- 打开文件管理（`device.files` 命令 / 页面首次可见）时：`rememberLast && phoneFolder(lastFolder)` 合法 → 直接 `openFolder(lastFolder)`，否则回落 `filesRoot()`。
+- 每次目录变化后 500 ms 落盘一次（合并写，避免频繁写设置文件）；关闭页面时立即 flush。
+- 目录不存在（远端被删）→ 沿路径向上找到第一个存在的祖先目录打开，并 toast `Folder no longer exists`。
+
+### 7.6 多标签
+
+- 标签条位置：工具栏下方，高 `Theme.size.toolbar`（44）；标签项高度 `Theme.size.control`（32），最小宽 120、最大宽 220，间距 `Theme.space.xs`。
+- 视觉规范（与主题一致）：
+  - 未选中：底色透明，文字 `Theme.colors.textSecondary`，`Theme.type.label`，圆角 `Theme.radius.md`，仅 hover 时底色 `Theme.colors.stateHover`。
+  - 选中：底色 `Theme.colors.bgElevated`，文字 `Theme.colors.textPrimary`，底部 2 px `Theme.colors.accent` 指示条（`Theme.size.focusRing` 宽度不用，专设 2 px 常量并注明来源），圆角同上。
+  - 关闭按钮：`x` 图标，`Theme.size.iconSmall`（16），仅 hover 或选中时可见。
+- 交互：中键点击标签 = 关闭；`Ctrl+T` 新建、`Ctrl+W` 关闭、`Ctrl+Tab` 下一个、`Ctrl+1..9` 跳转（走命令系统注册，不硬编码 `Keys.onPressed`）。
+- 标签持久化：任何增删/切换后写 `files.tabs` / `files.activeTab`；启动恢复时跳过不存在的路径（静默丢弃并在日志里记一行）。
+- 上限 12：达到上限时新建按钮禁用，tooltip 说明原因。
+
+### 7.7 分栏
+
+- 开启后两窗格各自独立：独立标签组、独立目录、独立多选、独立滚动位置。**选择不跨窗格共享**（避免误删歧义）。
+- 方向：
+  - `vertical`（左右）：两栏等宽，中间分隔条 6 px，hover 时变 `Theme.colors.accentLine`，拖动可调比例（0.25–0.75，双击回到 0.5）。
+  - `horizontal`（上下）：等高，分隔条同上。
+- 切换方向时保留两窗格当前目录与标签，只改布局。
+- 拖拽互拷：从 A 窗格拖文件到 B 窗格 → 走 `FileTransfers`（`push/pull` 按方向判断：同一设备内是两个远端目录 → `adb shell mv/cp`，需新增 `AdbClient::moveRemote/copyRemote`，用现成的 `renameCommand` 模式拼命令，并加 `cp -r` 版本）。跨窗格拖拽必须有落点高亮（`Theme.colors.accentSubtle`）。
+- 分栏状态与方向写进设置（7.2 表）。
+
+### 7.8 测试
+
+- `tests/unit/app/FilePanesTests.cpp`：标签增删/上限/恢复清洗（不存在路径丢弃）、分栏比例夹取到 0.25–0.75、切换方向不丢状态。
+- `tests/unit/app/FilesLastFolderTests.cpp`：lastFolder 合法/非法/被删三种情况。
+- QML：`tests/ui/controls/FilesTabsTests.cpp`（Qt Quick Test）断言标签条数量、选中底色、关闭按钮可见性。
+
+---
+
+## 8. 模块 M4：免 root 访问 Android/data
+
+### 8.1 结论先行
+
+`/sdcard/Android/data` 之所以"普通 App 打不开"，是 scoped storage 对**应用**的限制；`adbd` 与 `Shizuku` 都以 **shell(uid 2000)** 身份运行，不受该限制。本程序已内置原生 adb 客户端，所以主路线**不需要 root、不需要 Shizuku、不需要手机端任何改造**。
+
+### 8.2 主路线：adb 直连（默认）
+
+- 放开路径：`phoneFolder()` 当前已允许 `/sdcard/Android/data/...`（只做规范化与 `..` 拦截），**无需改校验**；需要补的是入口与可观测性：
+  1. 面包屑根节点旁增加快捷跳转：`Phone storage` / `Android/data` / `Android/obb` / `Download`（`Menu` 形式，图标 `folder-open`）。
+  2. 首次进入 `Android/data` 时做一次能力探测：`AdbClient::list(serial, "/sdcard/Android/data")` 成功 → 记 capability `canAndroidData=true`（进程内缓存，per serial）；返回 `FAIL` → 展示 8.4 的降级文案。
+  3. `Android/obb` 同法探测。
+- 增删改：`makeFolders`/`renamePath`/`removePaths`/`pushFile`/`pullFile` 已覆盖。注意 `removePaths` 是 `rm -rf` 语义，UI 必须二次确认（沿用现有删除确认）。
+- 机型差异必须在实现里容忍：部分 ROM（HyperOS/ColorOS/EMUI）对 `Android/data` 的 FUSE 访问会间歇失败，重试一次即可（见 K4）。
+
+### 8.3 备用路线：Shizuku（独立里程碑 M4b，可延后）
+
+> 成本提示：这条路线要动协议与手机端，工作量约等于其余模块之和。**排期放在主路线全部验收之后**，不要与主路线并行。
+
+- 前提：手机安装 Shizuku 并激活（无线调试授权），授权伴侣应用（`android/companion`）使用。
+- 实现：
+  1. 伴侣应用通过 `Shizuku.newProcess` 以 shell 身份执行文件命令（`ls -la`、`stat`、`cat`、`cp`、`mv`、`rm`）；
+  2. PC 与伴侣应用之间复用既有 Wi-Fi 链路（`CompanionLink`），新增消息族 `0x2xxx`：`FsList / FsStat / FsRead / FsWrite / FsMove / FsDelete / FsMkdir`；
+  3. 握手能力位新增 **bit 14 = 文件操作（经 Shizuku）**（`protocol/SPEC.md` 4.2 里 14–31 现为保留）；
+  4. 按 G10 流程：改 `SPEC.md` → 改 `protocol/tools/gen_vectors.py` → 生成向量 → C++（`src/protocol`）与 Java（`android/protocol`）同时通过，再改 `android/companion` 实现。
+- 后端抽象（两条路线共用一个接口，先做抽象再加第二条实现）：
+
+```cpp
+// 新增 src/app/PhoneFileBackend.h
+class PhoneFileBackend {
+public:
+    virtual ~PhoneFileBackend() = default;
+    virtual QString name() const = 0;                       // "adb" | "shizuku"
+    virtual bool available(const QString& serial) const = 0; // 能力探测结果
+    virtual adb::AdbResult<std::vector<adb::RemoteEntry>> list(const QString& serial, const QString& dir) = 0;
+    virtual adb::AdbResult<void> remove(const QString& serial, const std::vector<std::string>& paths) = 0;
+    virtual adb::AdbResult<void> rename(const QString& serial, const QString& from, const QString& to) = 0;
+    virtual adb::AdbResult<void> mkdirs(const QString& serial, const std::vector<std::string>& dirs) = 0;
+    // 传输沿用小流式接口；Shizuku 后端用 cat + 分块，落成 pushFile/pullFile 等价物
+};
+```
+
+`AdbFileBackend` 包装现有 `AdbClient`（行为零变化）；`ShizukuFileBackend` 走伴侣链路。选择顺序：adb 可用 → adb；否则 shizuku 可用 → shizuku；都不可用 → 文件页只读公开目录并在顶部显示 `InlineAlert`。
+
+### 8.4 降级与文案（必须覆盖）
+
+| 情况 | 判定 | UI |
+|---|---|---|
+| 无 adb（未连接/未授权） | `PhoneFiles::online == false` | 现有离线态 + `InlineAlert`「Connect the phone with USB debugging」 |
+| `Android/data` 列表 `FAIL: Permission denied` | 探测返回失败 | `InlineAlert`（warning）：`This phone blocks Android/data over adb. Install Shizuku and allow the companion app, or use the phone's own file manager.` |
+| 写入单个文件 `Permission denied` | 操作失败 | toast + 只在报告里列失败路径，不整页报错 |
+| Shizuku 未激活 | 伴侣回报 not authorized | 设置页给出跳转说明（不自动拉起商店） |
+
+### 8.5 合规提示（写进帮助文档）
+
+- 只访问用户可见的 `/sdcard`；不尝试 `/data/data`、不尝试提权到 root。
+- 不做"绕过系统权限"的隐藏手段；失败即如实告知。
+- 手机端 Shizuku 为第三方工具，需在帮助里说明其风险由用户自担。
+
+---
+
+## 9. 模块 M5：文件夹同步
+
+### 9.1 概念
+
+- **Pair（同步对）**：一条配置 = 手机 + 远端目录 + 本机目录 + 方向 + 过滤 + 策略。
+- **State（基线）**：上次成功同步后的双方快照，用于三方对比（本地 / 远端 / 基线）。
+- **Run（一次运行）**：对一个或多个 Pair 批量执行，产出 Report。
+
+### 9.2 数据文件
+
+`%APPDATA%\GameScrcpy\folder-sync.json`（便携版为 `data\folder-sync.json`，走 `dataDirectory()`）：
+
+```json
+{
+  "format": "gamescrcpy.folder-sync",
+  "version": 1,
+  "pairs": [
+    {
+      "id": "p-01HX9Z3K7Q",
+      "name": "Screenshots",
+      "serial": "R58M12345AB",
+      "local": "D:\\PhoneSync\\Screenshots",
+      "remote": "/sdcard/DCIM/Screenshots",
+      "direction": "two-way",
+      "enabled": true,
+      "preserveAttributes": true,
+      "deletePolicy": "quarantine",
+      "filters": { "include": ["**"], "exclude": [".thumbnails/**", "*.tmp"] },
+      "lastRunAt": 0
+    }
+  ]
+}
+```
+
+- `direction`: `two-way` | `up` | `down`
+- `deletePolicy`: `quarantine`（默认，进隔离区）| `propagate`（直接删对面）| `keep`（不传播删除，只报告）
+- `id`：创建时生成，本地唯一，不复用
+
+`%APPDATA%\GameScrcpy\folder-sync\<pairId>.state.json`：
+
+```json
+{
+  "format": "gamescrcpy.folder-sync.state",
+  "version": 1,
+  "pairId": "p-01HX9Z3K7Q",
+  "generatedAt": 1764260000,
+  "entries": {
+    "2026/11/a.png": {
+      "local":  { "size": 184320, "mtime": 1764250000, "mode": 420 },
+      "remote": { "size": 184320, "mtime": 1764250000, "mode": 420 },
+      "syncedAt": 1764260000
+    }
+  }
+}
+```
+
+- `mode` 用 POSIX 权限十进制（420 = 0644），远端来自 `RemoteEntry::mode`，本地由 `std::filesystem::status().permissions()` 映射。
+- 基线只保留"上次同步成功"的条目；删除的对端条目在确认删除后从基线移除。
+- 写盘用 `platform::AtomicFile`（先写临时文件再改名）。
+
+### 9.3 增量扫描
+
+- 本地：`std::filesystem::recursive_directory_iterator`，跳过符号链接、`.gamescrcpy-sync` 目录、过滤规则命中的条目；只取 `size/mtime/type`，不读内容。
+- 远端：`AdbClient::list` 递归；每层一次请求，深度优先、串行（adb sync 通道不建议并发）。目录深度上限 32，条目上限 200000（超限中止并报 `Too many files`）。
+- 过滤：`include`/`exclude` 用 `**` 通配（自己实现 12 行匹配器，不引第三方）。
+- mtime 容差 `kMtimeSlack = 2` 秒（adb push 后秒级取整；小于容差视为未变）。
+- 大文件进度：复用 `FileTransfers` 的 `TransferProgress`，单文件 > 8 MB 才上报进度，避免刷 UI。
+
+### 9.4 三方对比决策表（**实现必须严格照此表**）
+
+记号：`b/l/r` 表示基线/本地/远端是否存在；`L` = 本地自基线以来有变化；`R` = 远端有变化。
+
+| # | b | l | r | 条件 | 动作 |
+|---|---|---|---|---|---|
+| 1 | 0 | 1 | 0 | — | 上传（push），写基线 |
+| 2 | 0 | 0 | 1 | — | 下载（pull），写基线 |
+| 3 | 0 | 1 | 1 | 尺寸相同且 mtime 差 ≤ 容差 | 视为同内容，仅写基线 |
+| 4 | 0 | 1 | 1 | 否则 | 冲突：保留远端原名，本地改名为冲突名 |
+| 5 | 1 | 1 | 1 | `!L && !R` | 无动作 |
+| 6 | 1 | 1 | 1 | `L && !R` | 上传 |
+| 7 | 1 | 1 | 1 | `!L && R` | 下载 |
+| 8 | 1 | 1 | 1 | `L && R` | 冲突（见 9.5） |
+| 9 | 1 | 0 | 1 | `!R` | 远端删除传播到本地（进隔离区） |
+| 10 | 1 | 0 | 1 | `R` | 冲突：远端改、本地删 → 保数据，下载回来 |
+| 11 | 1 | 1 | 0 | `!L` | 本地删除传播到远端（远端进 `$TRASH` 目录） |
+| 12 | 1 | 1 | 0 | `L` | 冲突：本地改、远端删 → 保数据，上传回去 |
+| 13 | 1 | 0 | 0 | — | 两侧都删，移除基线条目 |
+
+方向过滤（在第 9.4 表之后应用）：
+
+- `up`：只执行「上传 / 删除远端」两类动作；遇到表 2/7/9/10 的下载或删除本地动作 → 跳过并在报告记 `skipped (one-way up)`。
+- `down`：对称处理。
+- 冲突在单向模式下仍按冲突处理（保护数据），不静默覆盖；用户可在报告里一键"以本地为准/以远端为准"重跑。
+
+### 9.5 冲突
+
+- 命名：`<name>.sync-conflict-<local|remote>-<yyyyMMdd-HHmmss><ext>`，如 `a.png.sync-conflict-remote-20261127-221530.png`。
+- 规则：**两个版本都保留**，冲突改名的一方按"本地优先保留原名、远端另存"处理；基线暂不更新该条目（下次跑会再次对比，直到用户处理）。
+- 报告里列出冲突，并提供两种操作：`Keep local`（上传覆盖远端）、`Keep remote`（下载覆盖本地）。这是唯一允许覆盖的入口，需二次确认。
+
+### 9.6 文件锁
+
+三种锁，逐层落实：
+
+1. **运行锁（防并发）**：每个 Pair 同时只允许一个 Run；进程内 `std::mutex` + 目录内标记文件 `.gamescrcpy-sync.lock`（内容含 pid + 时间）。启动时若发现标记且未超过 24 h → 提示「This folder is being synced by another session」，允许用户强制接手（删标记）。
+2. **本地文件锁探测**：传输前用 Win32 `CreateFileW(path, GENERIC_READ|GENERIC_WRITE, 0, ...)`（不共享）探测；`ERROR_SHARING_VIOLATION` → 该文件本轮跳过，报告 `locked`；重试 3 次，退避 200/400/800 ms（**必须**同行打 `source-rule-allow R9: 等待占用文件释放`）。
+3. **远端占用**：Android 无法可靠探测；判定依据是 adb 返回的错误文本（`Permission denied` / `Text file busy` / `Device or resource busy`）→ 记 `locked`，同样重试 3 次。
+
+### 9.7 属性保留（`preserveAttributes: true` 时）
+
+| 方向 | 属性 | 实现 |
+|---|---|---|
+| 本地 → 远端 | 权限位 | push 后 `adb shell chmod <octal> <remotePath>`；文件默认 0644，目录 0755，本地只读（无 owner write）→ 0444 |
+| 本地 → 远端 | 修改时间 | push 后 `adb shell touch -t YYYYMMDDhhmm.ss <remotePath>`（`adb push` 不保留 mtime） |
+| 远端 → 本地 | 权限位 | 映射 `RemoteEntry::mode` → `std::filesystem::permissions`（只区分 owner/group/other 的 rwx，不设 ACL） |
+| 远端 → 本地 | 修改时间 | `SetFileTime(lastWrite)`；创建时间只在目标不存在时设置 |
+| 双向 | 目录时间 | 最后处理（先文件后目录），否则子项写入会改掉目录 mtime |
+
+- Windows 只读属性与 POSIX 权限双向映射：`readonly` ⇄ 去掉 owner write。
+- 属性设置失败不算失败：记 `attribute-skipped` 到报告，不回滚数据。
+
+### 9.8 批量与调度
+
+- 队列：`FolderSyncRunner`（新类）持有 `struct RunRequest { QString pairId; }` 队列，**并发度 1**（避免 adb 通道互相拖慢），可用 `std::stop_token` 取消当前 Pair。
+- 批量入口：同步页多选 Pair → `Sync selected`；胶囊区按钮 → 同步当前设备的所有 enabled Pair。
+- 每个 Pair 一次运行产出：`addedUp / addedDown / updatedUp / updatedDown / deletedLocal / deletedRemote / conflicts / locked / failed / skipped` 计数 + 明细（最多保留 2000 行，超出截断并注明）。
+
+### 9.9 报告与日志
+
+- 落盘：`%APPDATA%\GameScrcpy\folder-sync\logs\<pairId>-<yyyyMMdd-HHmmss>.json`（结构：`{format, pairId, startedAt, finishedAt, counts, items:[{rel, action, reason}]}`）。
+- UI 展示：同步页右侧详情面板，按 action 分组，颜色一律取自令牌：冲突 `Theme.colors.warningText`、失败 `Theme.colors.dangerText`、跳过 `Theme.colors.textTertiary`、成功 `Theme.colors.textSecondary`。
+- 隔离区：`<localRoot>\.gamescrcpy-sync\trash\<yyyyMMdd>\<相对路径>`，保留 30 天后由设置项控制清理（默认不自动删，只在日志提示）。
+
+### 9.10 测试
+
+- `tests/unit/app/FolderSyncPlanTests.cpp`：13 行决策表逐行断言（含方向过滤 ×2、deletePolicy ×3），至少 40 条断言。
+- `tests/unit/app/FolderSyncStateTests.cpp`：基线读写往返、原子写、损坏文件回落空基线、超大 state 截断。
+- `tests/unit/app/FolderSyncLockTests.cpp`：运行锁互斥、陈旧锁 24 h 后接管。
+- `tests/integration/app/FolderSyncAdbTests.cpp`（需 `GS_ADB_TEST_SERIAL`）：真实设备上跑 8 个场景——新增、修改、删除、冲突、只读属性、mtime 保留、锁定文件跳过、取消。
+- 测试夹具：`tests/fakes` 里新增 `FakeFileTree`（内存树 + 可注入 mtime/mode），**不要**在单测里连真机。
+
+---
+
+## 10. 存储与迁移
+
+- `settings.json` 顶层 `format/version` 保持 `gamescrcpy.settings` / `1`，**只做增量**：新增 `files`、`screen`、`mouseShortcuts`、`folderSync` 四个对象；老文件缺这些键时用默认值，未知键保留原样写回。
+- 新增设置页需要扩枚举：`settings::Page` 追加 `Files`、`Sync`（`src/app/Settings.h:17`），同步更新：
+  - `src/app/SettingsCatalog.cpp` 的 `kPageNames` 数组与 `static_assert`（现在是 9 项）；
+  - `src/app/qml/SettingsPage.qml:23` 的 `groups` 数组（加两组，图标 `folder-open` 与 `sync`）；
+  - 每条设置的 `Facets{title, description, keywords, scope}` 都要有，否则设置搜索搜不到。
+- 迁移不需要写版本升级代码，但必须保证：删掉设置里新键后程序能正常回默认值。
+
+---
+
+## 11. UI 规范（保证与现有主题一致）
+
+### 11.1 令牌（唯一来源，禁止写死数值）
+
+| 用途 | 令牌 |
+|---|---|
+| 页面底/卡片/浮层 | `Theme.colors.bgBase` / `bgRaised` / `bgElevated` / `bgOverlay` / `bgFrosted` |
+| 描边 | `strokeSubtle` / `strokeDefault` / `strokeStrong` |
+| 交互态 | `stateHover` / `statePress` / `stateSelected` |
+| 文字 | `textPrimary` / `textSecondary` / `textTertiary` / `textDisabled` |
+| 强调 | `accent` / `accentSubtle` / `accentLine` / `accentRing` / `accentText` |
+| 语义 | `warning`/`warningSubtle`/`warningText`、`danger`/`dangerSubtle`/`dangerText`、`success`/`successText` |
+| 间距 | `Theme.space.xs/sm/md/lg/xl`（4/8/12/16/20） |
+| 圆角 | `Theme.radius.sm/md/lg/pill`（6/8/10/999） |
+| 控件尺寸 | `Theme.size.toolbar`(44) / `toolbarButton`(36) / `control`(32) / `controlSmall`(26) / `chip`(28) / `icon`(18) / `iconSmall`(16) / `menuItem`(32) / `listItem` |
+| 字体 | `Theme.type.title/subtitle/heading/body/label/caption/micro` |
+| 动效 | `Theme.motion.fast`(120) / `base`(200) / `standard` 曲线；`reduced` 时自动为 0 |
+
+### 11.2 新页面/新区域清单
+
+| 区域 | 类型 | 位置 | 关键规范 |
+|---|---|---|---|
+| 标签条 | 新组件 `src/ui/controls/TabStrip.qml` | 文件管理工具栏下 | 高 44；标签高 32；选中 `bgElevated` + 2 px `accent` 下划线 |
+| 收藏条 | 内联区域（`FilesPage.qml`） | 内容区顶部 | 高 44；条目 chip 28；`radius.pill` |
+| 分栏分隔条 | 新组件 `SplitHandle.qml` | 两窗格之间 | 6 px；hover `accentLine`；拖动改比例 |
+| 右上角菜单 | 复用 `Menu`/`MenuItem`/`MenuLabel`/`MenuSeparator` | 文件页工具栏最右 | 服从 `Theme.size.menuItem`，最小宽 `menuMinWidth`(200) |
+| 同步页 | 新页面 `FolderSyncPage.qml` | 左侧导航（Tasks 之后、Extensions 之前），图标 `sync` | 列表 + 右侧详情，双栏用 `ContentPanel` 内嵌 |
+| 同步对话框 | `FolderSyncDialog.qml` | 胶囊区按钮/文件页菜单 | 复用 `src/ui/controls/Dialog.qml` |
+| 胶囊区按钮 | `StatusCapsule` 尾部插槽 | 投屏窗口状态胶囊右侧 | 图标按钮 20 px；hover `stateHover`；点击打开同步面板 |
+
+### 11.3 组件复用（不许自绘）
+
+`Button`、`ToolbarButton`、`Menu`/`MenuItem`、`Dialog`、`SearchField`、`SegmentedControl`、`Switch`、`Select`、`TextField`、`NumberField`、`InlineAlert`、`Toast`、`StatusPill`、`Card`、`SettingsGroup`/`SettingsRow`、`Tabs`、`InfoButton`、`Tooltip`、`FocusRing`。
+
+### 11.4 必须覆盖的状态（每个新页面/区域都要有）
+
+空（无收藏/无标签/无 Pair/无冲突）、加载（`loader-circle` + `Theme.colors.textTertiary`，不做骨架屏）、离线（`InlineAlert` info）、错误（`InlineAlert` danger + 重试按钮）、只读（禁用态 `Theme.disabledOpacity`）、超限（新建按钮禁用 + tooltip）。
+
+### 11.5 图标
+
+- 已有可直接用：`sync`、`folder-open`、`panel-top`、`pin`、`heart`、`plus`、`x`、`ellipsis`、`refresh-cw`、`trash-2`、`pencil`、`history`、`mouse`、`mouse-pointer-click`、`power`、`settings-2`、`layers`、`layout-grid`。
+- 缺的（`columns` 左右分栏、`rows` 上下分栏、`star` 收藏）：`star` 用 `heart` 代替即可；分栏方向图标放 `src/ui/icons/custom/split-columns.svg`、`split-rows.svg`（24 网格、1.5 描边、stroke 不用 fill），然后跑 `python tools/gen_icons.py`。
+
+### 11.6 与主题一致性自检（提交前逐条打勾）
+
+1. 没有裸 `#RRGGBB`、裸 px 间距/圆角/字号。
+2. 每个 `Text` 有 `textFormat`。
+3. hover / press / selected / disabled / focus 五态齐全。
+4. 浅色主题（`theme.dark == false`）下对比度 OK（`bgElevated` + `textPrimary`）。
+5. `Theme.reducedTransparency` 时不使用 `bgFrosted`。
+6. `Theme.reducedMotion` 时动效自动为 0（用 `Theme.motion.*` 就自动满足）。
+7. 窗口缩到 900×600 不出现横向溢出。
+8. 所有文案走 `qsTr()` 且已翻译。
+
+---
+
+## 12. 里程碑与任务拆解
+
+| 阶段 | 目标 | 主要改动 | 验收 |
+|---|---|---|---|
+| P0 | 骨架与契约 | `KeyBinding.*`、`PhoneFileBackend.h`、`FilePanes.*`、`FolderSync*` 头文件、CMake 注册、ADR 0120–0126 草案 | 能编译、空实现单测全绿、`all_qmllint` 0 |
+| P1 | 鼠标快捷键 | Binding 解析/序列化/合法性、ShortcutDispatcher 鼠标分支、快捷键页 UI | 20+ 断言；手动：中键触发命令、长按触发另一个命令、画面内 X1 透传 |
+| P2 | 熄屏/亮屏 | 自动熄屏触发、双击切换四档、设置项 | `ScreenToggleTests`/`ScreenPowerTests` 全绿；真机：投屏自动熄屏、双击切换、亮屏后锁屏提示 |
+| P3 | 文件管理基础 | 收藏/常驻/上次目录/右上角菜单 | 单测 + 手动：重启程序后回到上次目录 |
+| P4 | 多标签 + 分栏 | `TabStrip`、`FilePanes` 改造、分栏拖拽复制 | 标签恢复、上限 12、方向切换不丢状态、跨窗格拖拽 |
+| P5 | Android/data 直连 | 快捷跳转、能力探测、降级文案、后端抽象（adb 实现） | 三种机型矩阵（Android 11/13/15）手动通过 |
+| P6 | 同步引擎 | 扫描、基线、三方对比、冲突、锁、属性、隔离区 | 决策表 40+ 断言；真机 8 场景 |
+| P7 | 同步 UI + 胶囊按钮 | `FolderSyncPage`、`FolderSyncDialog`、`StatusCapsule` 插槽、批量与报告 | 多选批量、取消、报告可读、胶囊按钮可达 |
+| P8 | 收尾 | 帮助文档（`src/app/help/zh_CN/*.md` + `index.json`）、i18n 补全、`CHANGELOG.md`、性能与内存自查 | 门禁全绿 + 帮助里能查到新功能 |
+| P9（可选） | Shizuku 路线 | 协议 `0x2xxx` + 能力位 14 + companion 实现 | 向量双端通过；无 adb 场景可读写 Android/data |
+
+每个阶段结束必须：`git commit`（英文、≤72 字符首行）→ 跑 4 条门禁 → 更新 `CHANGELOG.md`。
+
+---
+
+## 13. 测试与验收
+
+### 13.1 单测清单（新增文件都要登记 `tests/CMakeLists.txt`）
+
+| 文件 | 目标 | 最小断言数 |
+|---|---|---|
+| `tests/unit/app/MouseBindingTests.cpp` | 解析/序列化/合法性/长按判定 | 20 |
+| `tests/unit/app/ScreenToggleTests.cpp` | 四档位 × 内容区/黑边 × Ctrl | 12 |
+| `tests/unit/app/ScreenPowerTests.cpp` | 自动熄屏触发次数 | 6 |
+| `tests/unit/app/FilePanesTests.cpp` | 标签/分栏状态 | 15 |
+| `tests/unit/app/FilesLastFolderTests.cpp` | 目录恢复 | 8 |
+| `tests/unit/app/FolderSyncPlanTests.cpp` | 决策表 | 40 |
+| `tests/unit/app/FolderSyncStateTests.cpp` | 基线读写 | 12 |
+| `tests/unit/app/FolderSyncLockTests.cpp` | 锁 | 8 |
+| `tests/unit/app/PhoneFileBackendTests.cpp` | 后端选择与降级 | 8 |
+
+### 13.2 手工验收矩阵（真机，至少 1 台 Android 13 + 1 台 Android 15）
+
+| 场景 | 期望 |
+|---|---|
+| 投屏 → 自动熄屏开 | 首帧后手机显示关闭，画面继续 |
+| 双击画面（frame 档） | 熄屏/亮屏切换，游戏只收到一次触摸 |
+| 双击黑边（letterbox 档） | 内容区双击无反应，黑边双击切换 |
+| 熄屏时双击 → 亮屏 | 画面恢复；若已锁屏显示系统锁屏，提示在手机解锁 |
+| 文件管理重开 | 回到上次目录；被删目录则回到存在的祖先 |
+| 开 4 个标签后重启 | 4 个标签恢复，活动标签正确 |
+| 上下/左右分栏切换 | 两栏目录与标签不丢，比例夹取生效 |
+| 跨窗格拖文件 | 目标栏出现文件，源栏刷新 |
+| 进入 Android/data | 可列目录、可建目录、可改名、可删（二次确认） |
+| 同步：本地新增/远端新增/双侧改/单侧删/双侧删 | 与 9.4 表逐条一致 |
+| 同步：冲突 | 出现 `.sync-conflict-*` 两份，报告可 `Keep local/remote` |
+| 同步：被占用文件 | 记 locked，重试后仍失败则跳过，不影响其它文件 |
+| 同步：属性保留 | 远端 `stat` 的 mode/mtime 与本地一致（±2 s） |
+| 同步：批量 3 组 | 串行执行，可取消当前组 |
+| 胶囊区按钮 | 点击打开同步面板并预选当前设备 |
+
+### 13.3 收尾门禁（缺一不算完成）
+
+```powershell
+cmake --workflow --preset msvc-debug            # 全绿
+cmake --build --preset msvc-debug --target all_qmllint   # 0 警告
+python tools/check_source_rules.py              # 0 违规
+python tools/gen_icons.py --check              # 图标已生成
+```
+
+---
+
+## 14. 风险与坑（踩之前先看）
+
+| # | 坑 | 现象 | 处置 |
+|---|---|---|---|
+| K1 | CTest 里需要真机的用例"跳过"被当成通过 | 看着全绿，实际没跑 | 检查输出里是否 `skipped`；要跑就设 `GS_ADB_TEST_SERIAL` |
+| K2 | QML 生产构建静默吞模板错误 | 界面某块不渲染，控制台干净 | 第一怀疑模板引用了未导出变量；用 `--demo-device` 起窗口实看 + `all_qmllint` |
+| K3 | 新 `.qml` 忘进 `qt_add_qml_module` | 运行时 `module ... is not installed` | 按 G6 登记 |
+| K4 | 部分 ROM 的 `Android/data` 访问间歇失败 | 偶尔 `Permission denied`，再试就好 | 探测 + 一次重试；失败按 8.4 给文案，不重试到底 |
+| K5 | adb sync 不保留 mtime | 同步后每次都"有变化"，无限重传 | 基线对比加 2 s 容差；push 后 `touch -t` |
+| K6 | `rm -rf` 语义的删除不可逆 | 误删远端目录 | 删除走二次确认；同步删除默认 `quarantine` |
+| K7 | R9 误伤 | 长按/重试用到定时器被规则拦下 | 同一行写 `source-rule-allow R9: <理由>`，不要关闭规则 |
+| K8 | i18n 漏译 | `gs_source_rules` 或 `gs_app_tests` 红 | 改完文案跑 `update_translations`，补齐 `zh_CN` |
+| K9 | 双击被画面吞掉 | 感觉"没反应" | 只在 `MirrorInputItem` 的 `mouseDoubleClickEvent` 里做；别在 QML 层再叠 TapHandler |
+| K10 | X1/X2 在别的程序里是"后退/前进" | 用户以为全局生效 | 明确"仅本程序窗口内"，设置页写清 |
+| K11 | 标签/分栏状态写设置过于频繁 | 设置文件抖动、卡顿 | 合并写（500 ms 节流）+ 关闭页 flush |
+| K12 | 同步大目录内存 | 20 万条目爆内存 | 条目上限 + 分批写基线 |
+| K13 | 基线文件损坏 | 启动后全量重传 | 解析失败回落空基线并备份坏文件为 `.bak` |
+| K14 | Shizuku 常驻需重新激活 | "上次能用这次不行" | 帮助里写清激活步骤；不可用时自动回落 adb |
+| K15 | 主题裸数值 | review 打回 | 逐条走 11.6 自检 |
+
+---
+
+## 15. 交付检查单
+
+- [ ] 5 组需求 × 13.2 矩阵全部通过，记录机型与 Android 版本
+- [ ] 新增单测文件 ≥ 9 个，全部登记进 CMake，断言数达标
+- [ ] 4 条门禁全绿（含 `all_qmllint` 0 警告）
+- [ ] 所有新文案有英文源串 + 中文译文（`gamescrcpy_zh_CN.ts`）
+- [ ] 帮助文档：`src/app/help/index.json` 增条目，`en/` 与 `zh_CN/` 各一份，`gs_app_tests` 通过
+- [ ] `CHANGELOG.md` 增一行
+- [ ] ADR-0120 ~ ADR-0126 落进测试名与文档
+- [ ] 无注释、无裸数值、无 `FetchContent`、无新增网络依赖
+- [ ] `git log` 提交信息英文、首行 ≤ 72 字符
+
+---
+
+## 16. 附录
+
+### A. 给开发 AI 的投喂顺序
+
+1. 先读仓库 `AGENTS.md` + `CONTRIBUTING.md`（规约优先）。
+2. 读本文档第 1–4 章（范围、环境、硬约束、命名）。
+3. 按第 12 章从 P0 开始，**一次只做一个阶段**；每阶段先出改动清单再改代码。
+4. 每阶段收尾跑第 13.3 门禁，把命令输出原样贴回。
+5. 遇到本文档未覆盖的问题，停下来提问，不要自行设计。
+
+### B. 变更记录模板（写入仓库根 `CHANGE_LOG.md`，不存在则新建）
+
+```markdown
+## 2026-11-27 · P1 鼠标快捷键
+- 改了什么：新增 Binding 模型与鼠标派发
+- 为什么：需求 M1
+- 影响文档：本文档第 5 章
+- 测试：gs_app_tests 新增 24 断言，全绿
+- 是否已提交：是（commit abc1234）
+```
+
+### C. 新增命令/设置 id 清单（避免重复定义）
+
+| id | 类型 | 说明 |
+|---|---|---|
+| `device.screenOff` | 既有命令 | 熄屏/亮屏切换（复用） |
+| `mirror.folderSync` | 新命令 | 打开当前设备的文件夹同步面板 |
+| `files.newTab` / `files.closeTab` / `files.nextTab` | 新命令 | 标签操作 |
+| `files.splitToggle` / `files.splitOrientation` | 新命令 | 分栏 |
+| `files.favoriteAdd` / `files.favoriteRemove` | 新命令 | 收藏 |
+| `settings.screen.offAfterMirrorStart` | 新设置 | 自动熄屏 |
+| `settings.screen.doubleTapToggle` | 新设置 | `frame\|letterbox\|ctrl\|off` |
+| `settings.mouseShortcuts.holdMs` | 新设置 | 长按阈值 200–1000，默认 350 |
+| `settings.files.*` | 新设置组 | 见 7.2 |
+| `settings.folderSync.*` | 新设置组 | 隔离天数、重试次数、校验方式 |

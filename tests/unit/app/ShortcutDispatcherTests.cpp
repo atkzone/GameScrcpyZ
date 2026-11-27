@@ -7,6 +7,7 @@
 
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QObject>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -176,6 +177,20 @@ struct Fixture {
     void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier, const QString& text = {})
     {
         this->key(QEvent::KeyPress, key, modifiers, text);
+    }
+
+    void mouse(QEvent::Type type, Qt::MouseButton button, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
+               QPointF position = QPointF(20, 20))
+    {
+        const Qt::MouseButtons held = type == QEvent::MouseButtonPress ? Qt::MouseButtons(button) : Qt::NoButton;
+        QMouseEvent event(type, position, position, position, button, held, modifiers);
+        QCoreApplication::sendEvent(window.get(), &event);
+    }
+
+    void click(Qt::MouseButton button, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+    {
+        mouse(QEvent::MouseButtonPress, button, modifiers);
+        mouse(QEvent::MouseButtonRelease, button, modifiers);
     }
 
     QStringList log() const { return window->property("log").toString().split(u';', Qt::SkipEmptyParts); }
@@ -388,6 +403,98 @@ TEST_CASE("F1 asks for the help article of the window it is pressed in and stays
     fixture.press(Qt::Key_F1);
     CHECK(topics.size() == 2);
     CHECK(fixture.log() == QStringList{QStringLiteral("press %1").arg(static_cast<int>(Qt::Key_F1))});
+}
+
+TEST_CASE("a bound mouse button runs its command on release, not on press")
+{
+    Fixture fixture;
+    fixture.commands.applyUserShortcuts({{"hub.devices", "Mouse:Back::click"}});
+
+    fixture.mouse(QEvent::MouseButtonPress, Qt::BackButton);
+    CHECK(fixture.requests.isEmpty());
+    fixture.mouse(QEvent::MouseButtonRelease, Qt::BackButton);
+    CHECK(fixture.requests == QStringList{QStringLiteral("hub.devices")});
+
+    fixture.click(Qt::ForwardButton);
+    fixture.click(Qt::MiddleButton);
+    fixture.click(Qt::LeftButton, Qt::ControlModifier);
+    CHECK(fixture.requests.size() == 1);
+}
+
+TEST_CASE("a press held past the threshold runs the hold command and the click command never")
+{
+    Fixture fixture;
+    fixture.dispatcher.setHoldThreshold(gs::app::kHoldMinMs);
+    fixture.commands.applyUserShortcuts(
+        {{"hub.devices", "Mouse:Back::click"}, {"hub.profiles", "Mouse:Back::hold"}});
+
+    fixture.mouse(QEvent::MouseButtonPress, Qt::BackButton);
+    QTest::qWait(gs::app::kHoldMinMs + 60);
+    CHECK(fixture.requests.isEmpty());
+    fixture.mouse(QEvent::MouseButtonRelease, Qt::BackButton);
+    CHECK(fixture.requests == QStringList{QStringLiteral("hub.profiles")});
+
+    fixture.dispatcher.setHoldThreshold(gs::app::kHoldMaxMs);
+    fixture.click(Qt::BackButton);
+    CHECK(fixture.requests == QStringList{QStringLiteral("hub.profiles"), QStringLiteral("hub.devices")});
+}
+
+TEST_CASE("a press that wanders off is not a shortcut, hold or click")
+{
+    Fixture fixture;
+    fixture.dispatcher.setHoldThreshold(gs::app::kHoldMinMs);
+    fixture.commands.applyUserShortcuts(
+        {{"hub.devices", "Mouse:Back::click"}, {"hub.profiles", "Mouse:Back::hold"}});
+
+    fixture.mouse(QEvent::MouseButtonPress, Qt::BackButton);
+    fixture.mouse(QEvent::MouseMove, Qt::NoButton, Qt::NoModifier, QPointF(80, 80));
+    QTest::qWait(gs::app::kHoldMinMs + 60);
+    fixture.mouse(QEvent::MouseButtonRelease, Qt::BackButton, Qt::NoModifier, QPointF(80, 80));
+    CHECK(fixture.requests.isEmpty());
+
+    fixture.click(Qt::BackButton);
+    CHECK(fixture.requests == QStringList{QStringLiteral("hub.devices")});
+}
+
+TEST_CASE("a keymap that owns the button keeps it ahead of the shortcut")
+{
+    Fixture fixture;
+    fixture.mirror = QStringLiteral("A");
+    DeviceFacts facts;
+    facts.serial = QStringLiteral("A");
+    facts.name = QStringLiteral("A phone");
+    facts.connected = true;
+    fixture.host.list.push_back(facts);
+    fixture.commands.applyUserShortcuts({{"device.fullscreen", "Mouse:Back::click"}});
+
+    fixture.dispatcher.setMouseBlocked([](const QString& serial, Qt::MouseButton button) {
+        return serial == QStringLiteral("A") && button == Qt::BackButton;
+    });
+    fixture.click(Qt::BackButton);
+    CHECK(fixture.host.calls.isEmpty());
+
+    fixture.dispatcher.setMouseBlocked({});
+    fixture.click(Qt::BackButton);
+    CHECK(fixture.host.calls == QStringList{QStringLiteral("fullscreen A 1")});
+}
+
+TEST_CASE("a modal dialog and a missing modifier hold the mouse shortcut back")
+{
+    Fixture fixture;
+    fixture.commands.applyUserShortcuts({{"hub.devices", "Mouse:Middle:Ctrl:click"}});
+
+    fixture.click(Qt::MiddleButton);
+    CHECK(fixture.requests.isEmpty());
+
+    QObject* dialog = fixture.popup("dialog");
+    REQUIRE(dialog != nullptr);
+    QMetaObject::invokeMethod(dialog, "open");
+    fixture.click(Qt::MiddleButton, Qt::ControlModifier);
+    CHECK(fixture.requests.isEmpty());
+    QMetaObject::invokeMethod(dialog, "close");
+
+    fixture.click(Qt::MiddleButton, Qt::ControlModifier);
+    CHECK(fixture.requests == QStringList{QStringLiteral("hub.devices")});
 }
 
 int main(int argc, char** argv)

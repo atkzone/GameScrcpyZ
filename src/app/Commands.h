@@ -2,6 +2,7 @@
 
 #include "CommandTable.h"
 #include "DeviceCommands.h"
+#include "KeyBinding.h"
 
 #include <QKeyCombination>
 #include <QObject>
@@ -32,6 +33,9 @@ struct ShortcutInfo {
     QKeyCombination defaults;
     bool custom = false;
     bool conflicted = false;
+    Binding binding;
+    bool bound = false;
+    QStringList caps;
 
     friend bool operator==(const ShortcutInfo&, const ShortcutInfo&) = default;
 };
@@ -66,7 +70,10 @@ public:
     void applyUserShortcuts(const ShortcutMap& shortcuts);
     void setShortcutStore(std::function<void(const ShortcutMap&)> store);
     [[nodiscard]] QKeyCombination shortcut(QStringView id) const;
+    [[nodiscard]] Binding shortcutBinding(QStringView id) const;
     [[nodiscard]] QString match(QKeyCombination keys, CommandScope window) const;
+    [[nodiscard]] QString matchMouse(Qt::MouseButton button, Qt::KeyboardModifiers modifiers, bool hold,
+                                     CommandScope window) const;
     [[nodiscard]] std::vector<ShortcutInfo> shortcutList() const;
     [[nodiscard]] bool customized() const { return !m_user.empty(); }
 
@@ -86,6 +93,7 @@ public:
 
     Q_INVOKABLE QStringList keyCapsOf(const QString& keys) const;
     Q_INVOKABLE bool plainKeys(const QString& keys) const;
+    Q_INVOKABLE QString shortcutProblem(const QString& keys) const;
     Q_INVOKABLE QStringList conflicts(const QString& id, const QString& keys) const;
     Q_INVOKABLE bool setShortcut(const QString& id, const QString& keys);
     Q_INVOKABLE void resetShortcut(const QString& id);
@@ -103,14 +111,14 @@ signals:
     void uiRequested(const QString& id, const QString& target);
 
 private:
-    struct Binding {
-        QKeyCombination keys;
+    struct Entry {
+        Binding chord;
         bool user = false;
         bool active = false;
     };
 
-    [[nodiscard]] const Binding* binding(QStringView id) const;
-    void setOverride(const Command& command, QKeyCombination keys);
+    [[nodiscard]] const Entry* binding(QStringView id) const;
+    void setOverride(const Command& command, const Binding& chord);
     void rebuildShortcuts();
     void storeShortcuts();
 
@@ -122,7 +130,7 @@ private:
     bool m_refreshQueued = false;
     ShortcutMap m_user;
     ShortcutMap m_kept;
-    std::vector<Binding> m_bindings;
+    std::vector<Entry> m_bindings;
     std::function<void(const ShortcutMap&)> m_store;
     QStringList m_recent;
     std::function<void(const std::vector<std::string>&)> m_recentStore;

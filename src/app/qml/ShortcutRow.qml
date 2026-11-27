@@ -17,9 +17,11 @@ Item {
     required property string defaultPortable
     required property bool custom
     required property bool conflicted
+    required property bool bound
     property bool divider: false
     property bool capturing: false
     property string pending: ""
+    property string problem: ""
     readonly property var taken: pending === "" ? [] : Commands.conflicts(commandId, pending)
     readonly property bool loose: pending !== "" && Commands.plainKeys(pending)
     readonly property var shown: pending !== "" ? Commands.keyCapsOf(pending) : keys
@@ -27,15 +29,24 @@ Item {
 
     function begin() {
         capturing = true
+        problem = ""
         capture.forceActiveFocus(Qt.OtherFocusReason)
     }
 
     function finish() {
         capturing = false
         pending = ""
+        problem = ""
     }
 
     function take(keys: string) {
+        const reason = Commands.shortcutProblem(keys)
+        if (reason !== "") {
+            pending = keys
+            problem = reason
+            return
+        }
+        problem = ""
         if (Commands.conflicts(commandId, keys).length > 0 || Commands.plainKeys(keys)) {
             pending = keys
             return
@@ -123,6 +134,7 @@ Item {
 
         Text {
             readonly property string warning: [
+                row.problem,
                 row.taken.length > 0 ? qsTr("Also used by “%1”. Using it here removes it there.").arg(row.taken.join("”, “")) : "",
                 row.loose ? qsTr("Keys without Ctrl, Alt or Win also work buttons and lists, which then stop responding to this one.") : ""
             ].filter(line => line !== "").join(" ")
@@ -201,7 +213,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: qsTr("Press the new keys…")
+                text: qsTr("Press a key or mouse button…")
                 color: Theme.colors.textPrimary
                 font.pixelSize: Theme.type.label.size
             }
@@ -220,7 +232,7 @@ Item {
         }
 
         Button {
-            visible: row.pending !== ""
+            visible: row.pending !== "" && row.problem === ""
             tone: "primary"
             small: true
             text: row.taken.length > 0 ? qsTr("Use here") : qsTr("Use anyway")
@@ -239,13 +251,13 @@ Item {
             visible: !row.capturing
             tone: "ghost"
             small: true
-            text: row.keys.length > 0 ? qsTr("Change") : qsTr("Set")
+            text: row.bound ? qsTr("Change") : qsTr("Set")
             Accessible.description: row.title
             onClicked: row.begin()
         }
 
         Button {
-            visible: !row.capturing && row.keys.length > 0
+            visible: !row.capturing && row.bound
             tone: "ghost"
             small: true
             iconName: "x"

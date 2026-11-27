@@ -927,6 +927,7 @@ if(GS_BUILD_APP)
 
     find_package(Qt6 6.10 REQUIRED COMPONENTS Test)
     add_executable(gs_shortcut_tests
+        unit/app/MouseBindingTests.cpp
         unit/app/ShortcutDispatcherTests.cpp
         "${PROJECT_SOURCE_DIR}/src/app/Commands.cpp"
         "${PROJECT_SOURCE_DIR}/src/app/Commands.h"
@@ -934,6 +935,8 @@ if(GS_BUILD_APP)
         "${PROJECT_SOURCE_DIR}/src/app/CommandTable.h"
         "${PROJECT_SOURCE_DIR}/src/app/DeviceCommands.cpp"
         "${PROJECT_SOURCE_DIR}/src/app/DeviceCommands.h"
+        "${PROJECT_SOURCE_DIR}/src/app/KeyBinding.cpp"
+        "${PROJECT_SOURCE_DIR}/src/app/KeyBinding.h"
         "${PROJECT_SOURCE_DIR}/src/app/ShortcutDispatcher.cpp"
         "${PROJECT_SOURCE_DIR}/src/app/ShortcutDispatcher.h"
     )
