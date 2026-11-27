@@ -1,5 +1,6 @@
 import QtQuick
 import GameScrcpy.Theme
+import GameScrcpy.Icons
 
 Rectangle {
     id: capsule
@@ -15,7 +16,11 @@ Rectangle {
     property bool recording: false
     property string recordingText
     property string recordingNote
+    // The sync button: shown only when this phone actually has a folder pair to run.
+    property bool syncAvailable: false
+    signal syncRequested()
     readonly property bool hasContent: label.text !== "" || cameraLocked || problem !== "" || recording
+                                       || syncAvailable
 
     implicitWidth: content.implicitWidth + 2 * Theme.space.md
     implicitHeight: Theme.size.capsule
@@ -185,6 +190,34 @@ Rectangle {
             color: Theme.colors.textPrimary
             font.pixelSize: Theme.type.label.size
             font.weight: Theme.type.label.weight
+        }
+
+        // Sits after the label so it reads as part of the capsule rather than a floating button. A
+        // MouseArea, not a TapHandler, so the click does not also reach the window underneath.
+        Rectangle {
+            objectName: "syncButton"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: capsule.syncAvailable
+            width: Theme.size.icon + Theme.space.xs
+            height: width
+            radius: Theme.radius.sm
+            color: syncHover.hovered ? Theme.colors.stateHover : "transparent"
+
+            Icon {
+                anchors.centerIn: parent
+                name: "sync"
+                size: Theme.size.iconSmall
+                color: Theme.colors.textSecondary
+            }
+
+            MouseArea {
+                id: syncHover
+
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: capsule.syncRequested()
+            }
         }
     }
 }

@@ -220,6 +220,26 @@ Item {
         notice.show(text, "info")
     }
 
+    // The capsule button runs every pair of this phone. It cannot switch the main window's page from
+    // here (that is another window), so the answer is a toast in this window rather than a jump.
+    readonly property bool phoneHasSync: {
+        const pairs = FolderSync.pairs
+        for (let index = 0; index < pairs.length; ++index) {
+            if (pairs[index].serial === overlay.serial && pairs[index].enabled)
+                return true
+        }
+        return false
+    }
+
+    function syncThisPhone() {
+        const problem = FolderSync.syncDevice(overlay.serial)
+        if (problem !== "") {
+            overlay.toast(problem, "triangle-alert")
+            return
+        }
+        overlay.toast(qsTr("Syncing this phone's folder pairs"), "sync")
+    }
+
     function showRecording(info) {
         recordingDialog.show(info)
     }
@@ -1756,6 +1776,8 @@ Item {
             recording: overlay.recordingOn
             recordingText: overlay.recordingText
             recordingNote: overlay.recordingNote
+            syncAvailable: overlay.phoneHasSync
+            onSyncRequested: overlay.syncThisPhone()
 
             HoverHandler {
                 cursorShape: Qt.PointingHandCursor

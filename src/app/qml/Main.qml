@@ -72,7 +72,7 @@ Window {
     }
 
     function showExtension(id: string) {
-        rail.currentIndex = 3
+        rail.currentIndex = 4
         const page = extensionsPage.ensure() as ExtensionsPage
         if (page === null || !page.reveal(id))
             root.notify(qsTr("This extension is not installed"), "warn")
@@ -159,12 +159,12 @@ Window {
             break
         case "extensions":
             AppSettings.resetTour(key)
-            rail.currentIndex = 3
+            rail.currentIndex = 4
             Qt.callLater(() => (extensionsPage.ensure() as ExtensionsPage).startTour())
             break
         case "settings":
             AppSettings.resetTour(key)
-            rail.currentIndex = 4
+            rail.currentIndex = 5
             Qt.callLater(() => (settingsPage.ensure() as SettingsPage).startTour())
             break
         case "assistant":
@@ -212,7 +212,7 @@ Window {
     function tourTarget(target: string): Item {
         const extension = extensionTour.entry !== null ? extensionTour.entry.extension : ""
         if (target === "card") {
-            rail.currentIndex = 3
+            rail.currentIndex = 4
             const page = extensionsPage.ensure() as ExtensionsPage
             return root.findWhere(page, item => item.objectName === "extensionCard"
                                                && item.modelData?.id === extension)
@@ -230,7 +230,7 @@ Window {
         }
         if (target.startsWith("settings:")) {
             const name = target.slice(9)
-            rail.currentIndex = 4
+            rail.currentIndex = 5
             const page = settingsPage.ensure() as SettingsPage
             if (page === null)
                 return null
@@ -306,7 +306,7 @@ Window {
         target: SettingsCatalog
 
         function onOpenRequested() {
-            rail.currentIndex = 4
+            rail.currentIndex = 5
         }
     }
 
@@ -374,7 +374,7 @@ Window {
                 root.bringForward()
                 return
             }
-            rail.currentIndex = 3
+            rail.currentIndex = 4
             root.confirmDownloaded(fileUrl, source, "link")
             root.bringForward()
         }
@@ -402,7 +402,7 @@ Window {
                 root.notify(qsTr("Close the open install dialog first, then choose Update again"), "warn")
                 return
             }
-            rail.currentIndex = 3
+            rail.currentIndex = 4
             root.confirmDownloaded(fileUrl, source, "update")
         }
 
@@ -526,7 +526,7 @@ Window {
         function onSettingsWanted() {
             const settings = settingsPage.ensure() as SettingsPage
             SettingsCatalog.scoped = false
-            rail.currentIndex = 4
+            rail.currentIndex = 5
             settings.open("assistant")
             root.bringForward()
         }
@@ -584,16 +584,16 @@ Window {
                 root.bringForward()
                 break
             case "hub.extensions":
-                rail.currentIndex = 3
+                rail.currentIndex = 4
                 break
             case "hub.settings":
                 SettingsCatalog.scoped = false
-                rail.currentIndex = 4
+                rail.currentIndex = 5
                 break
             case "settings.search":
-                if (rail.currentIndex !== 4) {
+                if (rail.currentIndex !== 5) {
                     SettingsCatalog.scoped = false
-                    rail.currentIndex = 4
+                    rail.currentIndex = 5
                 }
                 (settingsPage.ensure() as SettingsPage).focusSearch()
                 break
@@ -684,11 +684,12 @@ Window {
             { text: qsTr("Devices"), icon: "smartphone" },
             { text: qsTr("Profiles"), icon: "keyboard" },
             { text: qsTr("Tasks"), icon: "bot" },
+            { text: qsTr("Sync"), icon: "sync" },
             { text: qsTr("Extensions"), icon: "puzzle" },
             { text: qsTr("Settings"), icon: "settings-2" }
         ]
         onActivated: index => {
-            if (index === 4)
+            if (index === 5)
                 SettingsCatalog.scoped = false
         }
 
@@ -792,6 +793,14 @@ Window {
 
                 page: Component {
                     TasksPage {}
+                }
+            }
+
+            LazyPage {
+                id: syncPage
+
+                page: Component {
+                    FolderSyncPage {}
                 }
             }
 
@@ -1001,10 +1010,10 @@ Window {
         id: extensionsNotice
 
         onCheckRequested: {
-            rail.currentIndex = 3
+            rail.currentIndex = 4
             ExtensionUpdates.check()
         }
-        onExtensionsRequested: rail.currentIndex = 3
+        onExtensionsRequested: rail.currentIndex = 4
     }
 
     McpPrompts {

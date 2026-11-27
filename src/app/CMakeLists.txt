@@ -48,6 +48,8 @@ qt_add_qml_module(GameScrcpy
         qml/FilesWorkspace.qml
         qml/FilePrompts.qml
         qml/FolderSetting.qml
+        qml/FolderSyncDialog.qml
+        qml/FolderSyncPage.qml
         qml/Gallery.qml
         qml/GridOverlay.qml
         qml/GridHintLayer.qml
@@ -301,6 +303,8 @@ qt_add_qml_module(GameScrcpy
         FolderSyncRun.h
         FolderSyncScan.cpp
         FolderSyncScan.h
+        FolderSyncService.cpp
+        FolderSyncService.h
         FolderSyncState.cpp
         FolderSyncState.h
         GamepadPassthrough.cpp
