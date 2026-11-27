@@ -410,6 +410,8 @@ qt_add_qml_module(GameScrcpy
         ScriptWorkbenchConsole.h
         ScriptWorkbenchFiles.cpp
         ScriptWorkbenchFiles.h
+        ScreenPower.cpp
+        ScreenPower.h
         SessionController.cpp
         SessionController.h
         SessionMetrics.cpp

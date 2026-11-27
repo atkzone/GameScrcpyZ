@@ -199,6 +199,42 @@ inline constexpr std::array<std::string_view, 3> kStatusCapsuleNames{"auto", "al
 enum class EditingClose : std::uint8_t { Ask, ExitEditing, CloseWindow };
 inline constexpr std::array<std::string_view, 3> kEditingCloseNames{"ask", "exitEditing", "closeWindow"};
 
+enum class ScreenToggle : std::uint8_t { Frame, Letterbox, Ctrl, Off };
+inline constexpr std::array<std::string_view, 4> kScreenToggleNames{"frame", "letterbox", "ctrl", "off"};
+
+// Turning the phone's display on and off, which keeps the picture coming either way.
+struct Screen {
+    bool offAfterMirrorStart = false;
+    ScreenToggle doubleTapToggle = ScreenToggle::Frame;
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.boolean("offAfterMirrorStart", m.offAfterMirrorStart,
+                  {.title = GS_TRANSLATE_NOOP("Settings", "Turn the phone's screen off while mirroring"),
+                   .description = GS_TRANSLATE_NOOP("Settings", "Once the picture arrives, the phone's display goes "
+                                                                "dark while frames keep coming, which saves its "
+                                                                "battery and heat. Double-tap the picture to bring it "
+                                                                "back; the phone stays locked, so unlock on the phone "
+                                                                "with your password or face."),
+                   .keywords = GS_TRANSLATE_NOOP("Settings", "screen off dark display power battery heat standby "
+                                                             "mirror start double tap"),
+                   .scope = Scope::Device});
+        v.choice("doubleTapToggle", m.doubleTapToggle, kScreenToggleNames,
+                 {.title = GS_TRANSLATE_NOOP("Settings", "Double-tap the picture to switch the phone's screen"),
+                  .description = GS_TRANSLATE_NOOP("Settings", "Frame switches from anywhere on the picture, "
+                                                               "Letterbox only from the black bars so that the game "
+                                                               "keeps every tap, Ctrl only while Ctrl is held, and Off "
+                                                               "never does. Waking the phone shows its lock screen; "
+                                                               "unlock on the phone with your password or face."),
+                   .keywords = GS_TRANSLATE_NOOP("Settings", "double tap double click screen off on dark display "
+                                                             "letterbox bars ctrl wake lock unlock"),
+                   .live = true});
+    }
+
+    friend bool operator==(const Screen&, const Screen&) = default;
+};
+
 struct Display {
     bool lowLatency = false;
     std::int32_t sharpness = 0;
@@ -970,6 +1006,7 @@ struct Settings {
     Appearance appearance;
     Video video;
     Display display;
+    Screen screen;
     Audio audio;
     Speech speech;
     Keymap keymap;
@@ -999,6 +1036,7 @@ struct Settings {
         v.object("appearance", m.appearance, Page::Appearance);
         v.object("video", m.video, Page::Video);
         v.object("display", m.display, Page::Video);
+        v.object("screen", m.screen, Page::Video);
         v.object("audio", m.audio, Page::Audio);
         v.object("speech", m.speech, Page::Audio);
         v.object("keymap", m.keymap, Page::Input);

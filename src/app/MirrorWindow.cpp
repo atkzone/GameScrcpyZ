@@ -74,6 +74,7 @@ MirrorWindow::MirrorWindow(const render::GraphicsDevice& graphics, std::shared_p
     connect(m_pointer, &MirrorInputItem::mouseRecenter, this, &MirrorWindow::mouseRecenter);
     connect(m_pointer, &MirrorInputItem::mouseParked, this, &MirrorWindow::mouseParked);
     connect(m_pointer, &MirrorInputItem::mouseButtonsChanged, this, &MirrorWindow::mouseButtonsChanged);
+    connect(m_pointer, &MirrorInputItem::screenToggleWanted, this, &MirrorWindow::screenToggleWanted);
     if (lowLatency) {
         QSurfaceFormat unthrottled = requestedFormat();
         unthrottled.setSwapInterval(0);

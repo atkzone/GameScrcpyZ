@@ -267,6 +267,7 @@ public:
     Q_INVOKABLE void setVolume(const QString& serial, double volume);
     Q_INVOKABLE void setDiagnostics(const QString& serial, bool shown);
     Q_INVOKABLE void setScreenOff(const QString& serial, bool off);
+    Q_INVOKABLE void toggleScreenOff(const QString& serial);
     Q_INVOKABLE void setOrientation(const QString& serial, int orientation);
     Q_INVOKABLE void setTransport(const QString& serial, int transport);
     Q_INVOKABLE void showWindow(const QString& serial);
@@ -476,6 +477,8 @@ private:
         bool muted = false;
         double volume = 1.0;
         bool screenOff = false;
+        bool autoOffDone = false;
+        bool unlockHintShown = false;
         int orientation = 0;
         session::TransportChoice transport = session::TransportChoice::AdbTunnel;
         QString deviceId;

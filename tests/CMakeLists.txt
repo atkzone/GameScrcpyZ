@@ -946,6 +946,14 @@ if(GS_BUILD_APP)
     add_test(NAME gs_shortcut_tests COMMAND gs_shortcut_tests)
     set_tests_properties(gs_shortcut_tests PROPERTIES ENVIRONMENT_MODIFICATION "${GS_QT_TEST_ENVIRONMENT}")
 
+    gs_add_unit_test(gs_screen_tests
+        SOURCES
+            unit/app/ScreenPowerTests.cpp
+            unit/app/ScreenToggleTests.cpp
+            "${PROJECT_SOURCE_DIR}/src/app/ScreenPower.cpp"
+    )
+    target_include_directories(gs_screen_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/app")
+
     add_executable(gs_mirror_input_tests
         unit/app/FrameSlotRouteTests.cpp
         unit/app/GridWindowTests.cpp
@@ -970,6 +978,8 @@ if(GS_BUILD_APP)
         "${PROJECT_SOURCE_DIR}/src/app/MirrorInputItem.h"
         "${PROJECT_SOURCE_DIR}/src/app/PointerMerge.cpp"
         "${PROJECT_SOURCE_DIR}/src/app/PointerMerge.h"
+        "${PROJECT_SOURCE_DIR}/src/app/ScreenPower.cpp"
+        "${PROJECT_SOURCE_DIR}/src/app/ScreenPower.h"
     )
     target_include_directories(gs_mirror_input_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/app"
                                                              "${PROJECT_SOURCE_DIR}/src/render/src")

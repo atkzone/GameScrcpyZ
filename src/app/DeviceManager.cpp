@@ -41,6 +41,7 @@
 #include "Recordings.h"
 #include "ScriptRuntime.h"
 #include "ScriptWorkbench.h"
+#include "ScreenPower.h"
 #include "SessionController.h"
 #include "SetupGuide.h"
 #include "SystemPanelService.h"
@@ -2127,12 +2128,36 @@ void DeviceManager::setScreenOff(const QString& serial, bool off)
     }
     Row& row = m_rows[static_cast<std::size_t>(index)];
     row.screenOff = off;
+    row.autoOffDone = true;
     if (row.demo != nullptr) {
         qInfo("demo device: screen %s, not sent", off ? "off" : "on");
     } else if (row.controller != nullptr) {
         row.controller->setScreenOff(off);
     }
     rowChanged(index);
+}
+
+void DeviceManager::toggleScreenOff(const QString& serial)
+{
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return;
+    }
+    const bool wake = m_rows[static_cast<std::size_t>(index)].screenOff;
+    setScreenOff(serial, !wake);
+    if (!wake) {
+        return;
+    }
+    const int at = indexOf(serial);
+    if (at < 0) {
+        return;
+    }
+    Row& row = m_rows[static_cast<std::size_t>(at)];
+    if (row.unlockHintShown || row.mirror == nullptr) {
+        return;
+    }
+    row.unlockHintShown = true;
+    row.mirror->showToast(tr("Unlock on the phone with your password or face"), QStringLiteral("info"));
 }
 
 void DeviceManager::setOrientation(const QString& serial, int orientation)
@@ -2843,9 +2868,18 @@ void DeviceManager::sessionChanged(const QString& serial, const session::Session
         restartMeasures(row);
         identify(row);
         row.companionRetried = false;
+        if (screen::autoOffWanted(streaming, wasStreaming, wasReconnecting, row.autoOffDone,
+                                  m_settings.effective(row.deviceId.toStdString()).screen.offAfterMirrorStart)) {
+            qInfo("turning the screen of %s off now that the picture arrives", qUtf8Printable(row.name()));
+            setScreenOff(serial, true);
+        }
     } else if (!streaming) {
         row.stats.clear();
         row.thumbnail = {};
+    }
+    if (!active(state.phase)) {
+        row.autoOffDone = false;
+        row.unlockHintShown = false;
     }
     if (!active(state.phase)) {
         row.companionHeld = false;
@@ -2897,13 +2931,15 @@ void DeviceManager::openMirror(Row& row)
     if (row.mirror != nullptr || m_graphics == nullptr || frames == nullptr) {
         return;
     }
-    const settings::Display display = m_settings.effective(row.deviceId.toStdString()).display;
+    const settings::Settings effective = m_settings.effective(row.deviceId.toStdString());
+    const settings::Display display = effective.display;
     qInfo("mirror window for %s: low-latency mode %s, sharpening %d%%", qUtf8Printable(row.name()),
           display.lowLatency ? "on, presenting without vertical sync" : "off", static_cast<int>(display.sharpness));
     const QString serial = row.serial;
     row.mirror = new MirrorWindow(*m_graphics, std::move(frames), serial, row.name(), display.lowLatency);
     releaseMemoryAfter(*row.mirror);
     row.mirror->setSharpness(display.sharpness / 100.0);
+    row.mirror->setDoubleTapToggle(effective.screen.doubleTapToggle);
     row.mirror->setTitleBarFixed(display.titleBar == settings::TitleBarMode::Fixed);
     row.mirror->setToolbarPinned(display.toolbar == settings::ToolbarMode::Pinned);
     row.filters.clear();
@@ -2937,6 +2973,8 @@ void DeviceManager::openMirror(Row& row)
             [this, serial](input::Vec2 position, int horizontal, int vertical) {
                 sendScroll(serial, position, horizontal, vertical);
             });
+    connect(row.mirror, &MirrorWindow::screenToggleWanted, this,
+            [this, serial] { toggleScreenOff(serial); });
     connect(row.mirror, &MirrorWindow::cursorKey, this,
             [this, serial](int keycode, int metaState, bool down, int repeat) {
                 const int at = indexOf(serial);
@@ -3138,6 +3176,7 @@ void DeviceManager::showGrid()
         return keyHintItems(profile, picture, defaultLockKey());
     });
     connect(grid, &GridWindow::closedByUser, this, &DeviceManager::closeGrid);
+    grid->setDoubleTapToggle(m_settings.effective({}).screen.doubleTapToggle);
     connect(grid, &GridWindow::targetChosen, this, [this] { foregroundChanged(); });
     connect(grid, &GridWindow::ownWindowWanted, this,
             [this](const QString& serial) { setGridSeparate(serial, true, true); });
@@ -3164,6 +3203,7 @@ void DeviceManager::showGrid()
     connect(grid, &GridWindow::cursorScrolled, this, &DeviceManager::sendScroll);
     connect(grid, &GridWindow::cursorKey, this, &DeviceManager::sendKey);
     connect(grid, &GridWindow::cursorTyped, this, &DeviceManager::sendText);
+    connect(grid, &GridWindow::cursorScreenToggle, this, &DeviceManager::toggleScreenOff);
     connect(grid, &GridWindow::textInputFinished, this, [this] { m_input->setTextInput(false); });
     for (Row& row : m_rows) {
         placeInGrid(row);
@@ -7561,11 +7601,15 @@ void DeviceManager::applyLiveSettings()
             row.mirror->setSharpness(effective.display.sharpness / 100.0);
             row.mirror->setTitleBarFixed(effective.display.titleBar == settings::TitleBarMode::Fixed);
             row.mirror->setToolbarPinned(effective.display.toolbar == settings::ToolbarMode::Pinned);
+            row.mirror->setDoubleTapToggle(effective.screen.doubleTapToggle);
             followApp(row);
         }
         syncCompanion(row);
         syncPhoneStatus(row);
         rowChanged(static_cast<int>(i));
+    }
+    if (m_grid != nullptr) {
+        m_grid->setDoubleTapToggle(m_settings.effective({}).screen.doubleTapToggle);
     }
     usbChanged();
 }

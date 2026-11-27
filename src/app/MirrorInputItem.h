@@ -1,10 +1,12 @@
 #pragma once
 
 #include "KeyForwarding.h"
+#include "Settings.h"
 
 #include <gs/input/Geometry.h>
 #include <gs/input/MappingEngine.h>
 
+#include <QElapsedTimer>
 #include <QList>
 #include <QPointF>
 #include <QQuickItem>
@@ -31,6 +33,7 @@ public:
     void setContentRect(const QRectF& rect) { m_content = rect; }
     void setCapturing(bool on);
     [[nodiscard]] bool capturing() const noexcept { return m_capturing; }
+    void setDoubleTapToggle(settings::ScreenToggle mode) noexcept { m_doubleTap = mode; }
     void setTyping(bool on);
     [[nodiscard]] bool typing() const noexcept { return m_typing; }
     void setRelativeMouse(bool on, QSizeF target = {}, int turn = 0);
@@ -39,6 +42,9 @@ public:
     [[nodiscard]] static std::optional<input::Vec2> normalized(const QRectF& content, QPointF position, bool clamped);
     [[nodiscard]] static std::int16_t scrollUnits(int angleDelta) noexcept;
     [[nodiscard]] static int mouseButtonBit(Qt::MouseButton button) noexcept;
+    // Switches the phone's display if the mode, the place and the cooldown allow it, and says
+    // whether it did. Hosts that take the double-click before this item sees it call this themselves.
+    [[nodiscard]] bool tryToggleScreen(QPointF position, Qt::KeyboardModifiers modifiers);
     void setButtonKeys(std::map<Qt::MouseButton, std::uint32_t> keys);
     [[nodiscard]] std::optional<std::uint32_t> keycodeOf(Qt::MouseButton button) const;
     void setClaimedInputs(std::vector<input::Chord> chords) { m_claimed = std::move(chords); }
@@ -58,6 +64,7 @@ signals:
     void mouseRecenter(int x, int y);
     void mouseParked();
     void mouseButtonsChanged(int buttons);
+    void screenToggleWanted();
 
 protected:
     bool event(QEvent* event) override;
@@ -92,6 +99,8 @@ private:
     bool m_typing = false;
     bool m_touching = false;
     bool m_relative = false;
+    settings::ScreenToggle m_doubleTap = settings::ScreenToggle::Frame;
+    QElapsedTimer m_lastToggle;
     int m_turn = 0;
     QSizeF m_target;
     std::optional<QPointF> m_pointerOnPhone;

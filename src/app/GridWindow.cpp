@@ -131,6 +131,9 @@ bool GridWindow::addCell(const QString& serial, const QString& name, double aspe
     pointer->setEnabled(false);
     pointer->setVisible(false);
     pointer->setTyping(true);
+    pointer->setDoubleTapToggle(m_doubleTap);
+    connect(pointer, &MirrorInputItem::screenToggleWanted, this,
+            [this, serial] { emit cursorScreenToggle(serial); });
     connect(pointer, &MirrorInputItem::touched, this, [this, serial](input::CursorPhase phase, input::Vec2 position) {
         emit cursorTouched(serial, phase, position);
     });
@@ -263,6 +266,16 @@ void GridWindow::setKeymap(bool on)
     m_textInput = m_textInput && on;
     applyPointer();
     updateHints();
+}
+
+void GridWindow::setDoubleTapToggle(settings::ScreenToggle mode)
+{
+    m_doubleTap = mode;
+    for (const auto& entry : m_panes) {
+        if (MirrorInputItem* pointer = entry.second.pointer; pointer != nullptr) {
+            pointer->setDoubleTapToggle(mode);
+        }
+    }
 }
 
 void GridWindow::setCameraLocked(bool locked)
@@ -429,6 +442,20 @@ bool GridWindow::routePress(const QMouseEvent& mouse, bool doubleClick)
         return false;
     }
     if (doubleClick) {
+        // A double-click that the cells did not hand to the phone would otherwise stop here,
+        // so switch the screen from the pane under the pointer before letting it go.
+        if (!m_forwarded) {
+            for (const auto& entry : m_panes) {
+                MirrorInputItem* pointer = entry.second.pointer;
+                if (pointer == nullptr || !QRectF(pointer->position(), pointer->size()).contains(mouse.position())) {
+                    continue;
+                }
+                if (pointer->tryToggleScreen(mouse.position(), mouse.modifiers())) {
+                    return true;
+                }
+                break;
+            }
+        }
         return !m_forwarded;
     }
     m_swallowed &= mouse.buttons();

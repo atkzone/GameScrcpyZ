@@ -95,6 +95,7 @@ public:
     void forceHints(const QString& source, const QVariantMap& change);
     void setKeymap(bool on);
     [[nodiscard]] bool keymap() const noexcept { return m_keymap; }
+    void setDoubleTapToggle(settings::ScreenToggle mode) { m_pointer->setDoubleTapToggle(mode); }
     void setCameraLocked(bool locked);
     void setCursorPeek(bool on);
     void setActionWheel(const QVariantMap& wheel);
@@ -140,6 +141,7 @@ signals:
     void mouseRecenter(int x, int y);
     void mouseParked();
     void mouseButtonsChanged(int buttons);
+    void screenToggleWanted();
     void textInputFinished();
     void playingChanged();
     void phoneCursorChanged(const gs::protocol::CursorState& cursor);

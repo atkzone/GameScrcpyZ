@@ -1,5 +1,7 @@
 #include "MirrorInputItem.h"
 
+#include "ScreenPower.h"
+
 #include <QGuiApplication>
 #include <QHoverEvent>
 #include <QInputMethod>
@@ -344,9 +346,28 @@ void MirrorInputItem::mouseReleaseEvent(QMouseEvent* event)
     event->accept();
 }
 
+bool MirrorInputItem::tryToggleScreen(QPointF position, Qt::KeyboardModifiers modifiers)
+{
+    if (m_capturing || m_relative) {
+        return false;
+    }
+    const bool onContent = normalized(m_content, position, false).has_value();
+    const bool cooling = m_lastToggle.isValid() && m_lastToggle.elapsed() < screen::kToggleCooldownMs;
+    const bool ctrl = modifiers.testFlag(Qt::ControlModifier);
+    if (!screen::doubleTapToggles(m_doubleTap, onContent, ctrl, cooling)) {
+        return false;
+    }
+    m_lastToggle.start();
+    emit screenToggleWanted();
+    return true;
+}
+
 void MirrorInputItem::mouseDoubleClickEvent(QMouseEvent* event)
 {
     event->setAccepted(m_touching || m_keysHeld != Qt::NoButton || m_buttons != 0);
+    if (event->button() == Qt::LeftButton) {
+        static_cast<void>(tryToggleScreen(event->position(), event->modifiers()));
+    }
 }
 
 void MirrorInputItem::mouseUngrabEvent()

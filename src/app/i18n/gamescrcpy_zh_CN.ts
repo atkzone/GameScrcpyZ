@@ -18157,6 +18157,30 @@
 <context>
     <name>Settings</name>
     <message>
+        <source>Turn the phone&apos;s screen off while mirroring</source>
+        <translation>投屏时关闭手机屏幕</translation>
+    </message>
+    <message>
+        <source>Once the picture arrives, the phone&apos;s display goes dark while frames keep coming, which saves its battery and heat. Double-tap the picture to bring it back; the phone stays locked, so unlock on the phone with your password or face.</source>
+        <translation>画面到达后手机屏幕变黑，画面照常传输，省电也降温。双击画面可以让它亮回来；手机会保持锁屏，需要在手机上输入密码或刷脸解锁。</translation>
+    </message>
+    <message>
+        <source>screen off dark display power battery heat standby mirror start double tap</source>
+        <translation>熄屏 黑屏 屏幕 电源 电池 发热 待机 投屏 开始 双击</translation>
+    </message>
+    <message>
+        <source>Double-tap the picture to switch the phone&apos;s screen</source>
+        <translation>双击画面切换手机屏幕</translation>
+    </message>
+    <message>
+        <source>Frame switches from anywhere on the picture, Letterbox only from the black bars so that the game keeps every tap, Ctrl only while Ctrl is held, and Off never does. Waking the phone shows its lock screen; unlock on the phone with your password or face.</source>
+        <translation>“frame”在画面任意位置切换；“letterbox”只在黑边上切换，游戏内的点击全部保留；“ctrl”要按住 Ctrl 才切换；“off”不切换。唤醒后显示的是系统锁屏，需要在手机上输入密码或刷脸解锁。</translation>
+    </message>
+    <message>
+        <source>double tap double click screen off on dark display letterbox bars ctrl wake lock unlock</source>
+        <translation>双击 连按 熄屏 亮屏 黑屏 屏幕 黑边 ctrl 唤醒 锁屏 解锁</translation>
+    </message>
+    <message>
         <source>Toolbar</source>
         <translation>工具栏</translation>
     </message>
@@ -21596,6 +21620,10 @@
 </context>
 <context>
     <name>gs::app::DeviceManager</name>
+    <message>
+        <source>Unlock on the phone with your password or face</source>
+        <translation>请在手机上输入密码或刷脸解锁</translation>
+    </message>
     <message>
         <source>Delay is high</source>
         <translation>延迟偏高</translation>

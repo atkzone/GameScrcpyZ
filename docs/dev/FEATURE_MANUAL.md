@@ -196,6 +196,8 @@ struct Binding {
 
 ## 6. 模块 M2：熄屏与亮屏
 
+> 状态：**已实施**（2026-11-27，提交见 `CHANGELOG.md` 的“投屏时熄屏、双击亮屏”）。以下 6.2–6.5 是落地后的实际形态，与最初草案的差异标了「原计划」。
+
 ### 6.1 现有能力（直接用，不要重复造）
 
 - 命令 `device.screenOff`：`checked` = 当前是否熄屏（`DeviceFacts::screenOff`），执行 `host.setScreenOff(serial, !screenOff)`。
@@ -205,17 +207,21 @@ struct Binding {
 
 ### 6.2 自动熄屏
 
-- 新增设置：`settings.screen.offAfterMirrorStart`（boolean，默认 `false`，作用域 Device+Global）。
-- 触发点：`SessionController::stateChanged(SessionState)` 首次进入 `Streaming`，且该会话尚未执行过自动熄屏（用 per-serial 的 `bool autoOffDone` 防重复）→ `DeviceManager::setScreenOff(serial, true)`。
-- 重连（`Reconnecting` → `Streaming`）不再触发；用户手动点亮后也不再强制关掉。
-- 失败不弹窗，只记 `qInfo`，因为部分机型无该能力位（此时命令本身不可用）。
+- 设置：`settings.screen.offAfterMirrorStart`（boolean，默认 `false`，`Scope::Device`，挂 Video 页）。新结构 `struct Screen` 由 `Settings::visit` 自动进入设置目录与搜索，无需改 `SettingsCatalog`。
+- 判据抽成纯函数 `screen::autoOffWanted(streaming, wasStreaming, wasReconnecting, done, enabled)`（`src/app/ScreenPower.h`），**不做定时器、不计时**，只回答这一次状态变化要不要熄屏。
+- 触发点：`DeviceManager::sessionChanged` 里 `streaming && !wasStreaming && row.controller != nullptr` 的分支内调用；`Row::autoOffDone` 防重复，会话落到 `!active`（Stopped/Failed）时连同 `unlockHintShown` 一起清零，因此**新连接可以再触发，重连不会**。
+- 只记 `qInfo`，不弹窗：部分机型没有能力位 3，此时 `SessionController::sendScreen()` 自己就不发，用户无从修复。
+- `DeviceManager::setScreenOff` 现在会置 `autoOffDone = true`：任何来源（自动、胶囊菜单、双击）只要动过屏幕状态，本会话就不再自动熄屏——对应「用户手动点亮后不再强制关掉」。
 
-### 6.3 双击画面切换（本次定义）
+### 6.3 双击画面切换
 
-- 落点：`MirrorInputItem::mouseDoubleClickEvent`（`src/app/MirrorInputItem.cpp:347`）。
-- 行为：满足 6.4 的判定条件 → 触发 `device.screenOff` 命令（同一命令即"切换"语义），并 `accept` 事件；不满足 → 保持现状（只 accept、不下发）。
-- 现状说明：Qt 的双击序列是 press→release→doubleClick→release，当前实现下双击只给手机发**一次**触摸；改造后这次触摸仍保留，只额外切换电源。
-- 亮屏后的锁屏边界：**PC 端不注入密码、不调用任何解锁接口**。若设备已锁屏，画面显示系统锁屏界面，由用户在本机输入密码或用面容/指纹解锁。UI 上要给一行提示（英文源串 `Unlock on the phone with your password or face`）。
+- 判定与节流在 `MirrorInputItem::tryToggleScreen(position, modifiers)`：`m_capturing` 与相对鼠标模式下不切换；内容区判定用 `normalized(m_content, position, false)`；节流用 `QElapsedTimer` + `screen::kToggleCooldownMs`（600 ms），**没有定时器**，规避 R9。
+- 两个宿主，两条入口：
+  - 单窗口：`MirrorInputItem::mouseDoubleClickEvent` 在左键时调用 `tryToggleScreen`。
+  - 网格：`GridWindow::routePress` 的双击分支原本直接 `return !m_forwarded` 把事件吞掉，`MirrorInputItem` 收不到。因此 `!m_forwarded` 时先找指针下的窗格并调用 `tryToggleScreen`，成功才吞掉；`m_forwarded` 时仍走原路径（事件送到指针，由它自己判定）。
+- 信号链：`MirrorInputItem::screenToggleWanted` → `MirrorWindow`/`GridWindow` 转发 → `DeviceManager::toggleScreenOff(serial)` → `setScreenOff(serial, !screenOff)`。与 `device.screenOff` 命令共用同一条下发路径。
+- 触摸行为不变：Qt 的双击序列仍是 press→release→doubleClick→release，手机照旧只收到一次触摸；改造只额外切换电源，不吞掉那次触摸。
+- 亮屏后的锁屏边界：**PC 端不注入密码、不调用任何解锁接口**。首次由熄屏转亮屏时，`toggleScreenOff` 弹一次 toast（英文源串 `Unlock on the phone with your password or face`，`Row::unlockHintShown` 每会话一次），之后靠设置页描述里的同一句话说明。
 
 ### 6.4 防误触档位（设置 `settings.screen.doubleTapToggle`，四选一）
 
@@ -223,16 +229,19 @@ struct Binding {
 |---|---|---|
 | `frame`（默认） | 双击落在画面**内容区**内即切换 | 需求原文 |
 | `letterbox` | 仅双击落在画面外的黑边区域时切换 | 游戏内双击敏感时 |
-| `ctrl` | 按住 Ctrl 再双击才切换 | 最保守 |
+| `ctrl` | 按住 Ctrl 再双击才切换（不看位置） | 最保守 |
 | `off` | 关闭双击切换 | 不用 |
 
-- 判定"是否在内容区"：`MirrorInputItem::normalized(m_content, pos, false)` 返回 `nullopt` 即黑边。
-- 切换后 600 ms 内不再响应第二次双击（用一个 `QElapsedTimer` 节流，不用单发定时器，规避 R9）。
+- 判定逻辑集中在 `screen::doubleTapToggles(mode, onContent, ctrlHeld, cooling)`：`cooling` 为真时四档全拒，`Ctrl` 档不看位置。
+- 档位是**全局**设置（未标 `Scope::Device`），`live = true`：`DeviceManager::applyLiveSettings` 会把它推给所有已开的镜像窗口与网格窗口。
+- `Select` 控件直接显示 `frame`/`letterbox`/`ctrl`/`off` 原文，与 `titleBar` 等既有选项一致，没有为它新增 choiceLabels。
 
 ### 6.5 测试
 
-- `tests/unit/app/ScreenToggleTests.cpp`：四档位判定矩阵（内容区/黑边 × 有无 Ctrl × 节流窗口内），12 条断言起。
-- `tests/unit/app/ScreenPowerTests.cpp`：自动熄屏只在首次进入 `Streaming` 时触发一次；重连不触发；能力位缺失时不发消息。
+- `tests/unit/app/ScreenToggleTests.cpp`：16 条档位矩阵（4 档 × 内容区/黑边 × Ctrl）+ 12 条冷却断言（3 档 × 2 × 2）。
+- `tests/unit/app/ScreenPowerTests.cpp`：10 条自动熄屏断言（首次、已 streaming、重连、已做过、开关关、非 streaming）。
+- 两者编进独立目标 `gs_screen_tests`（`gs_add_unit_test`，只依赖 `ScreenPower.cpp`，**不链 Qt**，比 `gs_app_tests` 快一个量级）；`gs_mirror_input_tests` 也补了 `ScreenPower.cpp`，否则 `MirrorInputItem` 会链接失败。
+- 仍需真机验收：自动熄屏是否首帧后生效、四档位手感、唤醒后锁屏提示。
 
 ---
 
@@ -609,8 +618,8 @@ public:
 | 阶段 | 目标 | 主要改动 | 验收 |
 |---|---|---|---|
 | P0 | 骨架与契约 | `KeyBinding.*`、`PhoneFileBackend.h`、`FilePanes.*`、`FolderSync*` 头文件、CMake 注册、ADR 0120–0126 草案 | 能编译、空实现单测全绿、`all_qmllint` 0 |
-| P1 | 鼠标快捷键 | Binding 解析/序列化/合法性、ShortcutDispatcher 鼠标分支、快捷键页 UI | 20+ 断言；手动：中键触发命令、长按触发另一个命令、画面内 X1 透传 |
-| P2 | 熄屏/亮屏 | 自动熄屏触发、双击切换四档、设置项 | `ScreenToggleTests`/`ScreenPowerTests` 全绿；真机：投屏自动熄屏、双击切换、亮屏后锁屏提示 |
+| P1 | 鼠标快捷键（**已实施**） | Binding 解析/序列化/合法性、ShortcutDispatcher 鼠标分支、快捷键页 UI | 20+ 断言；手动：中键触发命令、长按触发另一个命令、画面内 X1 透传 |
+| P2 | 熄屏/亮屏（**已实施**） | 自动熄屏触发、双击切换四档、设置项 | `ScreenToggleTests`/`ScreenPowerTests` 全绿；真机：投屏自动熄屏、双击切换、亮屏后锁屏提示 |
 | P3 | 文件管理基础 | 收藏/常驻/上次目录/右上角菜单 | 单测 + 手动：重启程序后回到上次目录 |
 | P4 | 多标签 + 分栏 | `TabStrip`、`FilePanes` 改造、分栏拖拽复制 | 标签恢复、上限 12、方向切换不丢状态、跨窗格拖拽 |
 | P5 | Android/data 直连 | 快捷跳转、能力探测、降级文案、后端抽象（adb 实现） | 三种机型矩阵（Android 11/13/15）手动通过 |
@@ -725,6 +734,15 @@ python tools/gen_icons.py --check              # 图标已生成
 - 影响文档：本文档第 5 章
 - 测试：gs_app_tests 新增 24 断言，全绿
 - 是否已提交：是（commit abc1234）
+
+## 2026-11-27 · P2 熄屏与亮屏
+- 改了什么：新增 `settings.screen` 组；`screen::autoOffWanted` / `doubleTapToggles` 纯函数；
+  `MirrorInputItem::tryToggleScreen` + `screenToggleWanted` 信号；`DeviceManager::toggleScreenOff`；
+  网格窗口双击兜底（`GridWindow::routePress`）
+- 为什么：需求 M2
+- 影响文档：本文档第 6 章
+- 测试：新增 `gs_screen_tests`（28 断言），本机缺 Qt6 未执行
+- 是否已提交：是（本次提交）
 ```
 
 ### C. 新增命令/设置 id 清单（避免重复定义）

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GridCells.h"
+#include "Settings.h"
 
 #include <gs/input/Geometry.h>
 #include <gs/input/MappingEngine.h>
@@ -63,6 +64,7 @@ public:
     void setTarget(const QString& serial);
     [[nodiscard]] QRectF pictureShare(const QString& serial) const;
     void setKeymap(bool on);
+    void setDoubleTapToggle(settings::ScreenToggle mode);
     void setCameraLocked(bool locked);
     void setCursorPeek(bool on);
     void setTextInput(bool on);
@@ -86,6 +88,7 @@ signals:
     void cursorScrolled(const QString& serial, gs::input::Vec2 position, int horizontal, int vertical);
     void cursorKey(const QString& serial, int keycode, int metaState, bool down, int repeat);
     void cursorTyped(const QString& serial, const QString& text);
+    void cursorScreenToggle(const QString& serial);
     void textInputFinished();
 
 public slots:
@@ -156,6 +159,7 @@ private:
     bool m_forwarded = true;
     Qt::MouseButtons m_swallowed;
     bool m_keymap = false;
+    settings::ScreenToggle m_doubleTap = settings::ScreenToggle::Frame;
     bool m_locked = false;
     bool m_peek = false;
     bool m_textInput = false;
