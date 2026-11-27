@@ -20,6 +20,7 @@
 #include "ExtensionMedia.h"
 #include "ExtensionPanels.h"
 #include "FailureAdvice.h"
+#include "FileBookmarks.h"
 #include "GridLayout.h"
 #include "GridWindow.h"
 #include "HardwareAccess.h"
@@ -524,6 +525,7 @@ DeviceManager::DeviceManager(adb::AdbClient adb, std::filesystem::path adbExecut
     connect(m_transfers.get(), &FileTransfers::updated, this, &DeviceManager::transferUpdated);
     connect(m_transfers.get(), &FileTransfers::updated, this, &DeviceManager::dropTransferUpdated);
     connect(this, &DeviceManager::installUpdated, this, &DeviceManager::dropInstallUpdated);
+    m_bookmarks = std::make_unique<FileBookmarks>(dataDirectory() / L"files.json");
     m_files = std::make_unique<PhoneFiles>(
         m_adb, *m_transfers,
         PhoneFiles::Source{.availability =
@@ -534,7 +536,12 @@ DeviceManager::DeviceManager(adb::AdbClient adb, std::filesystem::path adbExecut
                                    }
                                    const Row& row = m_rows[static_cast<std::size_t>(index)];
                                    return FilesAvailability{.name = row.name(), .online = filesOnline(row)};
-                               }},
+                               },
+                           .lastFolder =
+                               [this](const QString& serial) { return m_bookmarks->lastFolderFor(serial); },
+                           .rememberFolder = [this](const QString& serial, const QString& folder) {
+                               m_bookmarks->rememberFolder(serial, folder);
+                           }},
         std::filesystem::path(QStandardPaths::writableLocation(QStandardPaths::TempLocation).toStdWString()) /
             L"GameScrcpy" / L"files-drag");
     const auto followFiles = [this] { m_files->refreshAvailability(); };

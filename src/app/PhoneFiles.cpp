@@ -21,6 +21,8 @@ namespace {
 
 constexpr qsizetype kMostNameBytes = 255;
 constexpr auto kStaleDragFolders = std::chrono::hours(24);
+// A remembered folder that has been deleted costs one listing per level; eight is plenty.
+constexpr int kMostRestoreHops = 8;
 
 PhoneEntry entryOf(const adb::RemoteEntry& remote)
 {
@@ -54,6 +56,19 @@ std::optional<QString> phoneFolder(const QString& path)
         }
     }
     return parts.isEmpty() ? root : root + u'/' + parts.join(u'/');
+}
+
+QString restoreFallback(const QString& folder, const QString& root)
+{
+    const std::optional<QString> clean = phoneFolder(folder);
+    if (!clean || *clean == root) {
+        return root;
+    }
+    const qsizetype slash = clean->lastIndexOf(u'/');
+    if (slash <= root.size()) {
+        return root;
+    }
+    return clean->left(slash);
 }
 
 QVariantList folderCrumbs(const QString& folder)
@@ -454,7 +469,10 @@ void PhoneFiles::open(const QString& serial)
     if (serial != m_serial) {
         cancelDrag();
         m_serial = serial;
-        m_folder = filesRoot();
+        const QString remembered = m_source.lastFolder ? m_source.lastFolder(serial) : QString();
+        m_folder = remembered.isEmpty() ? filesRoot() : remembered;
+        m_restoring = !remembered.isEmpty();
+        m_restoreHops = 0;
         m_listProblem.clear();
         ++m_generation;
         m_loading = false;
@@ -481,6 +499,8 @@ void PhoneFiles::openFolder(const QString& path)
     if (!folder || m_serial.isEmpty()) {
         return;
     }
+    m_restoring = false;
+    m_restoreHops = 0;
     m_folder = *folder;
     m_listProblem.clear();
     m_model.reset(m_folder, {});
@@ -806,7 +826,33 @@ void PhoneFiles::listed(quint64 generation, adb::AdbResult<std::vector<adb::Remo
             m_model.selectNames(chosen);
         }
         m_listProblem.clear();
+        m_restoring = false;
+        m_restoreHops = 0;
+        if (m_source.rememberFolder) {
+            m_source.rememberFolder(m_serial, m_folder);
+        }
+    } else if (m_restoring && m_restoreHops < kMostRestoreHops) {
+        // The folder we came back to has gone: climb until one still exists, and say so once.
+        const QString parent = restoreFallback(m_folder, filesRoot());
+        ++m_restoreHops;
+        if (parent == m_folder) {
+            m_restoring = false;
+            m_listProblem = QString::fromStdString(result.error().message);
+            m_model.reset(m_folder, {});
+        } else {
+            m_folder = parent;
+            m_model.reset(m_folder, {});
+            m_listProblem.clear();
+            emit folderChanged();
+            if (m_restoreHops == 1) {
+                emit notice(tr("Folder no longer exists"), QStringLiteral("warn"));
+            }
+            emit stateChanged();
+            list(true);
+            return;
+        }
     } else {
+        m_restoring = false;
         m_listProblem = QString::fromStdString(result.error().message);
         m_model.reset(m_folder, {});
     }

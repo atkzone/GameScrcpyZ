@@ -88,6 +88,7 @@ enum class PackageAction : std::uint8_t;
 class AppCatalog;
 class AppSettings;
 class AoaSession;
+class FileBookmarks;
 class ControlChannel;
 struct AppAvailability;
 class DemoFeed;
@@ -892,6 +893,7 @@ private:
     std::uint32_t m_lastShot = 0;
     std::jthread m_starter;
     std::unique_ptr<FileTransfers> m_transfers;
+    std::unique_ptr<FileBookmarks> m_bookmarks;
     std::unique_ptr<PhoneFiles> m_files;
     std::map<QString, DropFeedback> m_drops;
     std::map<QString, std::jthread> m_wirelessCalls;

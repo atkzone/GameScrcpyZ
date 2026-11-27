@@ -7290,6 +7290,56 @@
 <context>
     <name>FilesPage</name>
     <message>
+        <source>More</source>
+        <translation>更多</translation>
+    </message>
+    <message>
+        <source>Add to favorites</source>
+        <translation>加入收藏夹</translation>
+    </message>
+    <message>
+        <source>Remove from favorites</source>
+        <translation>取消收藏</translation>
+    </message>
+    <message>
+        <source>Favorites…</source>
+        <translation>收藏夹…</translation>
+    </message>
+    <message>
+        <source>Favorites</source>
+        <translation>收藏夹</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n saved folder(s)</source>
+        <translation>
+            <numerusform>%n 个收藏文件夹</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>None yet</source>
+        <translation>还没有</translation>
+    </message>
+    <message>
+        <source>Show favorites at the top</source>
+        <translation>在顶部常驻收藏区</translation>
+    </message>
+    <message>
+        <source>Remember last folder</source>
+        <translation>记住上次打开的文件夹</translation>
+    </message>
+    <message>
+        <source>No favorites yet</source>
+        <translation>还没有收藏</translation>
+    </message>
+    <message>
+        <source>Add current folder</source>
+        <translation>收藏当前文件夹</translation>
+    </message>
+    <message>
+        <source>Save the folders you use most, then come back to them from here or from the bar at the top.</source>
+        <translation>把常用的文件夹收藏起来，之后从这里或顶部的收藏区就能直接打开。</translation>
+    </message>
+    <message>
         <source>Phone storage</source>
         <translation>手机存储</translation>
     </message>
@@ -23036,6 +23086,10 @@
 </context>
 <context>
     <name>gs::app::PhoneFiles</name>
+    <message>
+        <source>Folder no longer exists</source>
+        <translation>文件夹已经不在了</translation>
+    </message>
     <message>
         <source>Connect this phone with USB debugging or wireless debugging to see its files</source>
         <translation>用 USB 调试或无线调试连接这台手机后才能查看它的文件</translation>

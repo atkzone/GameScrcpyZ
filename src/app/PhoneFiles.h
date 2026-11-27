@@ -50,6 +50,8 @@ enum class NameProblem : std::uint8_t { None, Empty, Slash, Dots, TooLong, Taken
 
 [[nodiscard]] QString filesRoot();
 [[nodiscard]] std::optional<QString> phoneFolder(const QString& path);
+// One step up from a folder that turned out not to exist, stopping at the root.
+[[nodiscard]] QString restoreFallback(const QString& folder, const QString& root);
 [[nodiscard]] QVariantList folderCrumbs(const QString& folder);
 [[nodiscard]] QString fileSizeText(quint64 bytes);
 [[nodiscard]] NameProblem checkName(const QString& name, const QStringList& taken, const QString& current = {});
@@ -174,6 +176,10 @@ public:
 
     struct Source {
         std::function<FilesAvailability(const QString& serial)> availability;
+        // The folder this phone was last in, empty when it should start at the root.
+        std::function<QString(const QString& serial)> lastFolder;
+        // Told after every successful listing, so the page can come back to it next time.
+        std::function<void(const QString& serial, const QString& folder)> rememberFolder;
     };
 
     PhoneFiles(adb::AdbClient adb, FileTransfers& transfers, Source source, std::filesystem::path dragFolder,
@@ -276,6 +282,10 @@ private:
     quint64 m_generation = 0;
     bool m_loading = false;
     bool m_relist = false;
+    // Set while the first listing of a remembered folder is in flight, so a folder that has since been
+    // deleted on the phone climbs to the nearest one that still exists instead of showing an error.
+    bool m_restoring = false;
+    int m_restoreHops = 0;
     QString m_listProblem;
     int m_busy = 0;
     int m_dragPhase = kDragIdle;

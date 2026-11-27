@@ -83,8 +83,14 @@ Item {
         }
     }
 
-    onSerialChanged: PhoneFiles.open(serial)
-    Component.onCompleted: PhoneFiles.open(serial)
+    onSerialChanged: {
+        FileBookmarks.openDevice(serial)
+        PhoneFiles.open(serial)
+    }
+    Component.onCompleted: {
+        FileBookmarks.openDevice(serial)
+        PhoneFiles.open(serial)
+    }
     Component.onDestruction: PhoneFiles.close()
 
     Connections {
@@ -239,6 +245,63 @@ Item {
                         text: qsTr("Upload a folder…")
                         onTriggered: uploadFolderPicker.open()
                     }
+                }
+            }
+        }
+
+        Button {
+            id: moreButton
+
+            objectName: "filesMore"
+            anchors.verticalCenter: parent.verticalCenter
+            small: true
+            tone: "ghost"
+            iconName: "ellipsis"
+            toolTip: qsTr("More")
+            Accessible.name: qsTr("More")
+            onClicked: moreMenu.open()
+
+            Menu {
+                id: moreMenu
+
+                objectName: "filesMoreMenu"
+                x: moreButton.width - width
+                y: moreButton.height + Theme.space.xs
+
+                MenuItem {
+                    objectName: "filesFavoriteToggle"
+                    iconName: "star"
+                    text: FileBookmarks.contains(PhoneFiles.folder) ? qsTr("Remove from favorites")
+                                                                    : qsTr("Add to favorites")
+                    enabled: PhoneFiles.online
+                    onTriggered: FileBookmarks.toggle(PhoneFiles.folder)
+                }
+                MenuItem {
+                    objectName: "filesFavoritesOpen"
+                    iconName: "folder-open"
+                    text: qsTr("Favorites…")
+                    description: FileBookmarks.favorites.length > 0
+                                 ? qsTr("%n saved folder(s)", "", FileBookmarks.favorites.length)
+                                 : qsTr("None yet")
+                    onTriggered: favoritesDialog.open()
+                }
+                MenuSeparator {
+                }
+                MenuItem {
+                    objectName: "filesFavoritesPinned"
+                    choice: true
+                    chosen: FileBookmarks.pinned
+                    iconName: "panel-top"
+                    text: qsTr("Show favorites at the top")
+                    onTriggered: FileBookmarks.pinned = !FileBookmarks.pinned
+                }
+                MenuItem {
+                    objectName: "filesRememberFolder"
+                    choice: true
+                    chosen: FileBookmarks.rememberLast
+                    iconName: "folder-open"
+                    text: qsTr("Remember last folder")
+                    onTriggered: FileBookmarks.rememberLast = !FileBookmarks.rememberLast
                 }
             }
         }
@@ -402,11 +465,83 @@ Item {
     }
 
     Item {
+        id: favoritesBar
+
+        objectName: "filesFavoritesBar"
+        visible: FileBookmarks.pinned && PhoneFiles.online
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: alert.visible ? alert.bottom : pathBar.bottom
+        anchors.leftMargin: Theme.size.panelPaddingH
+        anchors.rightMargin: Theme.size.panelPaddingH
+        anchors.topMargin: visible ? Theme.space.sm : 0
+        height: visible ? Theme.size.toolbar : 0
+
+        ListView {
+            id: favoriteChips
+
+            objectName: "filesFavoriteChips"
+            visible: FileBookmarks.favorites.length > 0
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            height: Theme.size.chip
+            orientation: ListView.Horizontal
+            spacing: Theme.space.xs
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: FileBookmarks.favorites
+
+            delegate: Button {
+                id: favoriteChip
+
+                required property var modelData
+                readonly property string label: FileBookmarks.title(modelData)
+
+                anchors.verticalCenter: parent.verticalCenter
+                height: Theme.size.chip
+                small: true
+                tone: "ghost"
+                iconName: "folder-open"
+                text: favoriteChip.label !== "" ? favoriteChip.label : qsTr("Phone storage")
+                toolTip: favoriteChip.modelData
+                onClicked: PhoneFiles.openFolder(favoriteChip.modelData)
+            }
+        }
+
+        Row {
+            visible: FileBookmarks.favorites.length === 0
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Theme.space.sm
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: qsTr("No favorites yet")
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.caption.size
+            }
+
+            Button {
+                objectName: "filesFavoriteAddHere"
+                anchors.verticalCenter: parent.verticalCenter
+                small: true
+                tone: "ghost"
+                iconName: "star"
+                text: qsTr("Add current folder")
+                enabled: PhoneFiles.online
+                onClicked: FileBookmarks.add(PhoneFiles.folder)
+            }
+        }
+    }
+
+    Item {
         id: columns
 
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: alert.visible ? alert.bottom : pathBar.bottom
+        anchors.top: favoritesBar.visible ? favoritesBar.bottom
+                                          : alert.visible ? alert.bottom : pathBar.bottom
         anchors.leftMargin: Theme.size.panelPaddingH
         anchors.rightMargin: Theme.size.panelPaddingH
         anchors.topMargin: Theme.space.md
@@ -1072,6 +1207,97 @@ Item {
         onChosen: name => {
             if (PhoneFiles.rename(renameDialog.current, name))
                 renameDialog.close()
+        }
+    }
+
+    Dialog {
+        id: favoritesDialog
+
+        objectName: "favoritesDialog"
+        title: qsTr("Favorites")
+
+        footer: Item {
+            implicitHeight: favoriteButtons.implicitHeight + 2 * Theme.space.xl
+
+            Row {
+                id: favoriteButtons
+
+                anchors.right: parent.right
+                anchors.rightMargin: Theme.space.xxl
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.space.sm
+
+                Button {
+                    objectName: "favoriteAdd"
+                    iconName: "star"
+                    text: qsTr("Add current folder")
+                    enabled: PhoneFiles.online && !FileBookmarks.contains(PhoneFiles.folder)
+                    onClicked: FileBookmarks.add(PhoneFiles.folder)
+                }
+
+                Button {
+                    objectName: "favoriteDone"
+                    tone: "primary"
+                    text: qsTr("Done")
+                    onClicked: favoritesDialog.close()
+                }
+            }
+        }
+
+        Column {
+            width: favoritesDialog.availableWidth
+            spacing: Theme.space.xs
+
+            Text {
+                width: parent.width
+                visible: FileBookmarks.favorites.length === 0
+                textFormat: Text.PlainText
+                text: qsTr("Save the folders you use most, then come back to them from here or from the bar at the top.")
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.caption.size
+                wrapMode: Text.WordWrap
+            }
+
+            Repeater {
+                model: FileBookmarks.favorites
+
+                delegate: Item {
+                    id: favoriteRow
+
+                    required property var modelData
+                    readonly property string label: FileBookmarks.title(modelData)
+
+                    width: parent ? parent.width : 0
+                    height: Theme.size.controlSmall + Theme.space.sm
+
+                    Button {
+                        objectName: "favoriteOpen"
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        small: true
+                        tone: "ghost"
+                        iconName: "folder-open"
+                        text: favoriteRow.label !== "" ? favoriteRow.label : qsTr("Phone storage")
+                        toolTip: favoriteRow.modelData
+                        onClicked: {
+                            PhoneFiles.openFolder(favoriteRow.modelData)
+                            favoritesDialog.close()
+                        }
+                    }
+
+                    Button {
+                        objectName: "favoriteRemove"
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        small: true
+                        tone: "ghost"
+                        iconName: "x"
+                        toolTip: qsTr("Remove from favorites")
+                        Accessible.name: qsTr("Remove from favorites")
+                        onClicked: FileBookmarks.remove(favoriteRow.modelData)
+                    }
+                }
+            }
         }
     }
 

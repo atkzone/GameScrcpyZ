@@ -287,31 +287,43 @@ class FilePanes : public QObject {
 - 作用域：全部为设备级（`AppSettings::setDeviceValue(id, path, value)`），不同手机各自记住自己的。
 - 上限与清洗：标签 ≤ 12，收藏 ≤ 64；路径一律过 `phoneFolder()` 校验，非法值在读取时丢弃并记日志。
 
-### 7.3 收藏夹 + 右上角菜单
+### 7.3 收藏夹 + 右上角菜单（**已实施**）
 
-- 入口：`FilesPage.qml` 顶部工具栏最右侧新增一个 `ToolbarButton`（`icon: "ellipsis"`，`text: qsTr("More")`），点开 `Menu`，条目依次为：
-  - `Add to favorites`（当前目录，已在收藏中则变为 `Remove from favorites`）
-  - `Show favorites at the top`（勾选项，对应 `pinnedFavorites`）
-  - `Remember last folder`（勾选项）
+- 入口：`FilesPage.qml` 头部右上角 `filesMore`（`iconName: "ellipsis"`，`toolTip: qsTr("More")`），点开 `filesMoreMenu`：
+  - `Add to favorites` / `Remove from favorites`（当前目录，按 `FileBookmarks.contains(PhoneFiles.folder)` 切换文案）
+  - `Favorites…`（`description` 显示「N 个收藏文件夹」或「还没有」），打开 `favoritesDialog`
   - 分隔线
-  - `Split view`（勾选项）+ `Split side by side` / `Split top and bottom`（单选，仅分栏开启时可用）
-  - `New tab` / `Close tab`
-  - 分隔线
-  - `Folder sync…`（打开第 9 章面板）
-- 收藏夹本体：菜单第一项下方另给 `MenuLabel`「Favorites」，逐条列收藏（`folder-open` 图标 + 路径 elide），点击跳转该目录。
-- 磁贴式收藏若做卡片，必须用 `Card` 控件 + `Theme.radius.lg`，不要自绘背景。
+  - `Show favorites at the top`（`choice: true` + `chosen`，**不要用 `checkable`**：MenuItem 的 checkable 会在 triggered 前自行翻转并把绑定打断）
+  - `Remember last folder`（同上）
+- 收藏夹本体是 `favoritesDialog`：逐条 `folder-open` + 目录名（`toolTip` 给完整路径），右侧 `x` 删除；底部「收藏当前文件夹」+「完成」。**没有**把收藏塞进 `Menu` 里用 `Repeater` 铺开 —— 仓库里没有这种先例，Controls 的 `Menu` 对 `Repeater` 的内容模型不保证，宁可开一个 Dialog。
+- 分栏/多标签/同步的菜单项等 P4/P6 落地后再加，现在不放占位项。
 
-### 7.4 常驻收藏区
+### 7.3.1 存储位置（与 7.2 的偏差，已定案）
 
-- 开启 `pinnedFavorites` 后，文件管理内容区顶部固定一条高 `Theme.size.toolbar`（44）的横向滚动收藏条：每个条目高 `Theme.size.chip`（28），`Theme.radius.pill`，底色 `Theme.colors.stateHover`，hover 变 `Theme.colors.stateSelected`，文字 `Theme.type.label`，图标 `folder-open`。
-- 该条不随列表滚动；列表 `anchors.top` 接其下沿，`Theme.space.sm` 间距。
-- 空态：显示一行 `Theme.type.caption` 文字 `No favorites yet` + 一个 `Add current folder` 文字按钮。
+`files.favorites` 之类**没有**进 `settings.json`：设置系统的 `Value` 变体只有 bool/int/string，装不下 `list<{name,path}>`，硬塞要改整条解析链。改为独立小文件 `dataDirectory()/files.json`：
 
-### 7.5 上次目录恢复
+```json
+{"format":"gamescrcpy.files","version":1,"devices":{"<serial>":{"favorites":["/sdcard/DCIM"],"lastFolder":"/sdcard/DCIM/Camera","pinned":true,"rememberLast":true}}}
+```
 
-- 打开文件管理（`device.files` 命令 / 页面首次可见）时：`rememberLast && phoneFolder(lastFolder)` 合法 → 直接 `openFolder(lastFolder)`，否则回落 `filesRoot()`。
-- 每次目录变化后 500 ms 落盘一次（合并写，避免频繁写设置文件）；关闭页面时立即 flush。
-- 目录不存在（远端被删）→ 沿路径向上找到第一个存在的祖先目录打开，并 toast `Folder no longer exists`。
+- 读：`parseFileMemory()`，任何不可用的东西（非 `/sdcard` 下、含 `.`/`..`、超长、重复、超 64 条）静默丢弃并记一行日志；`format` 不对或版本更新则整份不认。
+- 写：每次用户动作立即 `QSaveFile` 落盘（文件只有几百字节，不做防抖；目录浏览触发的 `rememberFolder` 在值未变时直接返回，不写盘）。
+- 名字不单独存：`favoriteTitle()` 取路径最后一段，根目录返回空串，QML 显示「手机存储」。改目录名等于换路径，收藏自然失效——比存一个会过期的名字诚实。
+
+### 7.4 常驻收藏区（**已实施**）
+
+- 开启 `FileBookmarks.pinned` 后，路径栏下方固定一条 `filesFavoritesBar`，高 `Theme.size.toolbar`（44）：横向 `ListView`（`filesFavoriteChips`）每个条目是 `Button{ small, tone:"ghost", iconName:"folder-open", height: Theme.size.chip }`，`toolTip` 给完整路径，点击 `PhoneFiles.openFolder()`。
+- 条目样式交给 `Button` 控件，**不自绘 pill 背景**：自绘要自己补 hover / 键盘焦点 / 无障碍，和主题会漂。
+- 该条不随列表滚动；`columns` 的 `anchors.top` 在「收藏条 / 告警条 / 路径栏」三者里取最下面那个可见的，间距 `Theme.space.sm`。
+- 空态：`Theme.type.caption` 的 `No favorites yet` + 一个 `star` 图标的 `Add current folder` 文字按钮。
+- 只在 `PhoneFiles.online` 时显示——离线时点了也进不去，不如不显示。
+
+### 7.5 上次目录恢复（**已实施**）
+
+- 恢复点在 `PhoneFiles::open(serial)`，不在 QML：`Source::lastFolder(serial)` 给出记忆目录（空则根），`m_restoring` 记下「这一趟是在恢复」，只有恢复失败才启用向上爬逻辑。
+- 每次成功列表后回调 `Source::rememberFolder(serial, folder)`，由 `FileBookmarks` 决定写不写（`rememberLast` 关掉、或值没变，都不写盘）。**不再做 500 ms 防抖**：文件只有几百字节，且 `rememberFolder` 已经过滤掉重复值。
+- 目录被删（`list()` 失败且正在恢复）→ `restoreFallback()` 上一级重试，最多 8 次（`kMostRestoreHops`），第一次失败时 `notice(tr("Folder no longer exists"), "warn")`。到根还是失败就照常报错，不吞问题。
+- 用户自己点进某个目录后 `m_restoring` 清零，之后的失败不会再自动往上爬（那才是真的权限/连接问题）。
 
 ### 7.6 多标签
 
@@ -336,9 +348,9 @@ class FilePanes : public QObject {
 
 ### 7.8 测试
 
-- `tests/unit/app/FilePanesTests.cpp`：标签增删/上限/恢复清洗（不存在路径丢弃）、分栏比例夹取到 0.25–0.75、切换方向不丢状态。
-- `tests/unit/app/FilesLastFolderTests.cpp`：lastFolder 合法/非法/被删三种情况。
-- QML：`tests/ui/controls/FilesTabsTests.cpp`（Qt Quick Test）断言标签条数量、选中底色、关闭按钮可见性。
+- `tests/unit/app/FileBookmarksTests.cpp`（**已实施**，进 `gs_app_tests`）：坏 JSON / 错 format / 更高 version 全被拒且给 problem；80 条收藏灌进去只留 64 且去重（`/sdcard/DCIM/` 与 `/sdcard/DCIM` 算同一个）；`sdcard/Nope`、`/sdcard/../etc`、空串全丢；只存默认值的设备不落盘；写→读往返相等；默认值不写进文件；`addFavorite` 重复/超上限/非法路径返回 false；`favoriteTitle` 根目录为空；`rememberedFolder` 四态；`restoreFallback` 一级一级爬到根；两段式构造 `FileBookmarks` 验证真正落盘与「另一台手机是空的」。
+- `tests/unit/app/FilePanesTests.cpp`（P4）：标签增删/上限/恢复清洗（不存在路径丢弃）、分栏比例夹取到 0.25–0.75、切换方向不丢状态。
+- QML：`tests/ui/controls/FilesTabsTests.cpp`（Qt Quick Test，P4）断言标签条数量、选中底色、关闭按钮可见性。
 
 ---
 
@@ -620,7 +632,7 @@ public:
 | P0 | 骨架与契约 | `KeyBinding.*`、`PhoneFileBackend.h`、`FilePanes.*`、`FolderSync*` 头文件、CMake 注册、ADR 0120–0126 草案 | 能编译、空实现单测全绿、`all_qmllint` 0 |
 | P1 | 鼠标快捷键（**已实施**） | Binding 解析/序列化/合法性、ShortcutDispatcher 鼠标分支、快捷键页 UI | 20+ 断言；手动：中键触发命令、长按触发另一个命令、画面内 X1 透传 |
 | P2 | 熄屏/亮屏（**已实施**） | 自动熄屏触发、双击切换四档、设置项 | `ScreenToggleTests`/`ScreenPowerTests` 全绿；真机：投屏自动熄屏、双击切换、亮屏后锁屏提示 |
-| P3 | 文件管理基础 | 收藏/常驻/上次目录/右上角菜单 | 单测 + 手动：重启程序后回到上次目录 |
+| P3 | 文件管理基础（**已实施**） | 收藏/常驻/上次目录/右上角菜单 | `FileBookmarksTests` 全绿（本机未跑）；手动：重启程序后回到上次目录 |
 | P4 | 多标签 + 分栏 | `TabStrip`、`FilePanes` 改造、分栏拖拽复制 | 标签恢复、上限 12、方向切换不丢状态、跨窗格拖拽 |
 | P5 | Android/data 直连 | 快捷跳转、能力探测、降级文案、后端抽象（adb 实现） | 三种机型矩阵（Android 11/13/15）手动通过 |
 | P6 | 同步引擎 | 扫描、基线、三方对比、冲突、锁、属性、隔离区 | 决策表 40+ 断言；真机 8 场景 |
@@ -742,6 +754,17 @@ python tools/gen_icons.py --check              # 图标已生成
 - 为什么：需求 M2
 - 影响文档：本文档第 6 章
 - 测试：新增 `gs_screen_tests`（28 断言），本机缺 Qt6 未执行
+- 是否已提交：是（本次提交）
+
+## 2026-11-27 · P3 文件管理基础
+- 改了什么：新增 `FileBookmarks`（`files.json`，按设备存收藏/上次目录/两个开关）与纯函数
+  `parseFileMemory` / `writeFileMemory` / `addFavorite` / `favoriteTitle` / `rememberedFolder`；
+  `PhoneFiles::Source` 增加 `lastFolder` / `rememberFolder`，`PhoneFiles::open` 恢复上次目录、
+  `restoreFallback` 逐级上爬；`FilesPage` 加右上角 `More` 菜单、`favoritesDialog`、常驻收藏条；
+  新增 `star` 图标（`gen_icons.py` 重新生成）
+- 为什么：需求 M3 前三项
+- 影响文档：本文档 7.3 / 7.3.1 / 7.4 / 7.5 / 7.8
+- 测试：新增 `FileBookmarksTests.cpp`（约 40 断言），登记进 `gs_app_tests`；本机仍缺 Qt6 与编译器，未执行
 - 是否已提交：是（本次提交）
 ```
 
