@@ -671,6 +671,36 @@ finishedAt, counts, truncated, problem, items:[{rel, action, reason, outcome, de
 attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然完整。文件名
 `<pairId>-<yyyyMMdd-HHmmss>.json`，pairId 里任何不安全字符换成 `_`；列表按名字倒序，也就是最新在前。
 
+### 9.13 落地情况（P7b，队列 + 页面 + 胶囊按钮）
+
+| 文件 | 内容 |
+|---|---|
+| `FolderSyncService.h/.cpp` | QML 单例 `FolderSync`：读 `folder-sync.json`、增删/开关/方向、队列、取消、跑一组、读最近报告 |
+| `qml/FolderSyncPage.qml` | 左侧组列表（勾选 + 详情选中）、右侧报告（计数 + 逐条结果）、新建/删除/开关 |
+| `qml/FolderSyncDialog.qml` | 选手机、选电脑目录（`FolderDialog`）、填手机目录与名称；错误就地显示 |
+| `src/ui/controls/StatusCapsule.qml` | 尾部 `sync` 按钮插槽（`syncAvailable` + `syncRequested`），用 `MouseArea` 避免点穿到窗口 |
+
+**队列语义**：并发度 1（一个 `std::jthread` + `deque`），同一组不重复入队，正在跑的组再点一次不会重入。
+`cancel()` 只停当前一组，排队的保留。被点名的组不存在或已关闭 → 返回一句原因让页面弹 toast，
+而不是静默什么都不做。
+
+**线程边界**（这一层最容易出错的地方）：工作线程只做扫描、执行、写基线与报告；`m_config` / `m_runningId` /
+`m_queue` 一律走 `m_mutex`；**信号与配置文件写入只在主线程发生**，工作线程通过
+`QMetaObject::invokeMethod(..., Qt::QueuedConnection)` 把报告交回去。第一次实现在 worker 里直接
+`storeConfig()`（会 `emit`），已改回主线程——QObject 不能在自己的线程之外发信号。
+
+**导航**：`NavRail` 与 `PageHost` 同时插入 Sync（第 3 项），Extensions 3→4、Settings 4→5。Main.qml 里
+十余处硬编码索引（`showExtension`、三条 `replayTour`、`tourTarget`、两处扩展安装、`hub.extensions`、
+`hub.settings`、`settings.search`、扩展兼容提示）逐条改过——**插入一项导航的代价在这里，不在页面上**。
+
+**胶囊按钮的偏差**：手册 11.2 写"点击打开同步面板"，实现改成"就地同步这台手机的所有 enabled 组 + toast"。
+理由：投屏窗口是独立的 Window，从那里切主窗口的页面要新增一条跨窗口通道；而按钮本身的价值是"一键同步"，
+跳页反而多一步。要在主窗口看报告，走左侧导航的 Sync。这条记在此处，等 P8 统一决定是否补跳页。
+
+**未做**：文件页 `More` 菜单的"同步这个文件夹"入口（要跨页导航）、设置页的同步分组（隔离天数、重试次数）、
+历史报告列表（目前只显示最近一份）、i18n 补全（`.ts` 未跑 lupdate）、真机验收。
+
+
 
 ---
 
@@ -711,8 +741,8 @@ attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然�
 | 收藏条 | 内联区域（`FilesPage.qml`） | 内容区顶部 | 高 44；条目 chip 28；`radius.pill` |
 | 分栏分隔条 | 新组件 `SplitHandle.qml` | 两窗格之间 | 6 px；hover `accentLine`；拖动改比例 |
 | 右上角菜单 | 复用 `Menu`/`MenuItem`/`MenuLabel`/`MenuSeparator` | 文件页工具栏最右 | 服从 `Theme.size.menuItem`，最小宽 `menuMinWidth`(200) |
-| 同步页 | 新页面 `FolderSyncPage.qml` | 左侧导航（Tasks 之后、Extensions 之前），图标 `sync` | 列表 + 右侧详情，双栏用 `ContentPanel` 内嵌 |
-| 同步对话框 | `FolderSyncDialog.qml` | 胶囊区按钮/文件页菜单 | 复用 `src/ui/controls/Dialog.qml` |
+| 同步页 | 新页面 `FolderSyncPage.qml`（**已实施**） | 左侧导航（Tasks 之后、Extensions 之前），图标 `sync` | 列表 + 右侧详情，双栏用 `ContentPanel` 内嵌 |
+| 同步对话框 | `FolderSyncDialog.qml`（**已实施**，入口在同步页） | 同步页工具栏 | 复用 `src/ui/controls/Dialog.qml` |
 | 胶囊区按钮 | `StatusCapsule` 尾部插槽 | 投屏窗口状态胶囊右侧 | 图标按钮 20 px；hover `stateHover`；点击打开同步面板 |
 
 ### 11.3 组件复用（不许自绘）
@@ -753,7 +783,7 @@ attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然�
 | P5 | Android/data 直连（**已实施**，Shizuku 待 P9） | 快捷跳转（`More` 菜单）、`classifyListing` 能力探测、`FileAccessMemo` 记忆、`PhoneFiles::alert` 降级文案、`AdbFileBackend` 单一入口 | `PhoneFileBackendTests` 全绿（本机未跑）；三种机型矩阵（Android 11/13/15）手动待做 |
 | P6 | 同步引擎（**核心已实施**） | 决策表、基线、两端扫描、运行锁、属性映射与隔离区路径；执行器、报告落盘、UI 属 P7 | 决策表 98 断言、配置 105、基线 45、扫描 42、锁 21（均未跑）；真机 8 场景待做 |
 | P7a | 同步执行层（**已实施**） | `FolderSyncRun`（执行器 + 报告）、`FolderSyncAdb`（真 adb 装配）、`FolderSyncBatch`（批量选择） | 执行器 15 用例 / 99 断言、批量 5 用例 / 23 断言（均未跑）；真机 8 场景待做 |
-| P7b | 同步 UI + 胶囊按钮 | `FolderSyncRunner`（队列 + 取消）、`FolderSyncPage`、`FolderSyncDialog`、`StatusCapsule` 插槽 | 多选批量、取消、报告可读、胶囊按钮可达 |
+| P7b | 同步 UI + 胶囊按钮（**已实施**） | `FolderSyncService`（队列 + 取消）、`FolderSyncPage`、`FolderSyncDialog`、`StatusCapsule` 插槽、导航插入 | 多选批量、取消、报告可读、胶囊一键同步（本机未编译）；真机验收待做 |
 | P8 | 收尾 | 帮助文档（`src/app/help/zh_CN/*.md` + `index.json`）、i18n 补全、`CHANGELOG.md`、性能与内存自查 | 门禁全绿 + 帮助里能查到新功能 |
 | P9（可选） | Shizuku 路线 | 协议 `0x2xxx` + 能力位 14 + companion 实现 | 向量双端通过；无 adb 场景可读写 Android/data |
 
@@ -779,6 +809,7 @@ attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然�
 | `tests/unit/app/FolderSyncLockTests.cpp` | 锁 | 8（**已实施**：4 用例 / 21 断言） |
 | `tests/unit/app/FolderSyncRunTests.cpp` | 执行器：动作落地与顺序、属性、失败/锁定/取消、报告往返与落盘 | 60（**已实施**：15 用例 / 99 断言） |
 | `tests/unit/app/FolderSyncBatchTests.cpp` | 批量选择：配置顺序、点名被拒、设备批量 | 15（**已实施**：5 用例 / 23 断言） |
+| （P7b 无新增单测） | 队列与页面是接线层：QObject、线程、adb 都在里面，单测搭不出这套；它下面的判断已由 Plan/Scan/State/Run/Batch 的断言覆盖 | — |
 | `tests/unit/app/PhoneFileBackendTests.cpp` | 后端选择、受保护目录判定、失败归类、按机按目录记忆 | 8（**已实施**：5 用例 / 55 断言） |
 
 ### 13.2 手工验收矩阵（真机，至少 1 台 Android 13 + 1 台 Android 15）
@@ -799,7 +830,7 @@ attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然�
 | 同步：被占用文件 | 记 locked，重试后仍失败则跳过，不影响其它文件 |
 | 同步：属性保留 | 远端 `stat` 的 mode/mtime 与本地一致（±2 s） |
 | 同步：批量 3 组 | 串行执行，可取消当前组 |
-| 胶囊区按钮 | 点击打开同步面板并预选当前设备 |
+| 胶囊区按钮 | 点击**就地同步**当前设备的 enabled 组并 toast（不跳页，见 9.13 偏差） |
 
 ### 13.3 收尾门禁（缺一不算完成）
 
@@ -982,3 +1013,19 @@ python tools/gen_icons.py --check              # 图标已生成
 | `settings.mouseShortcuts.holdMs` | 新设置 | 长按阈值 200–1000，默认 350 |
 | `settings.files.*` | 新设置组 | 见 7.2 |
 | `settings.folderSync.*` | 新设置组 | 隔离天数、重试次数、校验方式 |
+
+## 2026-11-28 · P7b 队列 + 同步页 + 胶囊按钮
+- 改了什么：新增 `FolderSyncService.h/.cpp`（QML 单例 `FolderSync`，一个 `std::jthread` + `deque` 串行跑组，
+  `cancel()` 只停当前组）、`qml/FolderSyncPage.qml`（组列表 + 报告详情 + 新建/删除/开关）、
+  `qml/FolderSyncDialog.qml`（选手机、选目录、填手机路径）；`StatusCapsule` 加 `syncAvailable` +
+  `syncRequested` 尾部按钮；`Main.qml` 的 `NavRail` 与 `PageHost` 各插入一项 Sync
+- 为什么：P7a 只能算和搬，没有任何入口；这一轮把队列、页面、按钮接上，需求 M5 才算能看到
+- 几个决定：① 并发度 1，同组不重复入队；② 工作线程只碰文件与扫描，信号和配置写盘回主线程
+  （初版在 worker 里 `storeConfig()` 触发 `emit`，已修）；③ 胶囊按钮**就地同步**而不是跳页——
+  投屏窗口是独立 Window，切主窗口页面要新开一条通道，不值当；④ 导航插入后逐条改掉十余处硬编码索引
+- 影响文档：本文档 9.13 / 11.2 / 12 / 13.1 / 附录 B；`CHANGELOG.md` 增加一条用户视角说明
+- 测试：P7b 是接线层，没有新增单测；跑了 `check_source_rules.py`（0 违规）、5 个 QML 文件的括号平衡与
+  `Theme.*` 令牌存在性、`FolderSync.*` 的 16 个被调用成员与头文件逐一对照、`objectName` 无重复、
+  C++ 两个新文件的括号/include/声明-定义对照。**仍未编译**
+- 未做：文件页 `More` 菜单入口、设置页同步分组、历史报告列表、i18n（`.ts` 未跑 lupdate）、真机验收
+- 是否已提交：是（本次提交）
