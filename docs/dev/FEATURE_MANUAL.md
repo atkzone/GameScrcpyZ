@@ -392,7 +392,7 @@ struct FilePanesState {
 
 ---
 
-## 8. 模块 M4：免 root 访问 Android/data
+## 8. 模块 M4：免 root 访问 Android/data（**P5 已实施，Shizuku 仍属 P9**）
 
 ### 8.1 结论先行
 
@@ -406,6 +406,19 @@ struct FilePanesState {
   3. `Android/obb` 同法探测。
 - 增删改：`makeFolders`/`renamePath`/`removePaths`/`pushFile`/`pullFile` 已覆盖。注意 `removePaths` 是 `rm -rf` 语义，UI 必须二次确认（沿用现有删除确认）。
 - 机型差异必须在实现里容忍：部分 ROM（HyperOS/ColorOS/EMUI）对 `Android/data` 的 FUSE 访问会间歇失败，重试一次即可（见 K4）。
+
+### 8.2.1 落地情况（P5）
+
+- **后端抽象**：新增 `src/app/PhoneFileBackend.h/.cpp`。
+  - `FileBackendKind{None, Adb, Shizuku}` + `chooseFileBackend(availability)`：adb 优先，其次 Shizuku，都不行才是 None。纯函数，可在没有第二条传输时就测住"选择顺序"。
+  - `AdbFileBackend`：`list` / `remove` / `rename` / `mkdirs` 四个方法，签名与 `AdbClient` 一一对应、内部纯转发。`PhoneFiles` 的成员从 `const adb::AdbClient m_adb` 改成 `const AdbFileBackend m_backend`，`operate()` 的参数类型也随之从 `adb::AdbClient` 换成 `AdbFileBackend`——**行为零变化**，但远端操作从此只有一个入口，P9 加第二条传输时不用碰页面。
+  - 没有采纳 8.3 里那份 `PhoneFileBackend` 虚基类草稿：只有一个实现时，虚接口换来的是每个调用点多一层间接和一个"永远只有一种实现"的 vtable。等到 Shizuku 真的落地再抽象成虚类，`AdbFileBackend` 可以直接成为其中一个实现。
+- **能力探测不额外发命令**：一次列举本身就是探测。`classifyListing(folder, listed, message)` 把手机回的原文归类成 `Allowed / Blocked / Missing / Failed`（认 `Permission denied`、`EACCES`、`Operation not permitted`、`No such file`、`Not a directory`、`ENOENT`），其它错误一律 `Failed`，不硬说成"被限制"。
+- **记忆**：`FileAccessMemo` 按 `serial + 目录` 记结论，只记 `Android/data` / `Android/obb` 及其子目录（`isProtectedFolder`），实现在 `DeviceManager` 里、随进程存活，两个窗格共用。下次进同一个目录时先按记忆给出提示，不必等列举回来；列举成功则把结论改回 `Allowed`（用户可能刚修好手机）。
+- **提示文案**：`PhoneFiles::alert`（`NOTIFY stateChanged`）。它比 `problem`（"This folder could not be read: …"）更具体，`FilesPage` 的 `InlineAlert` 优先显示它；普通目录读不出来时不产生 alert，仍旧只显示 `problem`。
+- **跳转入口**：`More` 菜单最上方四项——`Phone storage` / `Android/data` / `Android/obb` / `Download`（`filesGoStorage` / `filesGoAndroidData` / `filesGoAndroidObb` / `filesGoDownload`），走现有的 `openFolder()`，标签随目录走。
+  - **偏差**：原计划放在面包屑根节点旁。分栏的窄窗格（`compact`）隐藏了面包屑，菜单在两栏里都在，所以只保留菜单这一处入口，不重复放两处。
+- **未做**：Shizuku 路线（P9）；写单个文件被拒仍只有一条 toast（8.4 第三行），没有额外文案。
 
 ### 8.3 备用路线：Shizuku（独立里程碑 M4b，可延后）
 
@@ -441,9 +454,13 @@ public:
 | 情况 | 判定 | UI |
 |---|---|---|
 | 无 adb（未连接/未授权） | `PhoneFiles::online == false` | 现有离线态 + `InlineAlert`「Connect the phone with USB debugging」 |
-| `Android/data` 列表 `FAIL: Permission denied` | 探测返回失败 | `InlineAlert`（warning）：`This phone blocks Android/data over adb. Install Shizuku and allow the companion app, or use the phone's own file manager.` |
+| `Android/data` 列表 `FAIL: Permission denied` | 探测返回失败 | `InlineAlert`（warning）：`This phone does not let adb read this folder. Some ROMs restrict Android/data and Android/obb; the phone's own file manager can still open it.`（**已实施**，走 `PhoneFiles::alert`） |
 | 写入单个文件 `Permission denied` | 操作失败 | toast + 只在报告里列失败路径，不整页报错 |
 | Shizuku 未激活 | 伴侣回报 not authorized | 设置页给出跳转说明（不自动拉起商店） |
+
+> 第二行的文案改过一次：初稿让人"装 Shizuku 并授权伴侣 App"，但程序现在并不支持 Shizuku，
+> 让用户去装一个装好也没用的东西不算降级提示、算撒谎。改成指向手机自带的文件管理器；P9 落地后
+> 再把这句补成"装 Shizuku 可以在这里直接读写"。
 
 ### 8.5 合规提示（写进帮助文档）
 
@@ -672,7 +689,7 @@ public:
 | P2 | 熄屏/亮屏（**已实施**） | 自动熄屏触发、双击切换四档、设置项 | `ScreenToggleTests`/`ScreenPowerTests` 全绿；真机：投屏自动熄屏、双击切换、亮屏后锁屏提示 |
 | P3 | 文件管理基础（**已实施**） | 收藏/常驻/上次目录/右上角菜单 | `FileBookmarksTests` 全绿（本机未跑）；手动：重启程序后回到上次目录 |
 | P4 | 多标签 + 分栏（**已实施**，跨窗格拖拽待做） | `FilePanes` 状态层与持久化、双 `PhoneFiles` 实例、标签条、`FilesWorkspace` 分栏容器与分隔条 | 标签恢复、上限 12、方向切换不丢、两窗格互不影响（单测）；跨窗格拖拽未做 |
-| P5 | Android/data 直连 | 快捷跳转、能力探测、降级文案、后端抽象（adb 实现） | 三种机型矩阵（Android 11/13/15）手动通过 |
+| P5 | Android/data 直连（**已实施**，Shizuku 待 P9） | 快捷跳转（`More` 菜单）、`classifyListing` 能力探测、`FileAccessMemo` 记忆、`PhoneFiles::alert` 降级文案、`AdbFileBackend` 单一入口 | `PhoneFileBackendTests` 全绿（本机未跑）；三种机型矩阵（Android 11/13/15）手动待做 |
 | P6 | 同步引擎 | 扫描、基线、三方对比、冲突、锁、属性、隔离区 | 决策表 40+ 断言；真机 8 场景 |
 | P7 | 同步 UI + 胶囊按钮 | `FolderSyncPage`、`FolderSyncDialog`、`StatusCapsule` 插槽、批量与报告 | 多选批量、取消、报告可读、胶囊按钮可达 |
 | P8 | 收尾 | 帮助文档（`src/app/help/zh_CN/*.md` + `index.json`）、i18n 补全、`CHANGELOG.md`、性能与内存自查 | 门禁全绿 + 帮助里能查到新功能 |
@@ -696,7 +713,7 @@ public:
 | `tests/unit/app/FolderSyncPlanTests.cpp` | 决策表 | 40 |
 | `tests/unit/app/FolderSyncStateTests.cpp` | 基线读写 | 12 |
 | `tests/unit/app/FolderSyncLockTests.cpp` | 锁 | 8 |
-| `tests/unit/app/PhoneFileBackendTests.cpp` | 后端选择与降级 | 8 |
+| `tests/unit/app/PhoneFileBackendTests.cpp` | 后端选择、受保护目录判定、失败归类、按机按目录记忆 | 8（**已实施**：5 用例 / 55 断言） |
 
 ### 13.2 手工验收矩阵（真机，至少 1 台 Android 13 + 1 台 Android 15）
 
@@ -833,6 +850,23 @@ python tools/gen_icons.py --check              # 图标已生成
 - 测试：`FilePanesTests.cpp` 追加 3 个用例（共 17）；仍无法编译执行，实跑的是 `check_source_rules.py`
   （0 违规）、两个 `.ts` 的 XML 解析、QML 与 7 个 C++ 文件的括号平衡自检
 - 未做：跨窗格拖拽互拷（P4-3）；分栏开关没进命令面板
+- 是否已提交：是（本次提交）
+
+## 2026-11-27 · P5 Android/data 直连
+- 改了什么：新增 `src/app/PhoneFileBackend.h/.cpp`——`FileBackendKind` / `FileBackendAvailability` /
+  `chooseFileBackend` / `fileBackendName`、`FolderAccess` / `isProtectedFolder` / `classifyListing`、
+  `FileAccessMemo`、`AdbFileBackend`（`list/remove/rename/mkdirs`，纯转发）。`PhoneFiles` 的
+  `m_adb` 换成 `m_backend`，`operate()` 形参随之改成 `const AdbFileBackend&`；`Source` 增加
+  `knownAccess` / `rememberAccess`，`DeviceManager` 持有的 `FileAccessMemo m_access` 接进去；
+  新增 `Q_PROPERTY(QString alert)`，在 `open` / `openFolder` 时按记忆预置、在列举失败时按归类赋值；
+  `FilesPage` 的 `InlineAlert` 优先显示 `alert`，`More` 菜单顶部加 `Phone storage` / `Android/data` /
+  `Android/obb` / `Download` 四个跳转
+- 为什么：需求 M4（无 root 访问 Android/data）的主路线；Shizuku 仍归 P9
+- 影响文档：本文档 8.1 / 8.2.1 / 8.4 / 12 / 13.1 / 附录 C
+- 测试：新增 `PhoneFileBackendTests.cpp`（5 用例 / 55 断言）登记进 `gs_app_tests`；本机仍缺 Qt6 与编译器，
+  实跑 `check_source_rules.py`（0 违规）、两个 `.ts` 的 XML 解析、QML 与 7 个 C++ 文件的括号平衡、
+  `page.files.*` 46 个标识符的存在性检查
+- 未做：Shizuku 路线（P9）；写单文件被拒仍只有 toast
 - 是否已提交：是（本次提交）
 ```
 
