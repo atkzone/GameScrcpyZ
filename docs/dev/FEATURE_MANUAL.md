@@ -247,28 +247,34 @@ struct Binding {
 
 ## 7. 模块 M3：文件管理强化
 
-### 7.1 视图模型改造（关键结构性改动）
+### 7.1 视图模型改造（**已实施，仅单窗格**）
 
-现状 `PhoneFiles` 是单例 + 单 `m_folder` + 单 `PhoneFileModel`。多标签/分栏需要"每窗格一套目录状态"：
+`PhoneFiles` 是单例 + 单 `m_folder` + 单 `PhoneFileModel`。双窗格需要"每窗格一套目录状态"，而
+那要求把 `PhoneFiles` 的列表/选中/操作全部参数化到 pane，本机无法编译、无法真机验证，风险不成比例。
+所以 P4 落地为：**标签状态归 `FilePanes`，列表后端仍是 `PhoneFiles` 的单个目录**。
 
 ```cpp
 // 新增 src/app/FilePanes.h/.cpp
-struct FilePaneState {
-    QString id;            // "tab-1" 等
-    QString path;          // /sdcard/...
-    QString title;         // 标签显示名 = 目录名
-    int scrollRow = 0;
-};
-
-class FilePanes : public QObject {
-    Q_OBJECT
-    // pane A / pane B 各自持有一组 FilePaneState 与活动索引
-    // splitEnabled / splitOrientation: "vertical"(左右) | "horizontal"(上下)
+struct FileTab { QString id; QString path; };          // id 只在 QML 里当稳定键
+struct FilePaneTabs { std::vector<FileTab> tabs; int active = 0; };
+struct FilePanesState {
+    std::array<FilePaneTabs, 2> panes;                 // 两个窗格的状态现在就开始存
+    int focus = 0;
+    bool split = false;
+    QString orientation = QStringLiteral("vertical");
+    double ratio = 0.5;
 };
 ```
 
-- `PhoneFiles` 保留为"该设备当前的 adb 后端"（列表、传输、增删改），**目录状态搬到 `FilePanes`**；两个窗格可同时看不同目录，后端仍然是同一个 `PhoneFiles` 实例，通过带 `paneId` 参数的 `listPane(paneId, path)` 复用同一 worker 队列。
-- 迁移要求：`FilesPage.qml` 现有 `PhoneFiles.folder/crumbs/entries/model` 的绑定必须继续可用（用一个默认窗格 A 兼容），不做大爆炸式重写。
+- 纯函数（可单测，不碰 adb）：`addFileTab` / `closeFileTab` / `activateFileTab` / `setActiveFolder` /
+  `activeTabPath` / `cleanFilePanes` / `clampSplitRatio` / `cleanSplitOrientation` / `tabTitle` /
+  `parseFilePanes` / `writeFilePanes`。
+- `FilePanes` 单例（`QML_ELEMENT` + `QML_SINGLETON`）只服务第一个窗格，第二个窗格的状态**能读能写但不显示**，
+  这样 P4-2 打开分栏时不需要迁移任何人的文件。
+- **目录归属**：`DeviceManager` 里 `PhoneFiles::Source::lastFolder` 改成"先问 `FilePanes` 的活动标签，
+  再退回 `FileBookmarks` 的上次目录"。`FilesPage` 因此在 `PhoneFiles.open()` 之前先 `FilePanes.openDevice()`。
+- 迁移要求已满足：`FilesPage.qml` 原有 `PhoneFiles.folder/crumbs/entries/model` 绑定一字未改。
+- 未做：`listPane(paneId, path)`、第二个 `PhoneFileModel`、跨窗格拖拽——见 7.7。
 
 ### 7.2 数据模型（设置里，按设备存）
 
@@ -284,8 +290,11 @@ class FilePanes : public QObject {
 | `files.splitOrientation` | `string` | `vertical` | `vertical`（左右）/`horizontal`（上下） |
 | `files.splitPath` | `string` | `""` | 第二窗格目录 |
 
-- 作用域：全部为设备级（`AppSettings::setDeviceValue(id, path, value)`），不同手机各自记住自己的。
-- 上限与清洗：标签 ≤ 12，收藏 ≤ 64；路径一律过 `phoneFolder()` 校验，非法值在读取时丢弃并记日志。
+- 作用域：设备级，不同手机各自记住自己的。
+- **落地偏差**：这一整组最后都没进 `settings.json`，而是 `files.json` 的按设备字段（理由见 7.3.1）。
+  实际字段名是 `favorites` / `lastFolder` / `pinned` / `rememberLast` / `panes`（`panes` 里是
+  `[{tabs:[path…], active:n}, …]` + `focus` / `split` / `orientation` / `ratio`）。
+- 上限与清洗：标签 ≤ 12，收藏 ≤ 64；路径一律过 `phoneFolder()` 校验，非法值在读取时丢弃。
 
 ### 7.3 收藏夹 + 右上角菜单（**已实施**）
 
@@ -296,19 +305,25 @@ class FilePanes : public QObject {
   - `Show favorites at the top`（`choice: true` + `chosen`，**不要用 `checkable`**：MenuItem 的 checkable 会在 triggered 前自行翻转并把绑定打断）
   - `Remember last folder`（同上）
 - 收藏夹本体是 `favoritesDialog`：逐条 `folder-open` + 目录名（`toolTip` 给完整路径），右侧 `x` 删除；底部「收藏当前文件夹」+「完成」。**没有**把收藏塞进 `Menu` 里用 `Repeater` 铺开 —— 仓库里没有这种先例，Controls 的 `Menu` 对 `Repeater` 的内容模型不保证，宁可开一个 Dialog。
-- 分栏/多标签/同步的菜单项等 P4/P6 落地后再加，现在不放占位项。
+- 标签操作不在这个菜单里：标签条自带 `+` 与关闭按钮，多出来的菜单项只是重复入口。分栏（7.7）与同步（P6/P7）落地后再往这里加，现在不放占位项。
 
 ### 7.3.1 存储位置（与 7.2 的偏差，已定案）
 
 `files.favorites` 之类**没有**进 `settings.json`：设置系统的 `Value` 变体只有 bool/int/string，装不下 `list<{name,path}>`，硬塞要改整条解析链。改为独立小文件 `dataDirectory()/files.json`：
 
 ```json
-{"format":"gamescrcpy.files","version":1,"devices":{"<serial>":{"favorites":["/sdcard/DCIM"],"lastFolder":"/sdcard/DCIM/Camera","pinned":true,"rememberLast":true}}}
+{"format":"gamescrcpy.files","version":1,"devices":{"<serial>":{
+  "favorites":["/sdcard/DCIM"],
+  "lastFolder":"/sdcard/DCIM/Camera",
+  "pinned":true,
+  "rememberLast":true,
+  "panes":{"panes":[{"tabs":["/sdcard/DCIM/Camera","/sdcard"],"active":0}],"ratio":0.6,"split":true}}}}
 ```
 
-- 读：`parseFileMemory()`，任何不可用的东西（非 `/sdcard` 下、含 `.`/`..`、超长、重复、超 64 条）静默丢弃并记一行日志；`format` 不对或版本更新则整份不认。
-- 写：每次用户动作立即 `QSaveFile` 落盘（文件只有几百字节，不做防抖；目录浏览触发的 `rememberFolder` 在值未变时直接返回，不写盘）。
-- 名字不单独存：`favoriteTitle()` 取路径最后一段，根目录返回空串，QML 显示「手机存储」。改目录名等于换路径，收藏自然失效——比存一个会过期的名字诚实。
+- `version` 仍是 1：`panes` 是新增的可选键，老版本读到不认识就丢，新版本读到没有就用默认——不需要升版本。
+- 读：`parseFileMemory()`，任何不可用的东西（非 `/sdcard` 下、含 `.`/`..`、超长、重复、超 64 条收藏 / 12 个标签）静默丢弃；`format` 不对或版本更新则整份不认。`panes` 只在这一趟真的要用时清洗（`cleanFilePanes`），没写过的设备保持默认空值，不会凭空多出一条 `/sdcard` 标签。
+- 写：每次用户动作立即 `QSaveFile` 落盘（文件只有几百字节，不做防抖；目录浏览触发的 `rememberFolder` / `setPanes` 在值未变时直接返回，不写盘）。浏览一个目录会写两次（`lastFolder` 与 `panes` 各一次），因为二者语义不同：前者是"上次看哪"，后者是"每个标签在哪"。
+- 名字不单独存：`favoriteTitle()` / `tabTitle()` 取路径最后一段，根目录返回空串，QML 显示「手机存储」。改目录名等于换路径，收藏与标签自然失效——比存一个会过期的名字诚实。
 
 ### 7.4 常驻收藏区（**已实施**）
 
@@ -321,36 +336,49 @@ class FilePanes : public QObject {
 ### 7.5 上次目录恢复（**已实施**）
 
 - 恢复点在 `PhoneFiles::open(serial)`，不在 QML：`Source::lastFolder(serial)` 给出记忆目录（空则根），`m_restoring` 记下「这一趟是在恢复」，只有恢复失败才启用向上爬逻辑。
+- **P4 之后**：`Source::lastFolder` 先问 `FilePanes::activePath(serial)`（活动标签），空才退回 `FileBookmarks::lastFolderFor`。所以标签优先于"上次目录"，且 `rememberLast` 关掉时标签照样记得住（标签是导航，不是"上次看哪"）。`FilesPage` 必须**先** `FilePanes.openDevice()` **再** `PhoneFiles.open()`，否则读到的是上一台手机的标签。
 - 每次成功列表后回调 `Source::rememberFolder(serial, folder)`，由 `FileBookmarks` 决定写不写（`rememberLast` 关掉、或值没变，都不写盘）。**不再做 500 ms 防抖**：文件只有几百字节，且 `rememberFolder` 已经过滤掉重复值。
 - 目录被删（`list()` 失败且正在恢复）→ `restoreFallback()` 上一级重试，最多 8 次（`kMostRestoreHops`），第一次失败时 `notice(tr("Folder no longer exists"), "warn")`。到根还是失败就照常报错，不吞问题。
 - 用户自己点进某个目录后 `m_restoring` 清零，之后的失败不会再自动往上爬（那才是真的权限/连接问题）。
 
-### 7.6 多标签
+### 7.6 多标签（**已实施**）
 
-- 标签条位置：工具栏下方，高 `Theme.size.toolbar`（44）；标签项高度 `Theme.size.control`（32），最小宽 120、最大宽 220，间距 `Theme.space.xs`。
+- 标签条位置：工具栏下方（`header` 与路径栏之间），高 `Theme.size.toolbar`（44）；标签项高度 `Theme.size.control`（32），最小宽 120、最大宽 220，间距 `Theme.space.xs`。离线时整条隐藏（`PhoneFiles.online && FilePanes.count > 0`）。
 - 视觉规范（与主题一致）：
   - 未选中：底色透明，文字 `Theme.colors.textSecondary`，`Theme.type.label`，圆角 `Theme.radius.md`，仅 hover 时底色 `Theme.colors.stateHover`。
-  - 选中：底色 `Theme.colors.bgElevated`，文字 `Theme.colors.textPrimary`，底部 2 px `Theme.colors.accent` 指示条（`Theme.size.focusRing` 宽度不用，专设 2 px 常量并注明来源），圆角同上。
-  - 关闭按钮：`x` 图标，`Theme.size.iconSmall`（16），仅 hover 或选中时可见。
-- 交互：中键点击标签 = 关闭；`Ctrl+T` 新建、`Ctrl+W` 关闭、`Ctrl+Tab` 下一个、`Ctrl+1..9` 跳转（走命令系统注册，不硬编码 `Keys.onPressed`）。
-- 标签持久化：任何增删/切换后写 `files.tabs` / `files.activeTab`；启动恢复时跳过不存在的路径（静默丢弃并在日志里记一行）。
-- 上限 12：达到上限时新建按钮禁用，tooltip 说明原因。
+  - 选中：底色 `Theme.colors.bgElevated`，文字 `Theme.colors.textPrimary`，底部指示条 `Theme.size.tabIndicator`（= 2 px）`Theme.colors.accent`，圆角同上。
+  - 关闭按钮：`x` 图标，`Theme.size.iconSmall`（16），仅 hover 或选中时可见。关闭用的 `MouseArea` 声明在整行 `MouseArea` **之后**，否则点击会被整行吃掉。
+- 交互：中键点击标签 = 关闭；`Ctrl+T` 新建、`Ctrl+W` 关闭、`Ctrl+Tab` / `Ctrl+Shift+Tab` 前后切换（用 `QtQuick.Shortcut`，页面随 Loader 加载/销毁，不会泄漏到别的页面）。
+  - **`Ctrl+1..9` 没做**：`Shortcut` 不能放进 `Repeater`（不是 Item），手写 9 个不值当；需要时再加。
+  - **没走命令系统注册**：`Commands` 的新增命令要同时改 `DeviceCommands.cpp`（注册）+ `Main.qml`（分发）+ 页面（接收）三处，而页面已经有一整套自己的 `Keys.onPressed`（Delete/F2/Backspace…），沿用它更一致。
+- 标签持久化：任何增删/切换/目录变化后写 `files.json` 的 `panes` 字段（`FileBookmarks::setPanes` 值未变就不写盘）。`tab.id` 不存，读回来按顺序重编成 `tab-1..N`。
+- 新建标签 = 复制当前目录（可重复）；去重只在 `addFileTab(..., reuse = true)` 时生效，留给日后的"在新标签中打开"。
+- 上限 12：`+` 按钮 `enabled: FilePanes.canAdd`。**禁用态的 tooltip 在 Qt 里出不来**，所以上限原因只能从 `Accessible.name` 读到——要让用户看见，得改成"点了弹 toast"，但那与"禁用"矛盾，暂按禁用处理。
+- 关掉最后一个标签不产生空标签条：它变回 `/sdcard`（`closeFileTab` 的约定）。
+- 切到已被删除的目录：`restoreFallback` 只覆盖"启动恢复"这一条路径，点标签失败会照常显示 `This folder could not be read`，用户自己删标签。**不做**自动丢标签——那会悄悄吞掉用户的操作。
 
-### 7.7 分栏
+### 7.7 分栏（**P4-2，未做**）
+
+数据层已经准备好了（`FilePanesState.panes[2]` / `split` / `orientation` / `ratio`，含夹取与"切换方向不丢状态"的单测），
+但 UI 与后端没做，原因写在下面，下一个里程碑照着做即可：
 
 - 开启后两窗格各自独立：独立标签组、独立目录、独立多选、独立滚动位置。**选择不跨窗格共享**（避免误删歧义）。
+- **真正的阻塞点**：一个窗格一套列表 = 一个 `PhoneFileModel` + 一套 `folder/generation/restoring/选中`，
+  现在全都长在 `PhoneFiles` 的成员上。要么把它参数化成 `std::array<Pane, 2>`（约 300 行机械改动，本机无编译器，
+  改错只能等用户装好 Qt 才发现），要么给 QML 暴露第二个 `PhoneFiles` 实例（`s_instance` 单例与 worker 队列都要动）。
+  两条路都必须能编译+真机验证，所以这一步留到环境就绪后做。
 - 方向：
   - `vertical`（左右）：两栏等宽，中间分隔条 6 px，hover 时变 `Theme.colors.accentLine`，拖动可调比例（0.25–0.75，双击回到 0.5）。
   - `horizontal`（上下）：等高，分隔条同上。
-- 切换方向时保留两窗格当前目录与标签，只改布局。
+- 切换方向时保留两窗格当前目录与标签，只改布局（`cleanFilePanes` 已保证 ratio/方向规整后不动内容）。
 - 拖拽互拷：从 A 窗格拖文件到 B 窗格 → 走 `FileTransfers`（`push/pull` 按方向判断：同一设备内是两个远端目录 → `adb shell mv/cp`，需新增 `AdbClient::moveRemote/copyRemote`，用现成的 `renameCommand` 模式拼命令，并加 `cp -r` 版本）。跨窗格拖拽必须有落点高亮（`Theme.colors.accentSubtle`）。
-- 分栏状态与方向写进设置（7.2 表）。
+- 分栏状态与方向写在 `files.json` 的 `panes` 里（不是 `settings.json`，理由同 7.3.1）。
 
 ### 7.8 测试
 
 - `tests/unit/app/FileBookmarksTests.cpp`（**已实施**，进 `gs_app_tests`）：坏 JSON / 错 format / 更高 version 全被拒且给 problem；80 条收藏灌进去只留 64 且去重（`/sdcard/DCIM/` 与 `/sdcard/DCIM` 算同一个）；`sdcard/Nope`、`/sdcard/../etc`、空串全丢；只存默认值的设备不落盘；写→读往返相等；默认值不写进文件；`addFavorite` 重复/超上限/非法路径返回 false；`favoriteTitle` 根目录为空；`rememberedFolder` 四态；`restoreFallback` 一级一级爬到根；两段式构造 `FileBookmarks` 验证真正落盘与「另一台手机是空的」。
-- `tests/unit/app/FilePanesTests.cpp`（P4）：标签增删/上限/恢复清洗（不存在路径丢弃）、分栏比例夹取到 0.25–0.75、切换方向不丢状态。
-- QML：`tests/ui/controls/FilesTabsTests.cpp`（Qt Quick Test，P4）断言标签条数量、选中底色、关闭按钮可见性。
+- `tests/unit/app/FilePanesTests.cpp`（**已实施**，进 `gs_app_tests`，14 个用例）：比例夹取（含 NaN/Inf）、方向规整、`tabTitle`、标签增删/上限 12/去重与复用、关最后一个回到根、关活动标签后邻居接上、`setActiveFolder` 跟随目录、两窗格互不干扰且换方向不丢、坏 `panes` 数据清洗（非法路径/重复/越界 active/越界 focus）、空 pane 补根、写→读往返、第二窗格未用时不再多写、从未开过标签的设备不写 `panes`、两段式构造验证按设备记忆 + 另一台手机是空的 + `rememberLast` 关掉时标签仍独立记忆。
+- QML：`tests/ui/controls/FilesTabsTests.cpp`（Qt Quick Test）**未做**：新增用例要能在无 Qt 的机器上登记却没被跑过，只会让人误以为有覆盖；等环境就绪与界面一起补。
 
 ---
 
@@ -633,7 +661,7 @@ public:
 | P1 | 鼠标快捷键（**已实施**） | Binding 解析/序列化/合法性、ShortcutDispatcher 鼠标分支、快捷键页 UI | 20+ 断言；手动：中键触发命令、长按触发另一个命令、画面内 X1 透传 |
 | P2 | 熄屏/亮屏（**已实施**） | 自动熄屏触发、双击切换四档、设置项 | `ScreenToggleTests`/`ScreenPowerTests` 全绿；真机：投屏自动熄屏、双击切换、亮屏后锁屏提示 |
 | P3 | 文件管理基础（**已实施**） | 收藏/常驻/上次目录/右上角菜单 | `FileBookmarksTests` 全绿（本机未跑）；手动：重启程序后回到上次目录 |
-| P4 | 多标签 + 分栏 | `TabStrip`、`FilePanes` 改造、分栏拖拽复制 | 标签恢复、上限 12、方向切换不丢状态、跨窗格拖拽 |
+| P4 | 多标签（**已实施**）+ 分栏（待做） | `FilePanes` 状态层与持久化、`FilePanes` 单例、标签条 UI、快捷键；分栏 UI 与跨窗格拖拽未做 | 标签恢复、上限 12、方向切换不丢状态（纯逻辑已测）；跨窗格拖拽未做 |
 | P5 | Android/data 直连 | 快捷跳转、能力探测、降级文案、后端抽象（adb 实现） | 三种机型矩阵（Android 11/13/15）手动通过 |
 | P6 | 同步引擎 | 扫描、基线、三方对比、冲突、锁、属性、隔离区 | 决策表 40+ 断言；真机 8 场景 |
 | P7 | 同步 UI + 胶囊按钮 | `FolderSyncPage`、`FolderSyncDialog`、`StatusCapsule` 插槽、批量与报告 | 多选批量、取消、报告可读、胶囊按钮可达 |
@@ -766,6 +794,21 @@ python tools/gen_icons.py --check              # 图标已生成
 - 影响文档：本文档 7.3 / 7.3.1 / 7.4 / 7.5 / 7.8
 - 测试：新增 `FileBookmarksTests.cpp`（约 40 断言），登记进 `gs_app_tests`；本机仍缺 Qt6 与编译器，未执行
 - 是否已提交：是（本次提交）
+
+## 2026-11-27 · P4 多标签
+- 改了什么：新增 `FilePanes.h/.cpp`（纯状态层 + 单例）：`FileTab` / `FilePaneTabs` / `FilePanesState`、
+  `addFileTab` / `closeFileTab` / `activateFileTab` / `setActiveFolder` / `cleanFilePanes` /
+  `clampSplitRatio` / `cleanSplitOrientation` / `tabTitle` / `parseFilePanes` / `writeFilePanes`；
+  `FilePlace` 增加 `panes`，`FileBookmarks` 增加 `panesFor` / `setPanes`，`favoriteTitle` 改为复用 `tabTitle`；
+  `DeviceManager` 创建 `FilePanes` 并把 `Source::lastFolder` 改成"活动标签优先"；
+  `FilesPage` 加标签条（`filesTabBar` / `filesTabs` / `filesNewTab`）、`Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` /
+  `Ctrl+Shift+Tab`、`onFolderChanged` 里 `FilePanes.syncFolder`
+- 为什么：需求 M3 第四项（多标签）
+- 影响文档：本文档 7.1 / 7.2 / 7.3 / 7.3.1 / 7.5 / 7.6 / 7.8 / 12
+- 测试：新增 `FilePanesTests.cpp`（14 用例、约 60 断言）登记进 `gs_app_tests`；本机缺 Qt6 与编译器，
+  只跑了 `check_source_rules.py`（0 违规）、`.ts` XML 解析、QML 括号平衡自检，全部通过
+- 未做：分栏 UI 与跨窗格拖拽（见 7.7，阻塞在 `PhoneFiles` 多窗格化，需能编译的环境）
+- 是否已提交：是（本次提交）
 ```
 
 ### C. 新增命令/设置 id 清单（避免重复定义）
@@ -774,8 +817,8 @@ python tools/gen_icons.py --check              # 图标已生成
 |---|---|---|
 | `device.screenOff` | 既有命令 | 熄屏/亮屏切换（复用） |
 | `mirror.folderSync` | 新命令 | 打开当前设备的文件夹同步面板 |
-| `files.newTab` / `files.closeTab` / `files.nextTab` | 新命令 | 标签操作 |
-| `files.splitToggle` / `files.splitOrientation` | 新命令 | 分栏 |
+| `files.newTab` / `files.closeTab` / `files.nextTab` | **未注册** | 标签操作；改用 `QtQuick.Shortcut`（`Ctrl+T/W/Tab`）在 `FilesPage` 内实现，理由见 7.6 |
+| `files.splitToggle` / `files.splitOrientation` | 新命令（P4-2） | 分栏 |
 | `files.favoriteAdd` / `files.favoriteRemove` | 新命令 | 收藏 |
 | `settings.screen.offAfterMirrorStart` | 新设置 | 自动熄屏 |
 | `settings.screen.doubleTapToggle` | 新设置 | `frame\|letterbox\|ctrl\|off` |

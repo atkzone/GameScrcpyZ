@@ -1,5 +1,7 @@
 #pragma once
 
+#include "FilePanes.h"
+
 #include <QByteArray>
 #include <QObject>
 #include <QString>
@@ -22,6 +24,8 @@ struct FilePlace {
     QString lastFolder;
     bool pinned = false;
     bool rememberLast = true;
+    // The open tabs, left default while the user has never opened one.
+    FilePanesState panes;
 
     friend bool operator==(const FilePlace&, const FilePlace&) = default;
 };
@@ -84,6 +88,10 @@ public:
     // Used by PhoneFiles, which knows the serial without owning a current-device state.
     [[nodiscard]] QString lastFolderFor(const QString& serial) const;
     void rememberFolder(const QString& serial, const QString& folder);
+
+    // Used by FilePanes, which owns the tab strips and their current device.
+    [[nodiscard]] FilePanesState panesFor(const QString& serial) const;
+    void setPanes(const QString& serial, FilePanesState panes);
 
 signals:
     void changed();

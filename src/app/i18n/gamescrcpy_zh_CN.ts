@@ -7344,6 +7344,10 @@
         <translation>手机存储</translation>
     </message>
     <message>
+        <source>New tab</source>
+        <translation>新建标签</translation>
+    </message>
+    <message>
         <source>New folder</source>
         <translation>新建文件夹</translation>
     </message>

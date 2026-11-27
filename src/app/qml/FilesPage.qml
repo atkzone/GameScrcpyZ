@@ -67,6 +67,26 @@ Item {
         list.positionViewAtIndex(row, ListView.Contain)
     }
 
+    function openTab(index: int) {
+        if (index !== FilePanes.activeIndex)
+            FilePanes.activate(index)
+        PhoneFiles.openFolder(FilePanes.tabPath(index))
+    }
+
+    function closeTabAt(index: int) {
+        const wasActive = index === FilePanes.activeIndex
+        FilePanes.closeTab(index)
+        if (wasActive)
+            PhoneFiles.openFolder(FilePanes.activePath())
+    }
+
+    function stepTab(step: int) {
+        if (FilePanes.count < 2)
+            return
+        FilePanes.next(step)
+        PhoneFiles.openFolder(FilePanes.activePath())
+    }
+
     function transferText(status: string, done: real, total: real, message: string): string {
         switch (status) {
         case "queued":
@@ -85,10 +105,12 @@ Item {
 
     onSerialChanged: {
         FileBookmarks.openDevice(serial)
+        FilePanes.openDevice(serial)
         PhoneFiles.open(serial)
     }
     Component.onCompleted: {
         FileBookmarks.openDevice(serial)
+        FilePanes.openDevice(serial)
         PhoneFiles.open(serial)
     }
     Component.onDestruction: PhoneFiles.close()
@@ -102,6 +124,7 @@ Item {
 
         function onFolderChanged() {
             page.lastRow = -1
+            FilePanes.syncFolder(PhoneFiles.folder)
         }
     }
 
@@ -308,11 +331,180 @@ Item {
     }
 
     Item {
+        id: tabBar
+
+        objectName: "filesTabBar"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: header.bottom
+        anchors.topMargin: Theme.space.sm
+        anchors.leftMargin: Theme.size.panelPaddingH
+        anchors.rightMargin: Theme.size.panelPaddingH
+        visible: PhoneFiles.online && FilePanes.count > 0
+        height: visible ? Theme.size.toolbar : 0
+
+        ListView {
+            id: tabList
+
+            objectName: "filesTabs"
+            anchors.left: parent.left
+            anchors.right: addTabButton.left
+            anchors.rightMargin: Theme.space.xs
+            anchors.verticalCenter: parent.verticalCenter
+            height: Theme.size.control
+            orientation: ListView.Horizontal
+            spacing: Theme.space.xs
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: FilePanes.tabs
+
+            delegate: Item {
+                id: tab
+
+                required property var modelData
+                required property int index
+
+                readonly property bool current: index === FilePanes.activeIndex
+                readonly property bool near: tabMouse.containsMouse || current
+
+                objectName: "filesTab"
+                width: Math.max(120, Math.min(220, tabLabel.implicitWidth + tabIcon.width + closeTab.width
+                                                        + 2 * Theme.space.md))
+                height: Theme.size.control
+                Accessible.role: Accessible.PageTab
+                Accessible.name: tabLabel.text
+                Accessible.selected: tab.current
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.radius.md
+                    color: tab.current ? Theme.colors.bgElevated
+                                       : tabMouse.containsMouse ? Theme.colors.stateHover : "transparent"
+                }
+
+                Rectangle {
+                    objectName: "filesTabUnderline"
+                    visible: tab.current
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: Theme.radius.md
+                    anchors.rightMargin: Theme.radius.md
+                    height: Theme.size.tabIndicator
+                    radius: Theme.size.tabIndicator / 2
+                    color: Theme.colors.accent
+                }
+
+                Icon {
+                    id: tabIcon
+
+                    x: Theme.space.md
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "folder-open"
+                    size: Theme.size.iconSmall
+                    color: tab.current ? Theme.colors.accentText : Theme.colors.textTertiary
+                }
+
+                Text {
+                    id: tabLabel
+
+                    anchors.left: tabIcon.right
+                    anchors.leftMargin: Theme.space.xs
+                    anchors.right: closeTab.left
+                    anchors.rightMargin: Theme.space.xxs
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: tab.modelData.title !== "" ? tab.modelData.title : qsTr("Phone storage")
+                    elide: Text.ElideMiddle
+                    color: tab.current ? Theme.colors.textPrimary : Theme.colors.textSecondary
+                    font.pixelSize: Theme.type.label.size
+                }
+
+                MouseArea {
+                    id: tabMouse
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                    onClicked: mouse => {
+                        if (mouse.button === Qt.MiddleButton)
+                            page.closeTabAt(tab.index)
+                        else
+                            page.openTab(tab.index)
+                    }
+                }
+
+                // Declared after the tab's mouse area so a click lands on the cross, not the tab.
+                Item {
+                    id: closeTab
+
+                    objectName: "filesTabClose"
+                    width: Theme.size.iconSmall + Theme.space.xs
+                    height: width
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.space.xxs
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: tab.near
+
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "x"
+                        size: Theme.size.iconSmall
+                        color: Theme.colors.textTertiary
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: page.closeTabAt(tab.index)
+                    }
+                }
+            }
+        }
+
+        Button {
+            id: addTabButton
+
+            objectName: "filesNewTab"
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            small: true
+            tone: "ghost"
+            iconName: "plus"
+            enabled: FilePanes.canAdd
+            description: qsTr("New tab")
+            toolTip: qsTr("New tab")
+            Accessible.name: qsTr("New tab")
+            onClicked: FilePanes.newTab()
+        }
+    }
+
+    Shortcut {
+        sequence: "Ctrl+T"
+        onActivated: FilePanes.newTab()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+W"
+        onActivated: page.closeTabAt(FilePanes.activeIndex)
+    }
+
+    Shortcut {
+        sequence: "Ctrl+Tab"
+        onActivated: page.stepTab(1)
+    }
+
+    Shortcut {
+        sequence: "Ctrl+Shift+Tab"
+        onActivated: page.stepTab(-1)
+    }
+
+    Item {
         id: pathBar
 
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: header.bottom
+        anchors.top: tabBar.bottom
         anchors.leftMargin: Theme.size.panelPaddingH - Theme.space.sm
         anchors.rightMargin: Theme.size.panelPaddingH
         anchors.topMargin: Theme.space.lg

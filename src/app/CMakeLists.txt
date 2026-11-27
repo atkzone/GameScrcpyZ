@@ -280,6 +280,8 @@ qt_add_qml_module(GameScrcpy
         FileAccess.h
         FileBookmarks.cpp
         FileBookmarks.h
+        FilePanes.cpp
+        FilePanes.h
         FileTransfers.cpp
         FileTransfers.h
         FilterBudget.cpp

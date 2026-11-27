@@ -71,6 +71,7 @@ FileMemory parseFileMemory(const QByteArray& json, QString* problem)
         place.rememberLast = stored.value(QStringLiteral("rememberLast")).toBool(true);
         const QString last = cleanPath(stored.value(QStringLiteral("lastFolder")).toString());
         place.lastFolder = last;
+        place.panes = parseFilePanes(stored.value(QStringLiteral("panes")), filesRoot());
         for (const QJsonValue& value : stored.value(QStringLiteral("favorites")).toArray()) {
             const QString path = cleanPath(value.toString());
             if (!path.isEmpty()) {
@@ -102,6 +103,9 @@ QByteArray writeFileMemory(const FileMemory& memory)
         if (!place.rememberLast) {
             stored.insert(QStringLiteral("rememberLast"), false);
         }
+        if (!(place.panes == FilePanesState{})) {
+            stored.insert(QStringLiteral("panes"), writeFilePanes(place.panes, filesRoot()));
+        }
         devices.insert(id, stored);
     }
     const QJsonObject root{{QStringLiteral("format"), QLatin1String(kFormat)},
@@ -129,11 +133,7 @@ bool removeFavorite(FilePlace& place, const QString& path)
 
 QString favoriteTitle(const QString& path)
 {
-    const QString clean = cleanPath(path);
-    if (clean.isEmpty() || clean == filesRoot()) {
-        return {};
-    }
-    return clean.section(u'/', -1);
+    return tabTitle(path, filesRoot());
 }
 
 QString rememberedFolder(const FilePlace& place, const QString& root)
@@ -311,6 +311,38 @@ void FileBookmarks::rememberFolder(const QString& serial, const QString& folder)
         return;
     }
     next.lastFolder = clean;
+    m_memory.devices.insert_or_assign(serial, std::move(next));
+    save();
+    if (serial == m_serial) {
+        emit changed();
+    }
+}
+
+FilePanesState FileBookmarks::panesFor(const QString& serial) const
+{
+    return place(serial).panes;
+}
+
+void FileBookmarks::setPanes(const QString& serial, FilePanesState panes)
+{
+    if (serial.isEmpty()) {
+        return;
+    }
+    FilePlace next = place(serial);
+    if (next.panes == panes) {
+        return;
+    }
+    next.panes = std::move(panes);
+    if (next == FilePlace{}) {
+        // Writing an empty entry back would only add a "{}" per phone that closed all its tabs.
+        if (m_memory.devices.erase(serial) > 0) {
+            save();
+            if (serial == m_serial) {
+                emit changed();
+            }
+        }
+        return;
+    }
     m_memory.devices.insert_or_assign(serial, std::move(next));
     save();
     if (serial == m_serial) {

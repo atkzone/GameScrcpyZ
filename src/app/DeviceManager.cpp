@@ -21,6 +21,7 @@
 #include "ExtensionPanels.h"
 #include "FailureAdvice.h"
 #include "FileBookmarks.h"
+#include "FilePanes.h"
 #include "GridLayout.h"
 #include "GridWindow.h"
 #include "HardwareAccess.h"
@@ -526,6 +527,7 @@ DeviceManager::DeviceManager(adb::AdbClient adb, std::filesystem::path adbExecut
     connect(m_transfers.get(), &FileTransfers::updated, this, &DeviceManager::dropTransferUpdated);
     connect(this, &DeviceManager::installUpdated, this, &DeviceManager::dropInstallUpdated);
     m_bookmarks = std::make_unique<FileBookmarks>(dataDirectory() / L"files.json");
+    m_panes = std::make_unique<FilePanes>(*m_bookmarks);
     m_files = std::make_unique<PhoneFiles>(
         m_adb, *m_transfers,
         PhoneFiles::Source{.availability =
@@ -537,8 +539,13 @@ DeviceManager::DeviceManager(adb::AdbClient adb, std::filesystem::path adbExecut
                                    const Row& row = m_rows[static_cast<std::size_t>(index)];
                                    return FilesAvailability{.name = row.name(), .online = filesOnline(row)};
                                },
+                           // The open tab wins: it is where the user was looking last, while the
+                           // remembered folder only records the last listing.
                            .lastFolder =
-                               [this](const QString& serial) { return m_bookmarks->lastFolderFor(serial); },
+                               [this](const QString& serial) {
+                                   const QString fromTabs = m_panes->activePath(serial);
+                                   return fromTabs.isEmpty() ? m_bookmarks->lastFolderFor(serial) : fromTabs;
+                               },
                            .rememberFolder = [this](const QString& serial, const QString& folder) {
                                m_bookmarks->rememberFolder(serial, folder);
                            }},

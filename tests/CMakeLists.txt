@@ -437,6 +437,7 @@ if(GS_BUILD_APP)
             unit/app/FailureAdviceTests.cpp
             unit/app/FileAccessTests.cpp
             unit/app/FileBookmarksTests.cpp
+            unit/app/FilePanesTests.cpp
             unit/app/FilterBudgetTests.cpp
             unit/app/GamepadPassthroughTests.cpp
             unit/app/GridTests.cpp
@@ -708,6 +709,8 @@ if(GS_BUILD_APP)
             "${PROJECT_SOURCE_DIR}/src/app/OfflineNetwork.h"
             "${PROJECT_SOURCE_DIR}/src/app/FileBookmarks.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/FileBookmarks.h"
+            "${PROJECT_SOURCE_DIR}/src/app/FilePanes.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/FilePanes.h"
             "${PROJECT_SOURCE_DIR}/src/app/PhoneFiles.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/PhoneFiles.h"
             "${PROJECT_SOURCE_DIR}/src/app/PhoneStatus.cpp"
