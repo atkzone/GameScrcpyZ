@@ -1,0 +1,777 @@
+#include "FolderSyncRun.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QSaveFile>
+
+#include <algorithm>
+#include <chrono>
+#include <system_error>
+#include <thread>
+
+#if defined(Q_OS_WIN)
+#include <windows.h>
+#endif
+
+namespace gs::app {
+
+namespace {
+
+constexpr auto kReportFormat = "gamescrcpy.folder-sync.report";
+constexpr int kReportVersion = 1;
+
+const SyncEntry* lookup(const SyncTree& tree, const QString& rel)
+{
+    const auto it = tree.find(rel);
+    return it == tree.end() ? nullptr : &it->second;
+}
+
+int depthOf(const QString& rel)
+{
+    return static_cast<int>(rel.count(u'/'));
+}
+
+QString parentOf(const QString& rel)
+{
+    const qsizetype slash = rel.lastIndexOf(u'/');
+    return slash < 0 ? QString() : rel.left(slash);
+}
+
+QString remoteOf(const QString& root, const QString& rel)
+{
+    return rel.isEmpty() ? root : root + u'/' + rel;
+}
+
+std::filesystem::path localOf(const std::filesystem::path& root, const QString& rel)
+{
+    std::filesystem::path out = root;
+    for (const QString& part : rel.split(u'/', Qt::SkipEmptyParts)) {
+        out /= part.toStdWString();
+    }
+    return out;
+}
+
+QString pathText(const std::filesystem::path& path)
+{
+    return QString::fromStdWString(path.wstring());
+}
+
+bool isRemoval(SyncAction action)
+{
+    return action == SyncAction::QuarantineLocal || action == SyncAction::DeleteLocal ||
+           action == SyncAction::TrashRemote || action == SyncAction::DeleteRemote;
+}
+
+// The plan already decided to skip; the report still has to say why, in words a person can read.
+QString skipDetail(SyncReason reason)
+{
+    switch (reason) {
+    case SyncReason::OneWayUp:
+        return QStringLiteral("one-way up: not downloading");
+    case SyncReason::OneWayDown:
+        return QStringLiteral("one-way down: not uploading");
+    case SyncReason::DeletesKept:
+        return QStringLiteral("deletes are kept");
+    default:
+        return QStringLiteral("skipped");
+    }
+}
+
+// Windows tells the difference between "somebody has this file open" and "this file cannot be
+// written". Only the first means try again later; a read-only file must not be retried forever.
+bool localFileBusy(const std::filesystem::path& path)
+{
+#if defined(Q_OS_WIN)
+    const HANDLE handle = ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                        FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return ::GetLastError() == ERROR_SHARING_VIOLATION;
+    }
+    ::CloseHandle(handle);
+    return false;
+#else
+    (void)path;
+    return false;
+#endif
+}
+
+// Three tries, backing off, is long enough for a preview window to let go and short enough that one
+// open document does not stall a whole run.
+bool waitForUnlock(const std::filesystem::path& path)
+{
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (!localFileBusy(path)) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(200) * (1 << attempt)); // source-rule-allow R9: 等待占用文件释放
+    }
+    return !localFileBusy(path);
+}
+
+bool applyRemoteAttributes(const SyncTransport& transport, const QString& remotePath, const SyncEntry& entry,
+                           QString* problem)
+{
+    const std::int32_t mode = entry.mode != 0 ? entry.mode : (entry.directory ? 0755 : 0644);
+    const QString chmodProblem = transport.shell(syncChmodCommand(remotePath, mode));
+    if (!chmodProblem.isEmpty()) {
+        if (problem != nullptr) {
+            *problem = chmodProblem;
+        }
+        return false;
+    }
+    if (entry.mtime <= 0) {
+        return true;
+    }
+    const QString touchProblem = transport.shell(syncTouchCommand(remotePath, entry.mtime));
+    if (!touchProblem.isEmpty()) {
+        if (problem != nullptr) {
+            *problem = touchProblem;
+        }
+        return false;
+    }
+    return true;
+}
+
+bool applyLocalAttributes(const std::filesystem::path& path, const SyncEntry& entry, QString* problem)
+{
+    const std::int32_t mode = entry.mode != 0 ? entry.mode : (entry.directory ? 0755 : 0644);
+    std::error_code error;
+    std::filesystem::permissions(path, syncPermissionsFromMode(mode), std::filesystem::perm_options::replace,
+                                 error);
+    if (error) {
+        if (problem != nullptr) {
+            *problem = QStringLiteral("cannot set permissions: %1").arg(QString::fromStdString(error.message()));
+        }
+        return false;
+    }
+    if (entry.mtime <= 0) {
+        return true;
+    }
+    const auto when = std::chrono::system_clock::from_time_t(0) + std::chrono::seconds(entry.mtime);
+    std::error_code stampError;
+    std::filesystem::last_write_time(path, std::chrono::clock_cast<std::filesystem::file_time_type>(when),
+                                     stampError);
+    if (stampError) {
+        if (problem != nullptr) {
+            *problem = QStringLiteral("cannot set modified time: %1").arg(QString::fromStdString(stampError.message()));
+        }
+        return false;
+    }
+    return true;
+}
+
+QString safeId(const QString& pairId)
+{
+    QString out = pairId;
+    for (QChar& each : out) {
+        if (!each.isLetterOrNumber() && each != u'-' && each != u'_') {
+            each = u'_';
+        }
+    }
+    return out.isEmpty() ? QStringLiteral("pair") : out;
+}
+
+QJsonObject writeCounts(const SyncCounts& counts)
+{
+    QJsonObject out;
+    out.insert(QStringLiteral("addedUp"), counts.addedUp);
+    out.insert(QStringLiteral("addedDown"), counts.addedDown);
+    out.insert(QStringLiteral("updatedUp"), counts.updatedUp);
+    out.insert(QStringLiteral("updatedDown"), counts.updatedDown);
+    out.insert(QStringLiteral("deletedLocal"), counts.deletedLocal);
+    out.insert(QStringLiteral("deletedRemote"), counts.deletedRemote);
+    out.insert(QStringLiteral("conflicts"), counts.conflicts);
+    out.insert(QStringLiteral("locked"), counts.locked);
+    out.insert(QStringLiteral("failed"), counts.failed);
+    out.insert(QStringLiteral("skipped"), counts.skipped);
+    return out;
+}
+
+SyncCounts readCounts(const QJsonObject& stored)
+{
+    const auto number = [&stored](const char* key) { return stored.value(QLatin1String(key)).toInt(0); };
+    SyncCounts counts;
+    counts.addedUp = number("addedUp");
+    counts.addedDown = number("addedDown");
+    counts.updatedUp = number("updatedUp");
+    counts.updatedDown = number("updatedDown");
+    counts.deletedLocal = number("deletedLocal");
+    counts.deletedRemote = number("deletedRemote");
+    counts.conflicts = number("conflicts");
+    counts.locked = number("locked");
+    counts.failed = number("failed");
+    counts.skipped = number("skipped");
+    return counts;
+}
+
+}
+
+QString syncOutcomeName(SyncOutcome outcome)
+{
+    switch (outcome) {
+    case SyncOutcome::Done:
+        return QStringLiteral("done");
+    case SyncOutcome::Skipped:
+        return QStringLiteral("skipped");
+    case SyncOutcome::Failed:
+        return QStringLiteral("failed");
+    case SyncOutcome::Locked:
+        return QStringLiteral("locked");
+    case SyncOutcome::Cancelled:
+        break;
+    }
+    return QStringLiteral("cancelled");
+}
+
+SyncOutcome parseSyncOutcome(const QString& text)
+{
+    if (text == QLatin1String("skipped")) {
+        return SyncOutcome::Skipped;
+    }
+    if (text == QLatin1String("failed")) {
+        return SyncOutcome::Failed;
+    }
+    if (text == QLatin1String("locked")) {
+        return SyncOutcome::Locked;
+    }
+    if (text == QLatin1String("cancelled")) {
+        return SyncOutcome::Cancelled;
+    }
+    return SyncOutcome::Done;
+}
+
+bool SyncTransport::complete() const noexcept
+{
+    return push && pull && shell && makeRemoteFolder && removeRemote && renameRemote;
+}
+
+SyncCounts countSyncItems(const std::vector<SyncRunItem>& items)
+{
+    SyncCounts counts;
+    for (const SyncRunItem& item : items) {
+        switch (item.outcome) {
+        case SyncOutcome::Locked:
+            ++counts.locked;
+            continue;
+        case SyncOutcome::Failed:
+            ++counts.failed;
+            continue;
+        case SyncOutcome::Skipped:
+        case SyncOutcome::Cancelled:
+            ++counts.skipped;
+            continue;
+        case SyncOutcome::Done:
+            break;
+        }
+        switch (item.action) {
+        case SyncAction::Push:
+            if (item.reason == SyncReason::NewLocal) {
+                ++counts.addedUp;
+            } else {
+                ++counts.updatedUp;
+            }
+            break;
+        case SyncAction::Pull:
+            if (item.reason == SyncReason::NewRemote) {
+                ++counts.addedDown;
+            } else {
+                ++counts.updatedDown;
+            }
+            break;
+        case SyncAction::QuarantineLocal:
+        case SyncAction::DeleteLocal:
+            ++counts.deletedLocal;
+            break;
+        case SyncAction::TrashRemote:
+        case SyncAction::DeleteRemote:
+            ++counts.deletedRemote;
+            break;
+        case SyncAction::Conflict:
+            ++counts.conflicts;
+            break;
+        case SyncAction::None:
+        case SyncAction::Adopt:
+        case SyncAction::Forget:
+        case SyncAction::Skipped:
+            break;
+        }
+    }
+    return counts;
+}
+
+SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<SyncStep>& steps,
+                              const SyncTransport& transport, std::stop_token stop)
+{
+    SyncRunResult result;
+    if (!transport.complete()) {
+        result.problem = QStringLiteral("the phone side is not connected");
+        return result;
+    }
+    std::error_code rootError;
+    if (!std::filesystem::is_directory(context.localRoot, rootError)) {
+        result.problem = QStringLiteral("local folder is missing");
+        return result;
+    }
+
+    // Folders go in before their children, and go out after them: removing a folder first would take
+    // the children with it and leave their steps talking about paths that no longer exist.
+    std::vector<const SyncStep*> order;
+    order.reserve(steps.size());
+    for (const SyncStep& step : steps) {
+        if (step.action != SyncAction::None) {
+            order.push_back(&step);
+        }
+    }
+    std::stable_sort(order.begin(), order.end(), [](const SyncStep* left, const SyncStep* right) {
+        const bool leftRemoval = isRemoval(left->action);
+        const bool rightRemoval = isRemoval(right->action);
+        if (leftRemoval != rightRemoval) {
+            return !leftRemoval;
+        }
+        const int leftDepth = depthOf(left->rel);
+        const int rightDepth = depthOf(right->rel);
+        return leftRemoval ? leftDepth > rightDepth : leftDepth < rightDepth;
+    });
+
+    // Folder attributes wait until every child is written: each child write moves the folder's mtime,
+    // so setting it earlier would simply be undone.
+    struct PendingAttribute {
+        std::size_t item = 0;
+        bool remote = false;
+        QString remotePath;
+        std::filesystem::path localPath;
+        SyncEntry entry;
+    };
+    std::vector<PendingAttribute> pending;
+
+    const auto notePending = [&pending, &result](const SyncEntry& entry, const QString& remotePath,
+                                                const std::filesystem::path& localPath, bool remote) {
+        PendingAttribute each;
+        each.item = result.items.size();
+        each.remote = remote;
+        each.remotePath = remotePath;
+        each.localPath = localPath;
+        each.entry = entry;
+        pending.push_back(each);
+    };
+
+    for (const SyncStep* step : order) {
+        SyncRunItem item;
+        item.rel = step->rel;
+        item.action = step->action;
+        item.reason = step->reason;
+
+        if (step->action == SyncAction::Skipped) {
+            item.outcome = SyncOutcome::Skipped;
+            item.detail = skipDetail(step->reason);
+            result.items.push_back(std::move(item));
+            continue;
+        }
+        if (stop.stop_requested()) {
+            result.cancelled = true;
+            item.outcome = SyncOutcome::Cancelled;
+            item.detail = QStringLiteral("run cancelled");
+            result.items.push_back(std::move(item));
+            continue;
+        }
+
+        const SyncEntry* here = lookup(context.local, step->rel);
+        const SyncEntry* there = lookup(context.remote, step->rel);
+        const bool directory = (here != nullptr && here->directory) || (there != nullptr && there->directory);
+        const QString remotePath = remoteOf(context.pair.remote, step->rel);
+        const std::filesystem::path localPath = localOf(context.localRoot, step->rel);
+
+        switch (step->action) {
+        case SyncAction::None:
+        case SyncAction::Adopt:
+        case SyncAction::Forget:
+            // Nothing to move: both sides already agree, or both sides are already gone.
+            break;
+
+        case SyncAction::Push: {
+            if (directory) {
+                const QString problem = transport.makeRemoteFolder(remotePath);
+                if (!problem.isEmpty()) {
+                    item.outcome = SyncOutcome::Failed;
+                    item.detail = problem;
+                    break;
+                }
+                if (context.pair.preserveAttributes && here != nullptr) {
+                    notePending(*here, remotePath, {}, true);
+                }
+                break;
+            }
+            if (!waitForUnlock(localPath)) {
+                item.outcome = SyncOutcome::Locked;
+                item.detail = QStringLiteral("open in another program");
+                break;
+            }
+            const QString problem = transport.push(pathText(localPath), remotePath, stop);
+            if (!problem.isEmpty()) {
+                item.outcome = SyncOutcome::Failed;
+                item.detail = problem;
+                break;
+            }
+            if (context.pair.preserveAttributes && here != nullptr) {
+                QString detail;
+                if (!applyRemoteAttributes(transport, remotePath, *here, &detail)) {
+                    item.attributeSkipped = true;
+                    item.detail = detail;
+                }
+            }
+            break;
+        }
+
+        case SyncAction::Pull: {
+            std::error_code error;
+            if (directory) {
+                std::filesystem::create_directories(localPath, error);
+                if (error) {
+                    item.outcome = SyncOutcome::Failed;
+                    item.detail = QStringLiteral("cannot create folder: %1").arg(QString::fromStdString(error.message()));
+                    break;
+                }
+                if (context.pair.preserveAttributes && there != nullptr) {
+                    notePending(*there, {}, localPath, false);
+                }
+                break;
+            }
+            std::filesystem::create_directories(localPath.parent_path(), error);
+            if (error) {
+                item.outcome = SyncOutcome::Failed;
+                item.detail = QStringLiteral("cannot create folder: %1").arg(QString::fromStdString(error.message()));
+                break;
+            }
+            const QString problem = transport.pull(remotePath, pathText(localPath), stop);
+            if (!problem.isEmpty()) {
+                item.outcome = SyncOutcome::Failed;
+                item.detail = problem;
+                break;
+            }
+            if (context.pair.preserveAttributes && there != nullptr) {
+                QString detail;
+                if (!applyLocalAttributes(localPath, *there, &detail)) {
+                    item.attributeSkipped = true;
+                    item.detail = detail;
+                }
+            }
+            break;
+        }
+
+        case SyncAction::Conflict: {
+            if (directory) {
+                // Both sides have a folder of that name; there is no content of its own to disagree
+                // about, and making a second folder would only double the tree.
+                item.detail = QStringLiteral("both sides are folders");
+                break;
+            }
+            // Both copies survive: the phone's version is pulled to a conflict name next to the file,
+            // and this computer's version takes the original name on both sides. One run then ends in
+            // agreement instead of leaving the pair to fight over the name on every later run.
+            const QString spareRel = syncConflictName(step->rel, QStringLiteral("remote"), context.now);
+            const std::filesystem::path sparePath = localOf(context.localRoot, spareRel);
+            std::error_code error;
+            std::filesystem::create_directories(sparePath.parent_path(), error);
+            if (error) {
+                item.outcome = SyncOutcome::Failed;
+                item.detail = QStringLiteral("cannot create folder: %1").arg(QString::fromStdString(error.message()));
+                break;
+            }
+            QString problem = transport.pull(remotePath, pathText(sparePath), stop);
+            if (!problem.isEmpty()) {
+                item.outcome = SyncOutcome::Failed;
+                item.detail = QStringLiteral("could not keep the phone's copy: %1").arg(problem);
+                break;
+            }
+            problem = transport.push(pathText(localPath), remotePath, stop);
+            if (!problem.isEmpty()) {
+                item.outcome = SyncOutcome::Failed;
+                item.detail = QStringLiteral("could not send this computer's copy: %1").arg(problem);
+                break;
+            }
+            if (context.pair.preserveAttributes && there != nullptr) {
+                QString detail;
+                if (!applyLocalAttributes(sparePath, *there, &detail)) {
+                    item.attributeSkipped = true;
+                    item.detail = detail;
+                }
+            }
+            if (context.pair.preserveAttributes && here != nullptr) {
+                QString detail;
+                if (!applyRemoteAttributes(transport, remotePath, *here, &detail)) {
+                    item.attributeSkipped = true;
+                    item.detail = detail;
+                }
+            }
+            break;
+        }
+
+        case SyncAction::QuarantineLocal: {
+            const std::filesystem::path target = localOf(context.localRoot, syncTrashPath(step->rel, context.now));
+            std::error_code error;
+            std::filesystem::create_directories(target.parent_path(), error);
+            if (error) {
+                item.outcome = SyncOutcome::Failed;
+                item.detail = QStringLiteral("cannot create trash folder: %1").arg(QString::fromStdString(error.message()));
+                break;
+            }
+            std::filesystem::rename(localPath, target, error);
+            if (error) {
+                item.outcome = SyncOutcome::Failed;
+                item.detail = QStringLiteral("cannot move to trash: %1").arg(QString::fromStdString(error.message()));
+            }
+            break;
+        }
+
+        case SyncAction::DeleteLocal: {
+            std::error_code error;
+            std::filesystem::remove_all(localPath, error);
+            if (error) {
+                item.outcome = SyncOutcome::Failed;
+                item.detail = QStringLiteral("cannot delete: %1").arg(QString::fromStdString(error.message()));
+            }
+            break;
+        }
+
+        case SyncAction::TrashRemote: {
+            const QString trashRel = syncTrashPath(step->rel, context.now);
+            const QString folder = parentOf(trashRel);
+            if (!folder.isEmpty()) {
+                const QString problem = transport.makeRemoteFolder(remoteOf(context.pair.remote, folder));
+                if (!problem.isEmpty()) {
+                    item.outcome = SyncOutcome::Failed;
+                    item.detail = problem;
+                    break;
+                }
+            }
+            const QString problem = transport.renameRemote(remotePath, remoteOf(context.pair.remote, trashRel));
+            if (!problem.isEmpty()) {
+                item.outcome = SyncOutcome::Failed;
+                item.detail = problem;
+            }
+            break;
+        }
+
+        case SyncAction::DeleteRemote: {
+            const QString problem = transport.removeRemote(remotePath);
+            if (!problem.isEmpty()) {
+                item.outcome = SyncOutcome::Failed;
+                item.detail = problem;
+            }
+            break;
+        }
+
+        case SyncAction::Skipped:
+            break; // handled above
+        }
+
+        result.items.push_back(std::move(item));
+    }
+
+    for (const PendingAttribute& each : pending) {
+        QString detail;
+        const bool applied = each.remote
+                                 ? applyRemoteAttributes(transport, each.remotePath, each.entry, &detail)
+                                 : applyLocalAttributes(each.localPath, each.entry, &detail);
+        if (!applied && each.item < result.items.size()) {
+            SyncRunItem& item = result.items[each.item];
+            item.attributeSkipped = true;
+            item.detail = detail;
+        }
+    }
+
+    return result;
+}
+
+SyncReport makeSyncReport(const SyncPair& pair, std::int64_t startedAt, const SyncRunResult& result,
+                          std::int64_t finishedAt, int mostItems)
+{
+    SyncReport report;
+    report.pairId = pair.id;
+    report.pairName = pair.name;
+    report.startedAt = startedAt;
+    report.finishedAt = finishedAt;
+    report.counts = countSyncItems(result.items);
+    report.problem = result.problem;
+    const int kept = std::max(0, mostItems);
+    if (static_cast<int>(result.items.size()) > kept) {
+        report.truncated = true;
+        report.items.assign(result.items.begin(), result.items.begin() + kept);
+    } else {
+        report.items = result.items;
+    }
+    return report;
+}
+
+QByteArray writeSyncReport(const SyncReport& report)
+{
+    QJsonObject root;
+    root.insert(QStringLiteral("format"), QLatin1String(kReportFormat));
+    root.insert(QStringLiteral("version"), kReportVersion);
+    root.insert(QStringLiteral("pairId"), report.pairId);
+    root.insert(QStringLiteral("pairName"), report.pairName);
+    root.insert(QStringLiteral("startedAt"), static_cast<double>(report.startedAt));
+    root.insert(QStringLiteral("finishedAt"), static_cast<double>(report.finishedAt));
+    root.insert(QStringLiteral("counts"), writeCounts(report.counts));
+    root.insert(QStringLiteral("truncated"), report.truncated);
+    if (!report.problem.isEmpty()) {
+        root.insert(QStringLiteral("problem"), report.problem);
+    }
+    QJsonArray items;
+    for (const SyncRunItem& item : report.items) {
+        QJsonObject one;
+        one.insert(QStringLiteral("rel"), item.rel);
+        one.insert(QStringLiteral("action"), syncActionName(item.action));
+        one.insert(QStringLiteral("reason"), syncReasonName(item.reason));
+        one.insert(QStringLiteral("outcome"), syncOutcomeName(item.outcome));
+        if (!item.detail.isEmpty()) {
+            one.insert(QStringLiteral("detail"), item.detail);
+        }
+        if (item.attributeSkipped) {
+            one.insert(QStringLiteral("attributeSkipped"), true);
+        }
+        items.append(one);
+    }
+    root.insert(QStringLiteral("items"), items);
+    return QJsonDocument(root).toJson(QJsonDocument::Compact) + '\n';
+}
+
+std::optional<SyncReport> parseSyncReport(const QByteArray& json, QString* problem)
+{
+    const auto fail = [problem](const QString& why) {
+        if (problem != nullptr) {
+            *problem = why;
+        }
+        return std::nullopt;
+    };
+    QJsonParseError error{};
+    const QJsonDocument document = QJsonDocument::fromJson(json, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) {
+        return fail(QStringLiteral("not a JSON object: %1").arg(error.errorString()));
+    }
+    const QJsonObject root = document.object();
+    if (root.value(QStringLiteral("format")).toString() != QLatin1String(kReportFormat)) {
+        return fail(QStringLiteral("not a folder sync report"));
+    }
+    if (root.value(QStringLiteral("version")).toInt() > kReportVersion) {
+        return fail(QStringLiteral("written by a newer GameScrcpy"));
+    }
+
+    SyncReport report;
+    report.pairId = root.value(QStringLiteral("pairId")).toString();
+    report.pairName = root.value(QStringLiteral("pairName")).toString();
+    report.startedAt = static_cast<std::int64_t>(root.value(QStringLiteral("startedAt")).toDouble(0));
+    report.finishedAt = static_cast<std::int64_t>(root.value(QStringLiteral("finishedAt")).toDouble(0));
+    report.counts = readCounts(root.value(QStringLiteral("counts")).toObject());
+    report.truncated = root.value(QStringLiteral("truncated")).toBool(false);
+    report.problem = root.value(QStringLiteral("problem")).toString();
+    const QJsonArray items = root.value(QStringLiteral("items")).toArray();
+    report.items.reserve(static_cast<std::size_t>(std::min<qsizetype>(items.size(), kMostReportItems)));
+    for (const QJsonValue& value : items) {
+        if (static_cast<int>(report.items.size()) >= kMostReportItems) {
+            report.truncated = true;
+            break;
+        }
+        if (!value.isObject()) {
+            continue;
+        }
+        const QJsonObject one = value.toObject();
+        SyncRunItem item;
+        item.rel = one.value(QStringLiteral("rel")).toString();
+        if (item.rel.isEmpty()) {
+            continue;
+        }
+        item.action = [&one] {
+            const QString name = one.value(QStringLiteral("action")).toString();
+            for (const SyncAction each : {SyncAction::None, SyncAction::Adopt, SyncAction::Push, SyncAction::Pull,
+                                          SyncAction::Conflict, SyncAction::QuarantineLocal, SyncAction::DeleteLocal,
+                                          SyncAction::TrashRemote, SyncAction::DeleteRemote, SyncAction::Forget,
+                                          SyncAction::Skipped}) {
+                if (syncActionName(each) == name) {
+                    return each;
+                }
+            }
+            return SyncAction::None;
+        }();
+        item.reason = [&one] {
+            const QString name = one.value(QStringLiteral("reason")).toString();
+            for (const SyncReason each : {SyncReason::Unchanged, SyncReason::NewLocal, SyncReason::NewRemote,
+                                          SyncReason::SameContent, SyncReason::BothNew, SyncReason::ChangedLocal,
+                                          SyncReason::ChangedRemote, SyncReason::BothChanged, SyncReason::DeletedLocal,
+                                          SyncReason::DeletedRemote, SyncReason::DeletedBoth,
+                                          SyncReason::RemoteChangedLocalDeleted,
+                                          SyncReason::LocalChangedRemoteDeleted, SyncReason::OneWayUp,
+                                          SyncReason::OneWayDown, SyncReason::DeletesKept}) {
+                if (syncReasonName(each) == name) {
+                    return each;
+                }
+            }
+            return SyncReason::Unchanged;
+        }();
+        item.outcome = parseSyncOutcome(one.value(QStringLiteral("outcome")).toString());
+        item.detail = one.value(QStringLiteral("detail")).toString();
+        item.attributeSkipped = one.value(QStringLiteral("attributeSkipped")).toBool(false);
+        report.items.push_back(std::move(item));
+    }
+    return report;
+}
+
+QString syncReportFileName(const QString& pairId, std::int64_t when)
+{
+    const QString stamp = QDateTime::fromSecsSinceEpoch(when).toUTC().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    return QStringLiteral("%1-%2.json").arg(safeId(pairId), stamp);
+}
+
+bool saveSyncReport(const std::filesystem::path& logFolder, const SyncReport& report, QString* problem)
+{
+    std::error_code error;
+    std::filesystem::create_directories(logFolder, error);
+    if (error) {
+        if (problem != nullptr) {
+            *problem = QStringLiteral("cannot create log folder: %1").arg(QString::fromStdString(error.message()));
+        }
+        return false;
+    }
+    const QString fileName = syncReportFileName(report.pairId, report.startedAt);
+    const QString path = QDir(pathText(logFolder)).filePath(fileName);
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        if (problem != nullptr) {
+            *problem = QStringLiteral("cannot write %1: %2").arg(fileName, file.errorString());
+        }
+        return false;
+    }
+    const QByteArray text = writeSyncReport(report);
+    if (file.write(text) != text.size()) {
+        if (problem != nullptr) {
+            *problem = file.errorString();
+        }
+        file.cancelWriting();
+        return false;
+    }
+    if (!file.commit()) {
+        if (problem != nullptr) {
+            *problem = file.errorString();
+        }
+        return false;
+    }
+    return true;
+}
+
+QStringList listSyncReports(const std::filesystem::path& logFolder, const QString& pairId)
+{
+    std::error_code error;
+    if (!std::filesystem::is_directory(logFolder, error)) {
+        return {};
+    }
+    QDir folder(pathText(logFolder));
+    // The name starts with the run's own timestamp, so reverse alphabetical order is newest first and
+    // does not depend on when the file happened to be written.
+    return folder.entryList({safeId(pairId) + QStringLiteral("-*.json")}, QDir::Files, QDir::Name | QDir::Reversed);
+}
+
+}

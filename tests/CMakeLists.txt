@@ -439,9 +439,11 @@ if(GS_BUILD_APP)
             unit/app/FileBookmarksTests.cpp
             unit/app/FilePanesTests.cpp
             unit/app/FilterBudgetTests.cpp
+            unit/app/FolderSyncBatchTests.cpp
             unit/app/FolderSyncConfigTests.cpp
             unit/app/FolderSyncLockTests.cpp
             unit/app/FolderSyncPlanTests.cpp
+            unit/app/FolderSyncRunTests.cpp
             unit/app/FolderSyncScanTests.cpp
             unit/app/FolderSyncStateTests.cpp
             unit/app/GamepadPassthroughTests.cpp
@@ -719,10 +721,14 @@ if(GS_BUILD_APP)
             "${PROJECT_SOURCE_DIR}/src/app/FilePanes.h"
             "${PROJECT_SOURCE_DIR}/src/app/FolderSync.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/FolderSync.h"
+            "${PROJECT_SOURCE_DIR}/src/app/FolderSyncBatch.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/FolderSyncBatch.h"
             "${PROJECT_SOURCE_DIR}/src/app/FolderSyncLock.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/FolderSyncLock.h"
             "${PROJECT_SOURCE_DIR}/src/app/FolderSyncPlan.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/FolderSyncPlan.h"
+            "${PROJECT_SOURCE_DIR}/src/app/FolderSyncRun.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/FolderSyncRun.h"
             "${PROJECT_SOURCE_DIR}/src/app/FolderSyncScan.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/FolderSyncScan.h"
             "${PROJECT_SOURCE_DIR}/src/app/FolderSyncState.cpp"

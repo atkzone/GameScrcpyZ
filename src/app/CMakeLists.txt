@@ -289,10 +289,16 @@ qt_add_qml_module(GameScrcpy
         FilterBudget.h
         FolderSync.cpp
         FolderSync.h
+        FolderSyncAdb.cpp
+        FolderSyncAdb.h
+        FolderSyncBatch.cpp
+        FolderSyncBatch.h
         FolderSyncLock.cpp
         FolderSyncLock.h
         FolderSyncPlan.cpp
         FolderSyncPlan.h
+        FolderSyncRun.cpp
+        FolderSyncRun.h
         FolderSyncScan.cpp
         FolderSyncScan.h
         FolderSyncState.cpp
