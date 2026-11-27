@@ -633,7 +633,44 @@ public:
 5. **`touch -t` 前加 `TZ=UTC`。** `touch -t` 按设备本地时区解释时间戳，不加会把 mtime 挪几个小时，基线与真机永远对不上。
 6. **`SyncRunGuard` 与标记文件分工。** 前者管同进程双击，后者管另一个 session；标记读不出来时按"陈旧"处理（宁可让用户确认一次，也不要一个坏字节把目录永久锁死）。
 
-**没做（P7 及以后）**：`FolderSyncRunner` 队列、真正的 push/pull、隔离区搬移、报告 JSON 落盘、UI 与胶囊按钮。这些都必须能编译、能连真机才敢动。
+**没做（P7b 及以后）**：`FolderSyncRunner` 队列、UI 页面、胶囊按钮。
+
+### 9.12 落地情况（P7a，执行层）
+
+决策表算完之后必须有人真的去搬文件。这一层把"计划"接到"文件"上，同时保持可测：真正碰手机的
+部分全部走 `SyncTransport`，单测塞假的进去，一行 adb 也不用连。
+
+| 文件 | 内容 |
+|---|---|
+| `FolderSyncRun.h/.cpp` | `SyncOutcome`（done/skipped/failed/locked/cancelled）、`SyncRunItem`、`SyncTransport`、`executeSyncPlan`、`countSyncItems`、`SyncReport` 与 JSON 读写、报告落盘与列表 |
+| `FolderSyncAdb.h/.cpp` | `makeAdbSyncTransport`：把 `AdbClient` 的 pushFile/pullFile/shell/makeFolders/removePaths/renamePath 包成 `SyncTransport`；shell 的失败从 exit code 与 stderr 里取 |
+| `FolderSyncBatch.h/.cpp` | `planSyncBatch`（页面多选 / 全部）、`planDeviceSyncBatch`（胶囊按钮：当前设备的 enabled pair），顺序按配置顺序，被拒绝的点名而不是静默丢弃 |
+
+**执行顺序**：先建后删、浅的先建、深的先删。目录属性（chmod/touch）统一推到所有子项之后，否则
+写子文件会把刚设好的目录 mtime 又改掉（9.7 的"最后处理"）。
+
+**冲突的实际做法**（与 9.5 的一句话描述有出入，记在这里）：
+
+1. 把远端那份下载到本地 `X.sync-conflict-remote-<stamp>.<ext>`；
+2. 把本地原名那份推回远端，两端原名重新一致；
+3. 本轮结束就收敛，不会下一轮再吵一次；冲突副本留在本地（下一轮会被当作新文件推到远端，
+   两端都能看见，不影响收敛）。
+
+**属性失败不算失败**：`attribute-skipped` 写在 item 上，`outcome` 仍是 `done`——数据到了，
+只是模式或时间没跟上。
+
+**锁**：本地文件在 push 前用 Win32 `CreateFileW`（不共享）探一次，只有 `ERROR_SHARING_VIOLATION`
+才算"被占用"，只读文件不会被误判；三次退避 200/400/800 ms 后仍占用则记 `locked`，本轮跳过。
+非 Windows 平台该探测恒为"没占用"。
+
+**取消**：`std::stop_token` 在每个 step 之间检查；已开始的 step 跑完，剩下的记 `cancelled`，
+报告里与 `skipped` 一起计数（两者都是"这轮没做"，但 detail 写明是取消）。
+
+**报告**：`{format:"gamescrcpy.folder-sync.report", version:1, pairId, pairName, startedAt,
+finishedAt, counts, truncated, problem, items:[{rel, action, reason, outcome, detail?,
+attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然完整。文件名
+`<pairId>-<yyyyMMdd-HHmmss>.json`，pairId 里任何不安全字符换成 `_`；列表按名字倒序，也就是最新在前。
+
 
 ---
 
@@ -715,7 +752,8 @@ public:
 | P4 | 多标签 + 分栏（**已实施**，跨窗格拖拽待做） | `FilePanes` 状态层与持久化、双 `PhoneFiles` 实例、标签条、`FilesWorkspace` 分栏容器与分隔条 | 标签恢复、上限 12、方向切换不丢、两窗格互不影响（单测）；跨窗格拖拽未做 |
 | P5 | Android/data 直连（**已实施**，Shizuku 待 P9） | 快捷跳转（`More` 菜单）、`classifyListing` 能力探测、`FileAccessMemo` 记忆、`PhoneFiles::alert` 降级文案、`AdbFileBackend` 单一入口 | `PhoneFileBackendTests` 全绿（本机未跑）；三种机型矩阵（Android 11/13/15）手动待做 |
 | P6 | 同步引擎（**核心已实施**） | 决策表、基线、两端扫描、运行锁、属性映射与隔离区路径；执行器、报告落盘、UI 属 P7 | 决策表 98 断言、配置 105、基线 45、扫描 42、锁 21（均未跑）；真机 8 场景待做 |
-| P7 | 同步 UI + 胶囊按钮 | `FolderSyncPage`、`FolderSyncDialog`、`StatusCapsule` 插槽、批量与报告 | 多选批量、取消、报告可读、胶囊按钮可达 |
+| P7a | 同步执行层（**已实施**） | `FolderSyncRun`（执行器 + 报告）、`FolderSyncAdb`（真 adb 装配）、`FolderSyncBatch`（批量选择） | 执行器 15 用例 / 99 断言、批量 5 用例 / 23 断言（均未跑）；真机 8 场景待做 |
+| P7b | 同步 UI + 胶囊按钮 | `FolderSyncRunner`（队列 + 取消）、`FolderSyncPage`、`FolderSyncDialog`、`StatusCapsule` 插槽 | 多选批量、取消、报告可读、胶囊按钮可达 |
 | P8 | 收尾 | 帮助文档（`src/app/help/zh_CN/*.md` + `index.json`）、i18n 补全、`CHANGELOG.md`、性能与内存自查 | 门禁全绿 + 帮助里能查到新功能 |
 | P9（可选） | Shizuku 路线 | 协议 `0x2xxx` + 能力位 14 + companion 实现 | 向量双端通过；无 adb 场景可读写 Android/data |
 
@@ -739,6 +777,8 @@ public:
 | `tests/unit/app/FolderSyncStateTests.cpp` | 基线读写 | 12（**已实施**：7 用例 / 4 子用例 / 45 断言） |
 | `tests/unit/app/FolderSyncScanTests.cpp` | 本地遍历、远端遍历、上限、坏名字 | 24（**已实施**：8 用例 / 42 断言） |
 | `tests/unit/app/FolderSyncLockTests.cpp` | 锁 | 8（**已实施**：4 用例 / 21 断言） |
+| `tests/unit/app/FolderSyncRunTests.cpp` | 执行器：动作落地与顺序、属性、失败/锁定/取消、报告往返与落盘 | 60（**已实施**：15 用例 / 99 断言） |
+| `tests/unit/app/FolderSyncBatchTests.cpp` | 批量选择：配置顺序、点名被拒、设备批量 | 15（**已实施**：5 用例 / 23 断言） |
 | `tests/unit/app/PhoneFileBackendTests.cpp` | 后端选择、受保护目录判定、失败归类、按机按目录记忆 | 8（**已实施**：5 用例 / 55 断言） |
 
 ### 13.2 手工验收矩阵（真机，至少 1 台 Android 13 + 1 台 Android 15）
@@ -909,6 +949,22 @@ python tools/gen_icons.py --check              # 图标已生成
   实跑 `check_source_rules.py`（0 违规）、15 个新文件的括号与字符串平衡、头文件声明与实现的对照
 - 未做：执行器（push/pull、隔离区搬移）、报告落盘、UI、胶囊按钮
 - 不改 `CHANGELOG.md`：用户还看不到这个功能，写进去只会让人去找一个不存在的入口
+- 是否已提交：是（本次提交）
+
+## 2026-11-28 · P7a 同步执行层（仍无 UI）
+- 改了什么：新增三对文件——`FolderSyncRun.h/.cpp`（`SyncOutcome`、`SyncRunItem`、`SyncTransport`、
+  `executeSyncPlan`、`countSyncItems`、`SyncReport` 与 JSON 往返、`saveSyncReport` / `listSyncReports`）、
+  `FolderSyncAdb.h/.cpp`（`makeAdbSyncTransport` 把 `AdbClient` 的六个调用包成 transport）、
+  `FolderSyncBatch.h/.cpp`（`planSyncBatch` / `planDeviceSyncBatch`）
+- 为什么：P6 只算了计划，没人真的搬文件；这一层把计划接到文件与 adb 上，同时保持单测不需要真机
+- 几个决定：① 执行顺序"先建后删、浅建深删"，目录属性推到所有子项之后；② 冲突改为"远端版本存成本地
+  `sync-conflict-remote-*`，本地版本推回远端"，一轮收敛；③ 属性失败只标 `attributeSkipped`，不改 outcome；
+  ④ 本地占用探测只在 Windows 上做，只认 `ERROR_SHARING_VIOLATION`；⑤ 报告按文件名倒序列出，不依赖 mtime
+- 影响文档：本文档 9.12 / 12 / 13.1 / 附录 B
+- 测试：新增 `FolderSyncRunTests`（15 用例 / 99 断言）与 `FolderSyncBatchTests`（5 用例 / 23 断言），
+  均登记 `gs_app_tests`；本机仍无 Qt6 与编译器，实跑 `check_source_rules.py`（0 违规）、8 个文件的
+  括号/字符串平衡与 include 存在性、`SyncEntry`/`SyncStep` 指定初始化器顺序、声明与定义对照
+- 未做：`FolderSyncRunner` 队列与取消、同步页、胶囊按钮（P7b）；两套新测试一次都没编译过
 - 是否已提交：是（本次提交）
 ```
 
