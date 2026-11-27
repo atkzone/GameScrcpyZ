@@ -897,6 +897,9 @@ private:
     std::unique_ptr<FileBookmarks> m_bookmarks;
     std::unique_ptr<FilePanes> m_panes;
     std::unique_ptr<PhoneFiles> m_files;
+    // The second pane of the split view. Made up front so turning the split on does not have to
+    // build a back end while the user is waiting.
+    std::unique_ptr<PhoneFiles> m_filesSecond;
     std::map<QString, DropFeedback> m_drops;
     std::map<QString, std::jthread> m_wirelessCalls;
     std::map<std::string, QString, std::less<>> m_moduleTroubles;

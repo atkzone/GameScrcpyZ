@@ -11,11 +11,21 @@ Item {
     id: page
 
     required property string serial
+    // Which pane of the split this page is, and the back end it browses with. Both are handed over
+    // by the file workspace, so the same page serves one pane or two.
+    required property int pane
+    required property PhoneFiles files
+    // The second pane keeps the path bar, the tabs and the list, and drops the page chrome that
+    // belongs to the view as a whole.
+    property bool compact: false
     property bool transfersOpen: false
     property int lastRow: -1
-    readonly property bool canChange: PhoneFiles.online && !PhoneFiles.busy
-    readonly property string folderName: PhoneFiles.crumbs.length > 1
-                                         ? PhoneFiles.crumbs[PhoneFiles.crumbs.length - 1].name : qsTr("Phone storage")
+    readonly property bool canChange: page.files.online && !page.files.busy
+    readonly property int tabCount: page.pane === 0 ? FilePanes.count : FilePanes.countSecond
+    readonly property int activeTab: page.pane === 0 ? FilePanes.activeIndex : FilePanes.activeIndexSecond
+    readonly property bool tabRoom: page.pane === 0 ? FilePanes.canAdd : FilePanes.canAddSecond
+    readonly property string folderName: page.files.crumbs.length > 1
+                                         ? page.files.crumbs[page.files.crumbs.length - 1].name : qsTr("Phone storage")
     readonly property int nameIndent: 2 * Theme.space.md + Theme.size.icon
     readonly property int dateColumn: Theme.size.fieldWidth
     readonly property int sizeColumn: Theme.size.numberFieldWide
@@ -24,13 +34,13 @@ Item {
     signal back()
 
     function askDelete() {
-        if (PhoneFiles.selectedCount > 0 && page.canChange)
+        if (page.files.selectedCount > 0 && page.canChange)
             deleteDialog.open()
     }
 
     function askRename() {
-        if (PhoneFiles.selectedName !== "" && page.canChange)
-            renameDialog.start(PhoneFiles.selectedName)
+        if (page.files.selectedName !== "" && page.canChange)
+            renameDialog.start(page.files.selectedName)
     }
 
     function askFolder() {
@@ -39,22 +49,22 @@ Item {
     }
 
     function chooseDownload() {
-        if (PhoneFiles.selectedCount > 0 && PhoneFiles.online)
+        if (page.files.selectedCount > 0 && page.files.online)
             downloadPicker.open()
     }
 
     function openRow(row: int) {
         page.lastRow = -1
-        PhoneFiles.enter(row)
+        page.files.enter(row)
     }
 
     function dragOut(row: int) {
-        if (!PhoneFiles.isSelected(row))
-            PhoneFiles.select(row, Qt.NoModifier)
-        const problem = PhoneFiles.prepareDrag()
+        if (!page.files.isSelected(row))
+            page.files.select(row, Qt.NoModifier)
+        const problem = page.files.prepareDrag()
         if (problem === "")
             return
-        dragNotice.actionText = PhoneFiles.selectedCount > 0 && PhoneFiles.online ? qsTr("Download to…") : ""
+        dragNotice.actionText = page.files.selectedCount > 0 && page.files.online ? qsTr("Download to…") : ""
         dragNotice.show(problem, "warn")
     }
 
@@ -62,29 +72,29 @@ Item {
         if (list.count === 0)
             return
         const row = Math.max(0, Math.min(list.count - 1, page.lastRow < 0 ? 0 : page.lastRow + step))
-        PhoneFiles.select(row, modifiers)
+        page.files.select(row, modifiers)
         page.lastRow = row
         list.positionViewAtIndex(row, ListView.Contain)
     }
 
     function openTab(index: int) {
-        if (index !== FilePanes.activeIndex)
-            FilePanes.activate(index)
-        PhoneFiles.openFolder(FilePanes.tabPath(index))
+        if (index !== page.activeTab)
+            FilePanes.activateIn(page.pane, index)
+        page.files.openFolder(FilePanes.tabPathIn(page.pane, index))
     }
 
     function closeTabAt(index: int) {
-        const wasActive = index === FilePanes.activeIndex
-        FilePanes.closeTab(index)
+        const wasActive = index === page.activeTab
+        FilePanes.closeTabIn(page.pane, index)
         if (wasActive)
-            PhoneFiles.openFolder(FilePanes.activePath())
+            page.files.openFolder(FilePanes.activePathIn(page.pane))
     }
 
     function stepTab(step: int) {
-        if (FilePanes.count < 2)
+        if (page.tabCount < 2)
             return
-        FilePanes.next(step)
-        PhoneFiles.openFolder(FilePanes.activePath())
+        FilePanes.nextIn(page.pane, step)
+        page.files.openFolder(FilePanes.activePathIn(page.pane))
     }
 
     function transferText(status: string, done: real, total: real, message: string): string {
@@ -92,7 +102,7 @@ Item {
         case "queued":
             return qsTr("Waiting")
         case "running":
-            return total > 0 ? qsTr("%1 of %2").arg(PhoneFiles.sizeText(done)).arg(PhoneFiles.sizeText(total))
+            return total > 0 ? qsTr("%1 of %2").arg(page.files.sizeText(done)).arg(page.files.sizeText(total))
                              : qsTr("Starting…")
         case "done":
             return qsTr("Done")
@@ -106,17 +116,17 @@ Item {
     onSerialChanged: {
         FileBookmarks.openDevice(serial)
         FilePanes.openDevice(serial)
-        PhoneFiles.open(serial)
+        page.files.open(serial)
     }
     Component.onCompleted: {
         FileBookmarks.openDevice(serial)
         FilePanes.openDevice(serial)
-        PhoneFiles.open(serial)
+        page.files.open(serial)
     }
-    Component.onDestruction: PhoneFiles.close()
+    Component.onDestruction: page.files.close()
 
     Connections {
-        target: PhoneFiles
+        target: page.files
 
         function onNotice(text: string, tone: string) {
             notice.show(text, tone)
@@ -124,7 +134,7 @@ Item {
 
         function onFolderChanged() {
             page.lastRow = -1
-            FilePanes.syncFolder(PhoneFiles.folder)
+            FilePanes.syncFolderIn(page.pane, page.files.folder)
         }
     }
 
@@ -133,6 +143,7 @@ Item {
 
         x: Theme.size.panelPaddingH - Theme.space.md
         y: Theme.size.panelPaddingV - Theme.space.sm
+        visible: !page.compact
         spacing: Theme.space.xs
 
         Button {
@@ -155,7 +166,7 @@ Item {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: PhoneFiles.phoneName
+            text: page.files.phoneName
             color: Theme.colors.textTertiary
             font.pixelSize: Theme.type.label.size
         }
@@ -183,6 +194,7 @@ Item {
         x: Theme.size.panelPaddingH
         anchors.top: crumbs.bottom
         anchors.topMargin: Theme.space.sm
+        visible: !page.compact
         spacing: Theme.space.lg
 
         Text {
@@ -198,26 +210,29 @@ Item {
         Text {
             objectName: "filesSummary"
             anchors.baseline: title.baseline
-            visible: PhoneFiles.online
+            visible: page.files.online
             textFormat: Text.PlainText
-            text: PhoneFiles.selectedCount > 0
-                  ? qsTr("%n selected", "", PhoneFiles.selectedCount)
-                    + (PhoneFiles.selectedBytes > 0 ? " · " + PhoneFiles.sizeText(PhoneFiles.selectedBytes) : "")
-                  : qsTr("%n item(s)", "", PhoneFiles.itemCount)
+            text: page.files.selectedCount > 0
+                  ? qsTr("%n selected", "", page.files.selectedCount)
+                    + (page.files.selectedBytes > 0 ? " · " + page.files.sizeText(page.files.selectedBytes) : "")
+                  : qsTr("%n item(s)", "", page.files.itemCount)
             color: Theme.colors.textTertiary
             font.pixelSize: Theme.type.body.size
         }
     }
 
     Row {
+        id: toolbar
+
         anchors.right: parent.right
         anchors.rightMargin: Theme.size.panelPaddingH
-        anchors.verticalCenter: header.verticalCenter
+        anchors.verticalCenter: page.compact ? tabBar.verticalCenter : header.verticalCenter
         spacing: Theme.space.sm
 
         Button {
             objectName: "filesNewFolder"
             anchors.verticalCenter: parent.verticalCenter
+            visible: !page.compact
             iconName: "plus"
             text: qsTr("New folder")
             enabled: page.canChange
@@ -226,6 +241,7 @@ Item {
 
         Row {
             anchors.verticalCenter: parent.verticalCenter
+            visible: !page.compact
             spacing: Theme.size.stroke
 
             Button {
@@ -234,7 +250,7 @@ Item {
                 joined: "start"
                 iconName: "share"
                 text: qsTr("Upload…")
-                enabled: PhoneFiles.online
+                enabled: page.files.online
                 onClicked: uploadPicker.open()
             }
 
@@ -246,7 +262,7 @@ Item {
                 joined: "end"
                 iconName: "chevron-down"
                 description: qsTr("More ways to upload")
-                enabled: PhoneFiles.online
+                enabled: page.files.online
                 onClicked: uploadMenu.open()
 
                 Menu {
@@ -294,10 +310,10 @@ Item {
                 MenuItem {
                     objectName: "filesFavoriteToggle"
                     iconName: "star"
-                    text: FileBookmarks.contains(PhoneFiles.folder) ? qsTr("Remove from favorites")
+                    text: FileBookmarks.contains(page.files.folder) ? qsTr("Remove from favorites")
                                                                     : qsTr("Add to favorites")
-                    enabled: PhoneFiles.online
-                    onTriggered: FileBookmarks.toggle(PhoneFiles.folder)
+                    enabled: page.files.online
+                    onTriggered: FileBookmarks.toggle(page.files.folder)
                 }
                 MenuItem {
                     objectName: "filesFavoritesOpen"
@@ -326,6 +342,44 @@ Item {
                     text: qsTr("Remember last folder")
                     onTriggered: FileBookmarks.rememberLast = !FileBookmarks.rememberLast
                 }
+                MenuSeparator {
+                    visible: page.compact
+                }
+                MenuItem {
+                    objectName: "filesUploadHere"
+                    iconName: "share"
+                    text: qsTr("Upload files…")
+                    visible: page.compact
+                    enabled: page.files.online
+                    onTriggered: uploadPicker.open()
+                }
+                MenuItem {
+                    objectName: "filesNewFolderHere"
+                    iconName: "plus"
+                    text: qsTr("New folder")
+                    visible: page.compact
+                    enabled: page.canChange
+                    onTriggered: page.askFolder()
+                }
+                MenuSeparator {
+                }
+                MenuItem {
+                    objectName: "filesSplit"
+                    choice: true
+                    chosen: FilePanes.split
+                    iconName: "windows-tile"
+                    text: qsTr("Split view")
+                    onTriggered: FilePanes.setSplit(!FilePanes.split)
+                }
+                MenuItem {
+                    objectName: "filesSplitSide"
+                    iconName: "panel-top"
+                    text: FilePanes.orientation === "vertical" ? qsTr("Stack the panes")
+                                                               : qsTr("Put the panes side by side")
+                    visible: FilePanes.split
+                    onTriggered: FilePanes.setOrientation(FilePanes.orientation === "vertical" ? "horizontal"
+                                                                                           : "vertical")
+                }
             }
         }
     }
@@ -336,11 +390,13 @@ Item {
         objectName: "filesTabBar"
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: header.bottom
-        anchors.topMargin: Theme.space.sm
+        anchors.top: page.compact ? parent.top : header.bottom
+        anchors.topMargin: page.compact ? Theme.size.panelPaddingV : Theme.space.sm
         anchors.leftMargin: Theme.size.panelPaddingH
         anchors.rightMargin: Theme.size.panelPaddingH
-        visible: PhoneFiles.online && FilePanes.count > 0
+                                 + (page.compact ? Theme.size.control + Theme.space.sm : 0)
+        // In the narrow pane this row is kept even without tabs: the "more" button lives on it.
+        visible: page.compact || (page.files.online && page.tabCount > 0)
         height: visible ? Theme.size.toolbar : 0
 
         ListView {
@@ -356,7 +412,7 @@ Item {
             spacing: Theme.space.xs
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: FilePanes.tabs
+            model: page.pane === 0 ? FilePanes.tabs : FilePanes.tabsSecond
 
             delegate: Item {
                 id: tab
@@ -364,7 +420,7 @@ Item {
                 required property var modelData
                 required property int index
 
-                readonly property bool current: index === FilePanes.activeIndex
+                readonly property bool current: index === page.activeTab
                 readonly property bool near: tabMouse.containsMouse || current
 
                 objectName: "filesTab"
@@ -471,31 +527,36 @@ Item {
             small: true
             tone: "ghost"
             iconName: "plus"
-            enabled: FilePanes.canAdd
+            enabled: page.tabRoom
             description: qsTr("New tab")
             toolTip: qsTr("New tab")
             Accessible.name: qsTr("New tab")
-            onClicked: FilePanes.newTab()
+            onClicked: FilePanes.newTabIn(page.pane)
         }
     }
 
+    // Only the pane with the keyboard takes these, or two panes would claim the same sequence.
     Shortcut {
         sequence: "Ctrl+T"
-        onActivated: FilePanes.newTab()
+        enabled: !FilePanes.split || FilePanes.focus === page.pane
+        onActivated: FilePanes.newTabIn(page.pane)
     }
 
     Shortcut {
         sequence: "Ctrl+W"
-        onActivated: page.closeTabAt(FilePanes.activeIndex)
+        enabled: !FilePanes.split || FilePanes.focus === page.pane
+        onActivated: page.closeTabAt(page.activeTab)
     }
 
     Shortcut {
         sequence: "Ctrl+Tab"
+        enabled: !FilePanes.split || FilePanes.focus === page.pane
         onActivated: page.stepTab(1)
     }
 
     Shortcut {
         sequence: "Ctrl+Shift+Tab"
+        enabled: !FilePanes.split || FilePanes.focus === page.pane
         onActivated: page.stepTab(-1)
     }
 
@@ -521,8 +582,8 @@ Item {
             iconName: "go-up"
             toolTip: qsTr("Up one folder")
             Accessible.name: qsTr("Up one folder")
-            enabled: PhoneFiles.canGoUp
-            onClicked: PhoneFiles.up()
+            enabled: page.files.canGoUp
+            onClicked: page.files.up()
         }
 
         ListView {
@@ -538,7 +599,7 @@ Item {
             orientation: ListView.Horizontal
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: PhoneFiles.crumbs
+            model: page.files.crumbs
             onCountChanged: Qt.callLater(crumbList.positionViewAtEnd)
             onWidthChanged: Qt.callLater(crumbList.positionViewAtEnd)
 
@@ -568,7 +629,7 @@ Item {
                     small: true
                     tone: "ghost"
                     text: crumb.label
-                    onClicked: PhoneFiles.openFolder(crumb.modelData.path)
+                    onClicked: page.files.openFolder(crumb.modelData.path)
                 }
 
                 Text {
@@ -600,7 +661,7 @@ Item {
                 tone: "ghost"
                 iconName: "import"
                 text: qsTr("Download to…")
-                enabled: PhoneFiles.online && PhoneFiles.selectedCount > 0
+                enabled: page.files.online && page.files.selectedCount > 0
                 onClicked: page.chooseDownload()
             }
 
@@ -611,7 +672,7 @@ Item {
                 tone: "ghost"
                 iconName: "pencil"
                 text: qsTr("Rename…")
-                enabled: page.canChange && PhoneFiles.selectedName !== ""
+                enabled: page.canChange && page.files.selectedName !== ""
                 onClicked: page.askRename()
             }
 
@@ -622,7 +683,7 @@ Item {
                 tone: "ghost"
                 iconName: "trash-2"
                 text: qsTr("Delete…")
-                enabled: page.canChange && PhoneFiles.selectedCount > 0
+                enabled: page.canChange && page.files.selectedCount > 0
                 onClicked: page.askDelete()
             }
 
@@ -634,8 +695,8 @@ Item {
                 iconName: "refresh-cw"
                 toolTip: qsTr("Refresh")
                 Accessible.name: qsTr("Refresh")
-                enabled: PhoneFiles.online
-                onClicked: PhoneFiles.refresh()
+                enabled: page.files.online
+                onClicked: page.files.refresh()
             }
         }
     }
@@ -649,18 +710,18 @@ Item {
         anchors.leftMargin: Theme.size.panelPaddingH
         anchors.rightMargin: Theme.size.panelPaddingH
         anchors.topMargin: Theme.space.sm
-        visible: PhoneFiles.problem !== ""
+        visible: page.files.problem !== ""
         tone: "warn"
-        title: PhoneFiles.problem
-        actionText: PhoneFiles.online ? qsTr("Try again") : ""
-        onActionTriggered: PhoneFiles.refresh()
+        title: page.files.problem
+        actionText: page.files.online ? qsTr("Try again") : ""
+        onActionTriggered: page.files.refresh()
     }
 
     Item {
         id: favoritesBar
 
         objectName: "filesFavoritesBar"
-        visible: FileBookmarks.pinned && PhoneFiles.online
+        visible: FileBookmarks.pinned && page.files.online
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: alert.visible ? alert.bottom : pathBar.bottom
@@ -697,7 +758,7 @@ Item {
                 iconName: "folder-open"
                 text: favoriteChip.label !== "" ? favoriteChip.label : qsTr("Phone storage")
                 toolTip: favoriteChip.modelData
-                onClicked: PhoneFiles.openFolder(favoriteChip.modelData)
+                onClicked: page.files.openFolder(favoriteChip.modelData)
             }
         }
 
@@ -721,8 +782,8 @@ Item {
                 tone: "ghost"
                 iconName: "star"
                 text: qsTr("Add current folder")
-                enabled: PhoneFiles.online
-                onClicked: FileBookmarks.add(PhoneFiles.folder)
+                enabled: page.files.online
+                onClicked: FileBookmarks.add(page.files.folder)
             }
         }
     }
@@ -790,9 +851,15 @@ Item {
         clip: true
         focus: true
         boundsBehavior: Flickable.StopAtBounds
-        model: PhoneFiles.entries
+        model: page.files.entries
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Files on the phone")
+
+        // The pane that was clicked last owns the tab shortcuts and the splitter focus ring.
+        onActiveFocusChanged: {
+            if (activeFocus)
+                FilePanes.setFocus(page.pane)
+        }
 
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Delete) {
@@ -800,14 +867,14 @@ Item {
             } else if (event.key === Qt.Key_F2) {
                 page.askRename()
             } else if (event.key === Qt.Key_Backspace) {
-                PhoneFiles.up()
+                page.files.up()
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                if (page.lastRow >= 0 && PhoneFiles.isSelected(page.lastRow))
+                if (page.lastRow >= 0 && page.files.isSelected(page.lastRow))
                     page.openRow(page.lastRow)
             } else if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier)) {
-                PhoneFiles.selectAll()
+                page.files.selectAll()
             } else if (event.key === Qt.Key_Escape) {
-                PhoneFiles.clearSelection()
+                page.files.clearSelection()
             } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
                 page.moveSelection(event.key === Qt.Key_Up ? -1 : 1, event.modifiers & Qt.ShiftModifier)
             } else {
@@ -818,7 +885,7 @@ Item {
 
         TapHandler {
             onTapped: {
-                PhoneFiles.clearSelection()
+                page.files.clearSelection()
                 list.forceActiveFocus()
             }
         }
@@ -826,7 +893,7 @@ Item {
         TapHandler {
             acceptedButtons: Qt.RightButton
             onTapped: {
-                PhoneFiles.clearSelection()
+                page.files.clearSelection()
                 folderMenu.popup()
             }
         }
@@ -931,11 +998,11 @@ Item {
                     page.lastRow = row.index
                     if (mouse.button === Qt.RightButton) {
                         if (!row.selected)
-                            PhoneFiles.select(row.index, Qt.NoModifier)
+                            page.files.select(row.index, Qt.NoModifier)
                         fileMenu.popup()
                         return
                     }
-                    PhoneFiles.select(row.index, mouse.modifiers)
+                    page.files.select(row.index, mouse.modifiers)
                 }
                 onDoubleClicked: mouse => {
                     if (mouse.button === Qt.LeftButton && row.directory)
@@ -948,10 +1015,10 @@ Item {
     Text {
         anchors.centerIn: list
         width: Math.min(implicitWidth, list.width)
-        visible: list.count === 0 && PhoneFiles.problem === ""
+        visible: list.count === 0 && page.files.problem === ""
         horizontalAlignment: Text.AlignHCenter
         textFormat: Text.PlainText
-        text: PhoneFiles.loading ? qsTr("Reading the folder…")
+        text: page.files.loading ? qsTr("Reading the folder…")
                                  : qsTr("This folder is empty.")
         color: Theme.colors.textSecondary
         font.pixelSize: Theme.type.body.size
@@ -963,7 +1030,7 @@ Item {
 
         objectName: "filesDropArea"
         anchors.fill: list
-        enabled: PhoneFiles.online && !chipMouse.drag.active
+        enabled: page.files.online && !chipMouse.drag.active
         onEntered: drag => {
             let local = false
             for (let i = 0; i < drag.urls.length; ++i) {
@@ -977,7 +1044,7 @@ Item {
         }
         onDropped: drop => {
             drop.accept(Qt.CopyAction)
-            if (PhoneFiles.upload(drop.urls) > 0)
+            if (page.files.upload(drop.urls) > 0)
                 page.transfersOpen = true
         }
 
@@ -1019,28 +1086,28 @@ Item {
         anchors.horizontalCenter: list.horizontalCenter
         anchors.bottom: list.bottom
         anchors.bottomMargin: Theme.space.md
-        visible: PhoneFiles.dragPhase !== 0
+        visible: page.files.dragPhase !== 0
         width: chipRow.implicitWidth + Theme.space.md + Theme.space.xs
         height: Theme.size.control + Theme.space.xs
         radius: height / 2
         color: Theme.colors.bgElevated
         border.width: Theme.size.stroke
-        border.color: PhoneFiles.dragPhase === 2 ? Theme.colors.accentLine : Theme.colors.strokeDefault
+        border.color: page.files.dragPhase === 2 ? Theme.colors.accentLine : Theme.colors.strokeDefault
 
         Drag.active: chipMouse.drag.active
         Drag.dragType: Drag.Automatic
         Drag.supportedActions: Qt.CopyAction
-        Drag.mimeData: ({ "text/uri-list": PhoneFiles.dragUrls })
+        Drag.mimeData: ({ "text/uri-list": page.files.dragUrls })
         Drag.onDragFinished: dropAction => {
             if (dropAction !== Qt.IgnoreAction)
-                PhoneFiles.finishDrag()
+                page.files.finishDrag()
         }
 
         MouseArea {
             id: chipMouse
 
             anchors.fill: parent
-            enabled: PhoneFiles.dragPhase === 2
+            enabled: page.files.dragPhase === 2
             drag.target: dragProxy
             cursorShape: Qt.OpenHandCursor
         }
@@ -1054,7 +1121,7 @@ Item {
 
             Icon {
                 anchors.verticalCenter: parent.verticalCenter
-                name: PhoneFiles.dragPhase === 2 ? "move" : "import"
+                name: page.files.dragPhase === 2 ? "move" : "import"
                 size: Theme.size.iconSmall
                 color: Theme.colors.accentText
             }
@@ -1063,10 +1130,10 @@ Item {
                 objectName: "dragChipText"
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
-                text: PhoneFiles.dragPhase === 2
-                      ? qsTr("Drag %n file(s) from here to a folder", "", PhoneFiles.dragCount)
-                      : qsTr("Getting %n file(s) ready to drag… %1%", "", PhoneFiles.dragCount)
-                        .arg(Math.round(100 * PhoneFiles.dragDone / Math.max(1, PhoneFiles.dragTotal)))
+                text: page.files.dragPhase === 2
+                      ? qsTr("Drag %n file(s) from here to a folder", "", page.files.dragCount)
+                      : qsTr("Getting %n file(s) ready to drag… %1%", "", page.files.dragCount)
+                        .arg(Math.round(100 * page.files.dragDone / Math.max(1, page.files.dragTotal)))
                 color: Theme.colors.textPrimary
                 font.pixelSize: Theme.type.label.size
             }
@@ -1079,7 +1146,7 @@ Item {
                 iconName: "x"
                 description: qsTr("Cancel")
                 toolTip: qsTr("Cancel")
-                onClicked: PhoneFiles.cancelDrag()
+                onClicked: page.files.cancelDrag()
             }
         }
     }
@@ -1098,7 +1165,7 @@ Item {
         anchors.leftMargin: Theme.size.panelPaddingH
         anchors.rightMargin: Theme.size.panelPaddingH
         anchors.bottomMargin: Theme.size.panelPaddingV
-        visible: PhoneFiles.transferCount > 0
+        visible: page.files.transferCount > 0 && !page.compact
         height: transfersHeader.height + (page.transfersOpen ? transferList.height + Theme.space.xs : 0)
         radius: Theme.radius.lg
         color: Theme.colors.bgOverlay
@@ -1119,7 +1186,7 @@ Item {
                 small: true
                 tone: "ghost"
                 iconName: page.transfersOpen ? "chevron-down" : "chevron-right"
-                text: PhoneFiles.activeTransfers > 0 ? qsTr("Transfers · %n running", "", PhoneFiles.activeTransfers)
+                text: page.files.activeTransfers > 0 ? qsTr("Transfers · %n running", "", page.files.activeTransfers)
                                                      : qsTr("Transfers")
                 onClicked: page.transfersOpen = !page.transfersOpen
             }
@@ -1129,11 +1196,11 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.space.xs
                 anchors.verticalCenter: parent.verticalCenter
-                visible: PhoneFiles.transferCount > PhoneFiles.activeTransfers
+                visible: page.files.transferCount > page.files.activeTransfers
                 small: true
                 tone: "ghost"
                 text: qsTr("Clear finished")
-                onClicked: PhoneFiles.clearTransfers()
+                onClicked: page.files.clearTransfers()
             }
         }
 
@@ -1147,7 +1214,7 @@ Item {
             visible: page.transfersOpen
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: PhoneFiles.transfers
+            model: page.files.transfers
 
             delegate: Item {
                 id: transfer
@@ -1216,7 +1283,7 @@ Item {
                     iconName: "x"
                     description: qsTr("Cancel the transfer")
                     toolTip: qsTr("Cancel")
-                    onClicked: PhoneFiles.cancelTransfer(transfer.jobId)
+                    onClicked: page.files.cancelTransfer(transfer.jobId)
                 }
 
                 Rectangle {
@@ -1247,7 +1314,7 @@ Item {
 
         MenuItem {
             objectName: "fileMenuOpen"
-            visible: page.lastRow >= 0 && PhoneFiles.selectedCount === 1 && PhoneFiles.selectionHasFolders
+            visible: page.lastRow >= 0 && page.files.selectedCount === 1 && page.files.selectionHasFolders
             height: visible ? implicitHeight : 0
             iconName: "folder-open"
             text: qsTr("Open")
@@ -1257,14 +1324,14 @@ Item {
             objectName: "fileMenuDownload"
             iconName: "import"
             text: qsTr("Download to…")
-            enabled: PhoneFiles.online
+            enabled: page.files.online
             onTriggered: page.chooseDownload()
         }
         MenuItem {
             objectName: "fileMenuRename"
             iconName: "pencil"
             text: qsTr("Rename…")
-            enabled: page.canChange && PhoneFiles.selectedName !== ""
+            enabled: page.canChange && page.files.selectedName !== ""
             onTriggered: page.askRename()
         }
         MenuSeparator {
@@ -1294,13 +1361,13 @@ Item {
         MenuItem {
             iconName: "share"
             text: qsTr("Upload files…")
-            enabled: PhoneFiles.online
+            enabled: page.files.online
             onTriggered: uploadPicker.open()
         }
         MenuItem {
             iconName: "folder-open"
             text: qsTr("Upload a folder…")
-            enabled: PhoneFiles.online
+            enabled: page.files.online
             onTriggered: uploadFolderPicker.open()
         }
         MenuSeparator {
@@ -1308,8 +1375,8 @@ Item {
         MenuItem {
             iconName: "refresh-cw"
             text: qsTr("Refresh")
-            enabled: PhoneFiles.online
-            onTriggered: PhoneFiles.refresh()
+            enabled: page.files.online
+            onTriggered: page.files.refresh()
         }
     }
 
@@ -1319,8 +1386,8 @@ Item {
         property string current
         property string acceptLabel
         readonly property string problem: nameField.text.trim() === ""
-                                          ? "" : PhoneFiles.nameProblem(nameField.text, nameDialog.current)
-        readonly property bool ready: nameField.text.trim() !== "" && problem === "" && PhoneFiles.online
+                                          ? "" : page.files.nameProblem(nameField.text, nameDialog.current)
+        readonly property bool ready: nameField.text.trim() !== "" && problem === "" && page.files.online
 
         signal chosen(string name)
 
@@ -1385,7 +1452,7 @@ Item {
         title: qsTr("New folder")
         acceptLabel: qsTr("Create")
         onChosen: name => {
-            if (PhoneFiles.makeFolder(name))
+            if (page.files.makeFolder(name))
                 folderDialog.close()
         }
     }
@@ -1397,7 +1464,7 @@ Item {
         title: qsTr("Rename")
         acceptLabel: qsTr("Rename")
         onChosen: name => {
-            if (PhoneFiles.rename(renameDialog.current, name))
+            if (page.files.rename(renameDialog.current, name))
                 renameDialog.close()
         }
     }
@@ -1423,8 +1490,8 @@ Item {
                     objectName: "favoriteAdd"
                     iconName: "star"
                     text: qsTr("Add current folder")
-                    enabled: PhoneFiles.online && !FileBookmarks.contains(PhoneFiles.folder)
-                    onClicked: FileBookmarks.add(PhoneFiles.folder)
+                    enabled: page.files.online && !FileBookmarks.contains(page.files.folder)
+                    onClicked: FileBookmarks.add(page.files.folder)
                 }
 
                 Button {
@@ -1472,7 +1539,7 @@ Item {
                         text: favoriteRow.label !== "" ? favoriteRow.label : qsTr("Phone storage")
                         toolTip: favoriteRow.modelData
                         onClicked: {
-                            PhoneFiles.openFolder(favoriteRow.modelData)
+                            page.files.openFolder(favoriteRow.modelData)
                             favoritesDialog.close()
                         }
                     }
@@ -1497,7 +1564,7 @@ Item {
         id: deleteDialog
 
         objectName: "deleteDialog"
-        title: qsTr("Delete %n item(s)?", "", PhoneFiles.selectedCount)
+        title: qsTr("Delete %n item(s)?", "", page.files.selectedCount)
         acceptText: qsTr("Delete")
         danger: true
 
@@ -1505,14 +1572,14 @@ Item {
             width: deleteDialog.availableWidth
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            text: PhoneFiles.selectedCount === 1 && PhoneFiles.selectedName !== ""
-                  ? qsTr("“%1” will be deleted from the phone. This cannot be undone.").arg(PhoneFiles.selectedName)
+            text: page.files.selectedCount === 1 && page.files.selectedName !== ""
+                  ? qsTr("“%1” will be deleted from the phone. This cannot be undone.").arg(page.files.selectedName)
                   : qsTr("They will be deleted from the phone, folders with everything in them. This cannot be undone.")
             color: Theme.colors.textSecondary
             font.pixelSize: Theme.type.body.size
         }
 
-        onAccepted: PhoneFiles.removeSelected()
+        onAccepted: page.files.removeSelected()
     }
 
     FileDialog {
@@ -1521,7 +1588,7 @@ Item {
         title: qsTr("Upload files to the phone")
         fileMode: FileDialog.OpenFiles
         onAccepted: {
-            if (PhoneFiles.upload(uploadPicker.selectedFiles) > 0)
+            if (page.files.upload(uploadPicker.selectedFiles) > 0)
                 page.transfersOpen = true
         }
     }
@@ -1531,7 +1598,7 @@ Item {
 
         title: qsTr("Upload a folder to the phone")
         onAccepted: {
-            if (PhoneFiles.upload([uploadFolderPicker.selectedFolder]) > 0)
+            if (page.files.upload([uploadFolderPicker.selectedFolder]) > 0)
                 page.transfersOpen = true
         }
     }
@@ -1540,9 +1607,9 @@ Item {
         id: downloadPicker
 
         title: qsTr("Download to")
-        currentFolder: PhoneFiles.downloadsFolder
+        currentFolder: page.files.downloadsFolder
         onAccepted: {
-            if (PhoneFiles.downloadSelected(downloadPicker.selectedFolder) > 0)
+            if (page.files.downloadSelected(downloadPicker.selectedFolder) > 0)
                 page.transfersOpen = true
         }
     }

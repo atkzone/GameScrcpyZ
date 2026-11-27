@@ -462,7 +462,7 @@ Item {
         objectName: "filesPageLoader"
         anchors.fill: parent
         active: page.filesSerial !== ""
-        sourceComponent: FilesPage {
+        sourceComponent: FilesWorkspace {
             serial: page.filesSerial
             onBack: page.filesSerial = ""
         }

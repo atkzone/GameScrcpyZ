@@ -75,9 +75,9 @@ bool setActiveFolder(FilePaneTabs& pane, const QString& path);
 [[nodiscard]] FilePanesState parseFilePanes(const QJsonValue& value, const QString& root);
 [[nodiscard]] QJsonValue writeFilePanes(const FilePanesState& state, const QString& root);
 
-// The tab strips of the files page, remembered per phone next to the favorites. Only the first pane
-// is drawn today; the state of the second one is restored but kept out of sight until split view
-// lands.
+// The tab strips of the files page, remembered per phone next to the favorites. Both panes are
+// kept in the file; the second one is only drawn when split view is on, so turning it off and on
+// again comes back to the same folders.
 class FilePanes final : public QObject
 {
     Q_OBJECT
@@ -88,6 +88,16 @@ class FilePanes final : public QObject
     Q_PROPERTY(int count READ count NOTIFY changed FINAL)
     Q_PROPERTY(int activeIndex READ activeIndex NOTIFY changed FINAL)
     Q_PROPERTY(bool canAdd READ canAdd NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList tabsSecond READ tabsSecond NOTIFY changed FINAL)
+    Q_PROPERTY(int countSecond READ countSecond NOTIFY changed FINAL)
+    Q_PROPERTY(int activeIndexSecond READ activeIndexSecond NOTIFY changed FINAL)
+    Q_PROPERTY(bool canAddSecond READ canAddSecond NOTIFY changed FINAL)
+    Q_PROPERTY(bool split READ split NOTIFY changed FINAL)
+    Q_PROPERTY(QString orientation READ orientation NOTIFY changed FINAL)
+    Q_PROPERTY(double ratio READ ratio NOTIFY changed FINAL)
+    // The two adb back ends, one per pane. Handed over by the device manager after it makes them.
+    Q_PROPERTY(gs::app::PhoneFiles* firstPane READ firstPane NOTIFY changed FINAL)
+    Q_PROPERTY(gs::app::PhoneFiles* secondPane READ secondPane NOTIFY changed FINAL)
 
 public:
     explicit FilePanes(FileBookmarks& memory, QObject* parent = nullptr);
@@ -103,9 +113,21 @@ public:
     [[nodiscard]] int count() const;
     [[nodiscard]] int activeIndex() const noexcept { return m_state.panes[0].active; }
     [[nodiscard]] bool canAdd() const { return m_state.panes[0].tabs.size() < kMostTabs; }
+    [[nodiscard]] QVariantList tabsSecond() const;
+    [[nodiscard]] int countSecond() const;
+    [[nodiscard]] int activeIndexSecond() const noexcept { return m_state.panes[1].active; }
+    [[nodiscard]] bool canAddSecond() const { return m_state.panes[1].tabs.size() < kMostTabs; }
+    [[nodiscard]] bool split() const noexcept { return m_state.split; }
+    [[nodiscard]] QString orientation() const { return m_state.orientation; }
+    [[nodiscard]] double ratio() const noexcept { return m_state.ratio; }
+    [[nodiscard]] int focus() const noexcept { return m_state.focus; }
+    [[nodiscard]] PhoneFiles* firstPane() const noexcept { return m_first; }
+    [[nodiscard]] PhoneFiles* secondPane() const noexcept { return m_second; }
+    void setPanes(PhoneFiles* first, PhoneFiles* second);
 
     // The folder the first pane is on for another phone, without touching the current one.
     [[nodiscard]] QString activePath(const QString& serial) const;
+    [[nodiscard]] QString activePath(const QString& serial, int pane) const;
     Q_INVOKABLE QString activePath() const;
     Q_INVOKABLE QString tabPath(int index) const;
 
@@ -118,11 +140,33 @@ public:
     Q_INVOKABLE void next(int step);
     Q_INVOKABLE void syncFolder(const QString& path);
 
+    // The same six for the pane the caller names, so the page can serve either side.
+    Q_INVOKABLE void addTabIn(int pane, const QString& path);
+    Q_INVOKABLE void newTabIn(int pane);
+    Q_INVOKABLE void closeTabIn(int pane, int index);
+    Q_INVOKABLE void activateIn(int pane, int index);
+    Q_INVOKABLE void nextIn(int pane, int step);
+    Q_INVOKABLE void syncFolderIn(int pane, const QString& path);
+    Q_INVOKABLE QString activePathIn(int pane) const;
+    Q_INVOKABLE QString tabPathIn(int pane, int index) const;
+
+    Q_INVOKABLE void setSplit(bool on);
+    Q_INVOKABLE void setOrientation(const QString& orientation);
+    Q_INVOKABLE void setRatio(double ratio);
+    // Follows the splitter while it is being dragged. The file is written when the drag ends, so
+    // dragging across the window is not a hundred small saves.
+    Q_INVOKABLE void previewRatio(double ratio);
+    // Which pane owns the keyboard. Remembered in memory only: it follows the last click, and a
+    // click should not rewrite the file.
+    Q_INVOKABLE void setFocus(int pane);
+
 signals:
     void changed();
 
 private:
+    [[nodiscard]] bool usablePane(int pane) const;
     void store();
+    FilePaneTabs& paneAt(int pane);
 
     static inline FilePanes* s_instance = nullptr;
 
@@ -131,6 +175,8 @@ private:
     QString m_serial;
     // The folder the list is on, so a new tab can start where the user is looking.
     QString m_folder;
+    PhoneFiles* m_first = nullptr;
+    PhoneFiles* m_second = nullptr;
 };
 
 }

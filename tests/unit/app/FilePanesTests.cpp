@@ -358,3 +358,131 @@ TEST_CASE("a phone that forgot its folder still starts at the root")
     panes.addTab(QStringLiteral("/sdcard/Music"));
     CHECK(panes.activePath() == QStringLiteral("/sdcard/Music"));
 }
+
+TEST_CASE("each pane keeps its own tabs")
+{
+    QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    const std::filesystem::path file = folder.filePath(QStringLiteral("files.json")).toStdWString();
+
+    FileBookmarks bookmarks(file);
+    bookmarks.openDevice(QStringLiteral("A"));
+    FilePanes panes(bookmarks);
+    panes.openDevice(QStringLiteral("A"));
+    panes.syncFolder(QStringLiteral("/sdcard/DCIM"));
+    CHECK(panes.countSecond() == 0);
+
+    panes.setSplit(true);
+    CHECK(panes.split());
+    // The second pane opens at the top of the storage instead of copying the first one.
+    CHECK(panes.countSecond() == 1);
+    CHECK(panes.activePathIn(1) == kRoot);
+    CHECK(panes.activePathIn(0) == QStringLiteral("/sdcard/DCIM"));
+
+    panes.addTabIn(1, QStringLiteral("/sdcard/Music"));
+    CHECK(panes.countSecond() == 2);
+    CHECK(panes.count() == 1);
+    CHECK(panes.activePathIn(1) == QStringLiteral("/sdcard/Music"));
+    CHECK(panes.activePathIn(0) == QStringLiteral("/sdcard/DCIM"));
+
+    panes.newTabIn(1);
+    CHECK(panes.countSecond() == 3);
+    CHECK(panes.activePathIn(1) == QStringLiteral("/sdcard/Music"));
+
+    panes.closeTabIn(1, 2);
+    CHECK(panes.countSecond() == 2);
+    CHECK(panes.count() == 1);
+    CHECK(panes.tabPathIn(0, 0) == QStringLiteral("/sdcard/DCIM"));
+
+    // Panes that do not exist are ignored instead of throwing.
+    panes.addTabIn(5, QStringLiteral("/sdcard/Music"));
+    panes.activateIn(-1, 0);
+    panes.newTabIn(2);
+    CHECK(panes.count() == 1);
+    CHECK(panes.countSecond() == 2);
+    CHECK(panes.activePathIn(7).isEmpty());
+
+    panes.setSplit(false);
+    CHECK_FALSE(panes.split());
+    CHECK(panes.activePathIn(0) == QStringLiteral("/sdcard/DCIM"));
+}
+
+TEST_CASE("the split and its divider survive a restart")
+{
+    QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    const std::filesystem::path file = folder.filePath(QStringLiteral("files.json")).toStdWString();
+
+    {
+        FileBookmarks bookmarks(file);
+        bookmarks.openDevice(QStringLiteral("A"));
+        FilePanes panes(bookmarks);
+        panes.openDevice(QStringLiteral("A"));
+        panes.setSplit(true);
+        panes.addTabIn(1, QStringLiteral("/sdcard/Music"));
+        panes.setOrientation(QStringLiteral("horizontal"));
+        CHECK(panes.orientation() == QStringLiteral("horizontal"));
+        // Anything that is not a known orientation falls back to side by side.
+        panes.setOrientation(QStringLiteral("sideways"));
+        CHECK(panes.orientation() == QStringLiteral("vertical"));
+        panes.setOrientation(QStringLiteral("horizontal"));
+
+        panes.setRatio(0.9);
+        CHECK(panes.ratio() == doctest::Approx(0.75));
+        panes.setRatio(0.1);
+        CHECK(panes.ratio() == doctest::Approx(0.25));
+        panes.setRatio(0.6);
+        CHECK(panes.ratio() == doctest::Approx(0.6));
+    }
+    {
+        FileBookmarks bookmarks(file);
+        bookmarks.openDevice(QStringLiteral("A"));
+        FilePanes panes(bookmarks);
+        panes.openDevice(QStringLiteral("A"));
+        CHECK(panes.split());
+        CHECK(panes.orientation() == QStringLiteral("horizontal"));
+        CHECK(panes.ratio() == doctest::Approx(0.6));
+        CHECK(panes.countSecond() == 2);
+        CHECK(panes.activePathIn(1) == QStringLiteral("/sdcard/Music"));
+        CHECK(panes.activePathIn(0) == kRoot);
+    }
+}
+
+TEST_CASE("dragging the divider only writes the file when it is let go")
+{
+    QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    const std::filesystem::path file = folder.filePath(QStringLiteral("files.json")).toStdWString();
+
+    {
+        FileBookmarks bookmarks(file);
+        bookmarks.openDevice(QStringLiteral("A"));
+        FilePanes panes(bookmarks);
+        panes.openDevice(QStringLiteral("A"));
+        panes.setSplit(true);
+        panes.setRatio(0.5);
+        panes.previewRatio(0.7);
+        CHECK(panes.ratio() == doctest::Approx(0.7));
+        CHECK(panes.split());
+    }
+    {
+        // The preview moved the panes on screen but was not saved.
+        FileBookmarks bookmarks(file);
+        bookmarks.openDevice(QStringLiteral("A"));
+        CHECK(bookmarks.panesFor(QStringLiteral("A")).ratio == doctest::Approx(0.5));
+        FilePanes panes(bookmarks);
+        panes.openDevice(QStringLiteral("A"));
+        CHECK(panes.ratio() == doctest::Approx(0.5));
+
+        // Letting go of the splitter saves whatever it was last showing.
+        panes.previewRatio(0.7);
+        panes.setRatio(panes.ratio());
+    }
+    {
+        FileBookmarks bookmarks(file);
+        bookmarks.openDevice(QStringLiteral("A"));
+        FilePanes panes(bookmarks);
+        panes.openDevice(QStringLiteral("A"));
+        CHECK(panes.ratio() == doctest::Approx(0.7));
+    }
+}

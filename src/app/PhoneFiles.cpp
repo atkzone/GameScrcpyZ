@@ -5,11 +5,11 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
-#include <QJSEngine>
 #include <QMetaObject>
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <string>
 #include <system_error>
@@ -395,12 +395,10 @@ PhoneFiles::PhoneFiles(adb::AdbClient adb, FileTransfers& transfers, Source sour
       m_dragRoot(std::move(dragFolder)),
       m_worker([this](const std::stop_token& stop) { work(stop); })
 {
-    if (s_instance == nullptr) {
-        s_instance = this;
-    }
-    m_dragRun = m_dragRoot / QStringLiteral("%1-%2")
+    m_dragRun = m_dragRoot / QStringLiteral("%1-%2-%3")
                                  .arg(QString::number(QCoreApplication::applicationPid()),
-                                      QString::number(QDateTime::currentMSecsSinceEpoch()))
+                                      QString::number(QDateTime::currentMSecsSinceEpoch()),
+                                      QString::number(nextDragRun()))
                                  .toStdWString();
     cleanDragFolders();
     connect(&m_model, &PhoneFileModel::selectionChanged, this, &PhoneFiles::selectionChanged);
@@ -413,16 +411,6 @@ PhoneFiles::~PhoneFiles()
     if (m_worker.joinable()) {
         m_worker.join();
     }
-    if (s_instance == this) {
-        s_instance = nullptr;
-    }
-}
-
-PhoneFiles* PhoneFiles::create(QQmlEngine*, QJSEngine*)
-{
-    Q_ASSERT(s_instance != nullptr);
-    QJSEngine::setObjectOwnership(s_instance, QJSEngine::CppOwnership);
-    return s_instance;
 }
 
 bool PhoneFiles::canGoUp() const

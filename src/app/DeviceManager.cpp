@@ -528,35 +528,42 @@ DeviceManager::DeviceManager(adb::AdbClient adb, std::filesystem::path adbExecut
     connect(this, &DeviceManager::installUpdated, this, &DeviceManager::dropInstallUpdated);
     m_bookmarks = std::make_unique<FileBookmarks>(dataDirectory() / L"files.json");
     m_panes = std::make_unique<FilePanes>(*m_bookmarks);
-    m_files = std::make_unique<PhoneFiles>(
-        m_adb, *m_transfers,
-        PhoneFiles::Source{.availability =
-                               [this](const QString& serial) {
-                                   const int index = indexOf(serial);
-                                   if (index < 0) {
-                                       return FilesAvailability{};
-                                   }
-                                   const Row& row = m_rows[static_cast<std::size_t>(index)];
-                                   return FilesAvailability{.name = row.name(), .online = filesOnline(row)};
-                               },
-                           // The open tab wins: it is where the user was looking last, while the
-                           // remembered folder only records the last listing.
-                           .lastFolder =
-                               [this](const QString& serial) {
-                                   const QString fromTabs = m_panes->activePath(serial);
-                                   return fromTabs.isEmpty() ? m_bookmarks->lastFolderFor(serial) : fromTabs;
-                               },
-                           .rememberFolder = [this](const QString& serial, const QString& folder) {
-                               m_bookmarks->rememberFolder(serial, folder);
-                           }},
+    const auto filesSource = [this](int pane) {
+        return PhoneFiles::Source{
+            .availability =
+                [this](const QString& serial) {
+                    const int index = indexOf(serial);
+                    if (index < 0) {
+                        return FilesAvailability{};
+                    }
+                    const Row& row = m_rows[static_cast<std::size_t>(index)];
+                    return FilesAvailability{.name = row.name(), .online = filesOnline(row)};
+                },
+            // The open tab wins: it is where the user was looking last, while the remembered
+            // folder only records the last listing. Each pane keeps its own tabs.
+            .lastFolder =
+                [this, pane](const QString& serial) {
+                    const QString fromTabs = m_panes->activePath(serial, pane);
+                    return fromTabs.isEmpty() ? m_bookmarks->lastFolderFor(serial) : fromTabs;
+                },
+            .rememberFolder = [this](const QString& serial, const QString& folder) {
+                m_bookmarks->rememberFolder(serial, folder);
+            }};
+    };
+    const std::filesystem::path dragRoot =
         std::filesystem::path(QStandardPaths::writableLocation(QStandardPaths::TempLocation).toStdWString()) /
-            L"GameScrcpy" / L"files-drag");
-    const auto followFiles = [this] { m_files->refreshAvailability(); };
-    connect(this, &QAbstractItemModel::dataChanged, m_files.get(), followFiles);
-    connect(this, &QAbstractItemModel::rowsInserted, m_files.get(), followFiles);
-    connect(this, &QAbstractItemModel::rowsRemoved, m_files.get(), followFiles);
-    connect(this, &QAbstractItemModel::modelReset, m_files.get(), followFiles);
-    connect(this, &DeviceManager::setupChanged, m_files.get(), followFiles);
+        L"GameScrcpy" / L"files-drag";
+    m_files = std::make_unique<PhoneFiles>(m_adb, *m_transfers, filesSource(0), dragRoot);
+    m_filesSecond = std::make_unique<PhoneFiles>(m_adb, *m_transfers, filesSource(1), dragRoot);
+    m_panes->setPanes(m_files.get(), m_filesSecond.get());
+    for (PhoneFiles* files : {m_files.get(), m_filesSecond.get()}) {
+        const auto followFiles = [files] { files->refreshAvailability(); };
+        connect(this, &QAbstractItemModel::dataChanged, files, followFiles);
+        connect(this, &QAbstractItemModel::rowsInserted, files, followFiles);
+        connect(this, &QAbstractItemModel::rowsRemoved, files, followFiles);
+        connect(this, &QAbstractItemModel::modelReset, files, followFiles);
+        connect(this, &DeviceManager::setupChanged, files, followFiles);
+    }
     m_captureWatcher = std::make_unique<CaptureCardWatcher>();
     connect(m_captureWatcher.get(), &CaptureCardWatcher::devicesChanged, this, &DeviceManager::captureDevicesChanged);
     m_captureWatcher->start();

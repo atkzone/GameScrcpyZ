@@ -29,9 +29,6 @@
 #include <thread>
 #include <vector>
 
-class QJSEngine;
-class QQmlEngine;
-
 namespace gs::app {
 
 struct PhoneEntry {
@@ -138,11 +135,14 @@ private:
     std::vector<TransferJob> m_jobs;
 };
 
+// One pane's worth of adb file browsing. The device manager owns two of them, so the files page can
+// show the phone twice; the type itself is therefore not a QML singleton and cannot be created from
+// QML, it only arrives as a property.
 class PhoneFiles final : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
-    QML_SINGLETON
+    QML_UNCREATABLE("Owned by the device manager")
     Q_PROPERTY(QString serial READ serial NOTIFY openedChanged FINAL)
     Q_PROPERTY(QString phoneName READ phoneName NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool online READ online NOTIFY stateChanged FINAL)
@@ -187,8 +187,6 @@ public:
     ~PhoneFiles() override;
     PhoneFiles(const PhoneFiles&) = delete;
     PhoneFiles& operator=(const PhoneFiles&) = delete;
-
-    static PhoneFiles* create(QQmlEngine* qmlEngine, QJSEngine* jsEngine);
 
     [[nodiscard]] static QString filesTag() { return QStringLiteral("files"); }
     [[nodiscard]] static QString dragTag() { return QStringLiteral("drag"); }
@@ -266,8 +264,6 @@ private:
     void dragUpdated(const TransferJob& job);
     void resetDrag();
     void cleanDragFolders() const;
-
-    static inline PhoneFiles* s_instance = nullptr;
 
     const adb::AdbClient m_adb;
     FileTransfers& m_transfers;

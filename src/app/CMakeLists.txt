@@ -45,6 +45,7 @@ qt_add_qml_module(GameScrcpy
         qml/ExtensionSettingsSheet.qml
         qml/ExtensionsPage.qml
         qml/FilesPage.qml
+        qml/FilesWorkspace.qml
         qml/FilePrompts.qml
         qml/FolderSetting.qml
         qml/Gallery.qml

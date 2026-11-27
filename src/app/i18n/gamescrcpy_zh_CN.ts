@@ -7344,6 +7344,18 @@
         <translation>手机存储</translation>
     </message>
     <message>
+        <source>Split view</source>
+        <translation>分栏</translation>
+    </message>
+    <message>
+        <source>Stack the panes</source>
+        <translation>改为上下分栏</translation>
+    </message>
+    <message>
+        <source>Put the panes side by side</source>
+        <translation>改为左右分栏</translation>
+    </message>
+    <message>
         <source>New tab</source>
         <translation>新建标签</translation>
     </message>

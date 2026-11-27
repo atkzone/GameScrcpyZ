@@ -40,6 +40,18 @@ int activeOf(const FilePaneTabs& pane)
     return std::clamp(pane.active, 0, std::max(0, static_cast<int>(pane.tabs.size()) - 1));
 }
 
+QVariantList tabsOf(const FilePaneTabs& pane)
+{
+    const QString root = filesRoot();
+    QVariantList list;
+    for (const FileTab& tab : pane.tabs) {
+        list.append(QVariantMap{{QStringLiteral("id"), tab.id},
+                                {QStringLiteral("path"), tab.path},
+                                {QStringLiteral("title"), tabTitle(tab.path, root)}});
+    }
+    return list;
+}
+
 }
 
 double clampSplitRatio(double ratio)
@@ -254,14 +266,7 @@ FilePanes* FilePanes::create(QQmlEngine*, QJSEngine*)
 
 QVariantList FilePanes::tabs() const
 {
-    const QString root = filesRoot();
-    QVariantList list;
-    for (const FileTab& tab : m_state.panes[0].tabs) {
-        list.append(QVariantMap{{QStringLiteral("id"), tab.id},
-                                {QStringLiteral("path"), tab.path},
-                                {QStringLiteral("title"), tabTitle(tab.path, root)}});
-    }
-    return list;
+    return tabsOf(m_state.panes[0]);
 }
 
 int FilePanes::count() const
@@ -269,26 +274,81 @@ int FilePanes::count() const
     return static_cast<int>(m_state.panes[0].tabs.size());
 }
 
+QVariantList FilePanes::tabsSecond() const
+{
+    return tabsOf(m_state.panes[1]);
+}
+
+int FilePanes::countSecond() const
+{
+    return static_cast<int>(m_state.panes[1].tabs.size());
+}
+
+bool FilePanes::usablePane(int pane) const
+{
+    return pane >= 0 && pane < static_cast<int>(kPaneCount);
+}
+
+FilePaneTabs& FilePanes::paneAt(int pane)
+{
+    return m_state.panes[static_cast<std::size_t>(pane)];
+}
+
+void FilePanes::setPanes(PhoneFiles* first, PhoneFiles* second)
+{
+    if (m_first == first && m_second == second) {
+        return;
+    }
+    m_first = first;
+    m_second = second;
+    emit changed();
+}
+
 QString FilePanes::activePath(const QString& serial) const
 {
+    return activePath(serial, 0);
+}
+
+QString FilePanes::activePath(const QString& serial, int pane) const
+{
+    if (!usablePane(pane)) {
+        return {};
+    }
     if (serial == m_serial) {
-        return activeTabPath(m_state.panes[0]);
+        return activeTabPath(m_state.panes[static_cast<std::size_t>(pane)]);
     }
     const FilePanesState stored = m_memory.panesFor(serial);
-    return activeTabPath(stored.panes[0]);
+    return activeTabPath(stored.panes[static_cast<std::size_t>(pane)]);
 }
 
 QString FilePanes::activePath() const
 {
-    return activeTabPath(m_state.panes[0]);
+    return activePathIn(0);
+}
+
+QString FilePanes::activePathIn(int pane) const
+{
+    if (!usablePane(pane)) {
+        return {};
+    }
+    return activeTabPath(m_state.panes[static_cast<std::size_t>(pane)]);
 }
 
 QString FilePanes::tabPath(int index) const
 {
-    if (index < 0 || index >= static_cast<int>(m_state.panes[0].tabs.size())) {
+    return tabPathIn(0, index);
+}
+
+QString FilePanes::tabPathIn(int pane, int index) const
+{
+    if (!usablePane(pane)) {
         return {};
     }
-    return m_state.panes[0].tabs[static_cast<std::size_t>(index)].path;
+    const FilePaneTabs& tabs = m_state.panes[static_cast<std::size_t>(pane)];
+    if (index < 0 || index >= static_cast<int>(tabs.tabs.size())) {
+        return {};
+    }
+    return tabs.tabs[static_cast<std::size_t>(index)].path;
 }
 
 void FilePanes::openDevice(const QString& serial)
@@ -307,6 +367,9 @@ void FilePanes::openDevice(const QString& serial)
         loaded.panes[0].active = 0;
     }
     cleanFilePanes(loaded, filesRoot());
+    if (loaded.split && loaded.panes[1].tabs.empty()) {
+        addFileTab(loaded.panes[1], filesRoot());
+    }
     m_state = std::move(loaded);
     m_folder = activeTabPath(m_state.panes[0]);
     emit changed();
@@ -319,7 +382,12 @@ void FilePanes::store()
 
 void FilePanes::addTab(const QString& path)
 {
-    if (addFileTab(m_state.panes[0], path) < 0) {
+    addTabIn(0, path);
+}
+
+void FilePanes::addTabIn(int pane, const QString& path)
+{
+    if (!usablePane(pane) || addFileTab(paneAt(pane), path) < 0) {
         return;
     }
     store();
@@ -328,12 +396,26 @@ void FilePanes::addTab(const QString& path)
 
 void FilePanes::newTab()
 {
-    addTab(m_folder.isEmpty() ? filesRoot() : m_folder);
+    newTabIn(0);
+}
+
+void FilePanes::newTabIn(int pane)
+{
+    if (!usablePane(pane)) {
+        return;
+    }
+    const QString here = activeTabPath(paneAt(pane));
+    addTabIn(pane, here.isEmpty() ? filesRoot() : here);
 }
 
 void FilePanes::closeTab(int index)
 {
-    if (!closeFileTab(m_state.panes[0], index, filesRoot())) {
+    closeTabIn(0, index);
+}
+
+void FilePanes::closeTabIn(int pane, int index)
+{
+    if (!usablePane(pane) || !closeFileTab(paneAt(pane), index, filesRoot())) {
         return;
     }
     store();
@@ -342,7 +424,12 @@ void FilePanes::closeTab(int index)
 
 void FilePanes::activate(int index)
 {
-    if (!activateFileTab(m_state.panes[0], index)) {
+    activateIn(0, index);
+}
+
+void FilePanes::activateIn(int pane, int index)
+{
+    if (!usablePane(pane) || !activateFileTab(paneAt(pane), index)) {
         return;
     }
     store();
@@ -351,35 +438,112 @@ void FilePanes::activate(int index)
 
 void FilePanes::next(int step)
 {
-    const auto size = static_cast<int>(m_state.panes[0].tabs.size());
+    nextIn(0, step);
+}
+
+void FilePanes::nextIn(int pane, int step)
+{
+    if (!usablePane(pane)) {
+        return;
+    }
+    const auto size = static_cast<int>(paneAt(pane).tabs.size());
     if (size < 2) {
         return;
     }
-    const int from = activeOf(m_state.panes[0]);
+    const int from = activeOf(paneAt(pane));
     int to = (from + step) % size;
     if (to < 0) {
         to += size;
     }
-    activate(to);
+    activateIn(pane, to);
 }
 
 void FilePanes::syncFolder(const QString& path)
 {
+    syncFolderIn(0, path);
+}
+
+void FilePanes::syncFolderIn(int pane, const QString& path)
+{
     const std::optional<QString> clean = phoneFolder(path);
-    if (!clean) {
+    if (!clean || !usablePane(pane)) {
         return;
     }
-    m_folder = *clean;
-    if (m_state.panes[0].tabs.empty()) {
-        addFileTab(m_state.panes[0], *clean);
+    if (pane == 0) {
+        m_folder = *clean;
+    }
+    if (paneAt(pane).tabs.empty()) {
+        addFileTab(paneAt(pane), *clean);
         store();
         emit changed();
         return;
     }
-    if (setActiveFolder(m_state.panes[0], *clean)) {
+    if (setActiveFolder(paneAt(pane), *clean)) {
         store();
         emit changed();
     }
+}
+
+void FilePanes::setSplit(bool on)
+{
+    if (m_state.split == on) {
+        return;
+    }
+    m_state.split = on;
+    if (on) {
+        // The second pane opens at the top of the storage: a copy from somewhere deep still has an
+        // obvious place to land.
+        if (m_state.panes[1].tabs.empty()) {
+            addFileTab(m_state.panes[1], filesRoot());
+        }
+    } else {
+        m_state.focus = 0;
+    }
+    store();
+    emit changed();
+}
+
+void FilePanes::setOrientation(const QString& orientation)
+{
+    const QString clean = cleanSplitOrientation(orientation);
+    if (m_state.orientation == clean) {
+        return;
+    }
+    m_state.orientation = clean;
+    store();
+    emit changed();
+}
+
+void FilePanes::setRatio(double ratio)
+{
+    const double clean = clampSplitRatio(ratio);
+    const bool moved = std::abs(m_state.ratio - clean) >= 0.0005;
+    m_state.ratio = clean;
+    // A drag previews the position and only calls this when it lets go, so the file is written
+    // even when the value has not moved since the preview.
+    store();
+    if (moved) {
+        emit changed();
+    }
+}
+
+void FilePanes::previewRatio(double ratio)
+{
+    const double clean = clampSplitRatio(ratio);
+    if (std::abs(m_state.ratio - clean) < 0.0005) {
+        return;
+    }
+    m_state.ratio = clean;
+    emit changed();
+}
+
+void FilePanes::setFocus(int pane)
+{
+    if (!m_state.split || !usablePane(pane) || m_state.focus == pane) {
+        return;
+    }
+    m_state.focus = pane;
+    emit changed();
 }
 
 }
