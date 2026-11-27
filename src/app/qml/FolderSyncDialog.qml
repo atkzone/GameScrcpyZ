@@ -21,6 +21,10 @@ Dialog {
     property string remoteFolder: "/sdcard/DCIM"
     property string pairLabel: ""
     property string problem: ""
+    // Set by a caller that already knows which phone and which folder the user meant, such as the
+    // files page: the dialog then only asks for the other side.
+    property string presetSerial: ""
+    property string presetRemote: ""
     readonly property var serials: DeviceManager.onlineSerials
     readonly property bool ready: localFolder !== "" && serial !== "" && remoteFolder.trim() !== ""
 
@@ -28,8 +32,10 @@ Dialog {
         dialog.problem = ""
         dialog.localFolder = ""
         dialog.pairLabel = ""
-        dialog.remoteFolder = "/sdcard/DCIM"
-        dialog.serial = dialog.serials.length > 0 ? dialog.serials[0] : ""
+        dialog.remoteFolder = dialog.presetRemote !== "" ? dialog.presetRemote : "/sdcard/DCIM"
+        dialog.serial = dialog.presetSerial !== ""
+                          ? dialog.presetSerial
+                          : (dialog.serials.length > 0 ? dialog.serials[0] : "")
         dialog.open()
     }
 

@@ -99,11 +99,12 @@ bool localFileBusy(const std::filesystem::path& path)
 #endif
 }
 
-// Three tries, backing off, is long enough for a preview window to let go and short enough that one
-// open document does not stall a whole run.
-bool waitForUnlock(const std::filesystem::path& path)
+// Tries, backing off, as often as the user asked for: three is long enough for a preview window to
+// let go and short enough that one open document does not stall a whole run. Zero tries is a valid
+// answer and means "report it locked and move on".
+bool waitForUnlock(const std::filesystem::path& path, int retries)
 {
-    for (int attempt = 0; attempt < 3; ++attempt) {
+    for (int attempt = 0; attempt < retries; ++attempt) {
         if (!localFileBusy(path)) {
             return true;
         }
@@ -405,7 +406,7 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
                 }
                 break;
             }
-            if (!waitForUnlock(localPath)) {
+            if (!waitForUnlock(localPath, context.lockRetries)) {
                 item.outcome = SyncOutcome::Locked;
                 item.detail = QStringLiteral("open in another program");
                 break;
@@ -772,6 +773,20 @@ QStringList listSyncReports(const std::filesystem::path& logFolder, const QStrin
     // The name starts with the run's own timestamp, so reverse alphabetical order is newest first and
     // does not depend on when the file happened to be written.
     return folder.entryList({safeId(pairId) + QStringLiteral("-*.json")}, QDir::Files, QDir::Name | QDir::Reversed);
+}
+
+int pruneSyncReports(const std::filesystem::path& logFolder, const QString& pairId, int keep)
+{
+    const QStringList files = listSyncReports(logFolder, pairId);
+    int removed = 0;
+    for (qsizetype index = std::max<qsizetype>(keep, 0); index < files.size(); ++index) {
+        std::error_code error;
+        // A report another program holds open is left for the next run rather than fought over.
+        if (std::filesystem::remove(logFolder / files[index].toStdWString(), error)) {
+            ++removed;
+        }
+    }
+    return removed;
 }
 
 }

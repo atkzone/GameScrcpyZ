@@ -39,6 +39,7 @@ class FolderSyncService final : public QObject
     Q_PROPERTY(QString runningName READ runningName NOTIFY runningChanged FINAL)
     Q_PROPERTY(int queued READ queued NOTIFY runningChanged FINAL)
     Q_PROPERTY(QVariantMap lastReport READ lastReport NOTIFY reportChanged FINAL)
+    Q_PROPERTY(QVariantMap tuning READ tuning NOTIFY tuningChanged FINAL)
 
 public:
     explicit FolderSyncService(QObject* parent = nullptr);
@@ -56,6 +57,7 @@ public:
     [[nodiscard]] QString runningName() const;
     [[nodiscard]] int queued() const;
     [[nodiscard]] QVariantMap lastReport() const;
+    [[nodiscard]] QVariantMap tuning() const;
 
     // Reads folder-sync.json again. Called once by the page and after any change from here.
     Q_INVOKABLE void reload();
@@ -78,12 +80,21 @@ public:
     // Loads the newest report of a pair from the log folder so the page can show history after a
     // restart. A pair that never ran keeps an empty report.
     Q_INVOKABLE void showLastReport(const QString& pairId);
+    // The reports this pair still has, newest first, with just enough of each to label a row.
+    Q_INVOKABLE QVariantList reportHistory(const QString& pairId);
+    // Shows one report from that history. False when the name is not one of them, because a name that
+    // does not come from reportHistory must not be able to name a file anywhere on the disk.
+    Q_INVOKABLE bool openReport(const QString& pairId, const QString& name);
+    // Empty when the values were stored, otherwise why not. Out-of-range values are pulled back into
+    // range rather than refused; the caller reads `tuning` back to show what was actually stored.
+    Q_INVOKABLE QString setTuning(int keepReports, int lockRetries, int quarantineDays);
 
 signals:
     void pairsChanged();
     void problemChanged();
     void runningChanged();
     void reportChanged();
+    void tuningChanged();
 
 private:
     void work(std::stop_token alive);

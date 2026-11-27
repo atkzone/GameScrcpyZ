@@ -289,3 +289,87 @@ TEST_CASE("a quarantined copy keeps its place under the trash of the day")
     // Whatever lands there is the sync folder's own business and must never sync back.
     CHECK(syncPathIgnored(syncTrashPath(QStringLiteral("a.png"), 1764260000)));
 }
+
+TEST_CASE("the knobs keep their defaults, are pulled back into range and survive a round trip")
+{
+    QString problem;
+    // A file written before the knobs existed has no tuning object at all, and must still load.
+    const FolderSyncConfig old = parseFolderSyncConfig(
+        R"({"format":"gamescrcpy.folder-sync","version":1,"pairs":[]})", &problem);
+    CHECK(problem.isEmpty());
+    CHECK(old.tuning == SyncTuning{});
+    CHECK(old.tuning.keepReports == 20);
+    CHECK(old.tuning.lockRetries == 3);
+    // Zero days keeps the quarantine until the user removes it, which is the safe way round.
+    CHECK(old.tuning.quarantineDays == 0);
+
+    // Values outside the range are pulled back rather than refused: a hand-edited file that asks for
+    // five thousand reports should keep the maximum, not stop loading.
+    const FolderSyncConfig wild = parseFolderSyncConfig(
+        R"({"format":"gamescrcpy.folder-sync","version":1,"pairs":[],
+            "tuning":{"keepReports":5000,"lockRetries":-4,"quarantineDays":99999}})",
+        &problem);
+    CHECK(problem.isEmpty());
+    CHECK(wild.tuning.keepReports == kMostKeptReports);
+    CHECK(wild.tuning.lockRetries == 0);
+    CHECK(wild.tuning.quarantineDays == kMostQuarantineDays);
+
+    // Zero reports would leave the page with nothing to show, so it means one.
+    CHECK(cleanSyncTuning(SyncTuning{.keepReports = 0, .lockRetries = 0, .quarantineDays = 0}).keepReports == 1);
+    CHECK(cleanSyncTuning(SyncTuning{.keepReports = -7, .lockRetries = 99, .quarantineDays = -1}).lockRetries ==
+          kMostLockRetries);
+    CHECK(cleanSyncTuning(SyncTuning{.keepReports = 5, .lockRetries = 3, .quarantineDays = -1}).quarantineDays == 0);
+
+    FolderSyncConfig written;
+    written.pairs = {samplePair()};
+    written.tuning = SyncTuning{.keepReports = 7, .lockRetries = 5, .quarantineDays = 30};
+    const FolderSyncConfig back = parseFolderSyncConfig(writeFolderSyncConfig(written), &problem);
+    CHECK(problem.isEmpty());
+    CHECK(back.tuning == written.tuning);
+    CHECK(back.pairs == written.pairs);
+}
+
+TEST_CASE("the quarantine drops the days outside the window and nothing else")
+{
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const std::filesystem::path root(dir.path().toStdWString());
+
+    const auto writeDay = [&root](const QString& day, const QString& rel) {
+        const std::filesystem::path path =
+            root / L".gamescrcpy-sync" / L"trash" / day.toStdWString() / rel.toStdWString();
+        std::error_code error;
+        std::filesystem::create_directories(path.parent_path(), error);
+        QFile file(QString::fromStdWString(path.wstring()));
+        REQUIRE(file.open(QIODevice::WriteOnly));
+        CHECK(file.write("x") == 1);
+    };
+    const auto exists = [&root](const QString& day, const QString& rel) {
+        std::error_code error;
+        return std::filesystem::exists(
+            root / L".gamescrcpy-sync" / L"trash" / day.toStdWString() / rel.toStdWString(), error);
+    };
+
+    // 1764260000 is 2025-11-27 16:13:20 UTC, so keeping three days covers 25, 26 and 27.
+    writeDay(QStringLiteral("20251124"), QStringLiteral("old/a.png"));
+    writeDay(QStringLiteral("20251125"), QStringLiteral("edge/b.png"));
+    writeDay(QStringLiteral("20251127"), QStringLiteral("today/c.png"));
+    // Not a day this program wrote: whatever the user keeps in there is theirs.
+    writeDay(QStringLiteral("notes"), QStringLiteral("mine.txt"));
+
+    CHECK(pruneSyncTrash(root, 3, 1764260000) == 1);
+    CHECK_FALSE(exists(QStringLiteral("20251124"), QStringLiteral("old/a.png")));
+    CHECK(exists(QStringLiteral("20251125"), QStringLiteral("edge/b.png")));
+    CHECK(exists(QStringLiteral("20251127"), QStringLiteral("today/c.png")));
+    CHECK(exists(QStringLiteral("notes"), QStringLiteral("mine.txt")));
+
+    // Zero means keep everything, and running it again must not creep.
+    CHECK(pruneSyncTrash(root, 0, 1764260000) == 0);
+    CHECK(exists(QStringLiteral("20251125"), QStringLiteral("edge/b.png")));
+    CHECK(pruneSyncTrash(root, 3, 1764260000) == 0);
+
+    // A folder with no trash at all is a normal state, not a problem.
+    QTemporaryDir bare;
+    REQUIRE(bare.isValid());
+    CHECK(pruneSyncTrash(std::filesystem::path(bare.path().toStdWString()), 3, 1764260000) == 0);
+}

@@ -14,6 +14,9 @@ Item {
     readonly property var report: FolderSync.lastReport
     readonly property bool hasRows: rows.length > 0
     property var chosenIds: []
+    // The runs this pair still has on disk, newest first. Loaded on demand rather than bound, because
+    // reading them means opening files.
+    property var history: []
     property string detailId: ""
     property string toastText: ""
     property string toastTone: "info"
@@ -24,6 +27,27 @@ Item {
                 return index
         }
         return -1
+    }
+
+    function refreshHistory() {
+        page.history = page.detailId === "" ? [] : FolderSync.reportHistory(page.detailId)
+    }
+
+    function historyLabel(name) {
+        // "<pairId>-20261128-001234.json". The stamp is always the last fifteen characters, so a pair
+        // named with dashes cannot shift it.
+        const stamp = name.slice(-20, -5)
+        return stamp.slice(0, 4) + "-" + stamp.slice(4, 6) + "-" + stamp.slice(6, 8) + " "
+                + stamp.slice(9, 11) + ":" + stamp.slice(11, 13)
+    }
+
+    function historyIndex() {
+        const name = page.report.name !== undefined ? page.report.name : ""
+        for (let index = 0; index < page.history.length; ++index) {
+            if (page.history[index].name === name)
+                return index
+        }
+        return 0
     }
 
     function selectedIds() {
@@ -78,6 +102,7 @@ Item {
             page.detailId = FolderSync.pairs[0].id
             FolderSync.showLastReport(page.detailId)
         }
+        page.refreshHistory()
     }
 
     Connections {
@@ -88,12 +113,14 @@ Item {
                 page.detailId = FolderSync.pairs[0].id
             if (page.detailId !== "" && page.indexOf(page.detailId) < 0)
                 page.detailId = FolderSync.pairs.length > 0 ? FolderSync.pairs[0].id : ""
+            page.refreshHistory()
         }
 
         function onReportChanged() {
             const id = FolderSync.lastReport.pairId !== undefined ? FolderSync.lastReport.pairId : ""
             if (id !== "")
                 page.detailId = id
+            page.refreshHistory()
         }
     }
 
@@ -134,6 +161,14 @@ Item {
                 visible: FolderSync.running
                 toolTip: qsTr("Stop the pair that is running")
                 onClicked: FolderSync.cancel()
+            }
+
+            Button {
+                objectName: "syncOptionsButton"
+                iconName: "sliders-horizontal"
+                toolTip: qsTr("How much history to keep, how long to wait for a busy file")
+                Accessible.name: qsTr("Sync options")
+                onClicked: optionsDialog.open()
             }
 
             Button {
@@ -277,6 +312,7 @@ Item {
                             onTapped: {
                                 page.detailId = rowItem.modelData.id
                                 FolderSync.showLastReport(rowItem.modelData.id)
+                                page.refreshHistory()
                             }
                         }
                     }
@@ -376,6 +412,34 @@ Item {
                         wrapMode: Text.WordWrap
                     }
 
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.space.sm
+                        visible: page.history.length > 1
+
+                        Text {
+                            textFormat: Text.PlainText
+                            text: qsTr("Past runs")
+                            color: Theme.colors.textTertiary
+                            font.pixelSize: Theme.type.caption.size
+                        }
+
+                        Select {
+                            id: reportPicker
+
+                            objectName: "syncReportPicker"
+                            Layout.fillWidth: true
+                            model: page.history.map(each => page.historyLabel(each.name))
+                            currentIndex: page.historyIndex()
+                            onActivated: index => {
+                                const chosen = page.history[index]
+                                if (chosen !== undefined)
+                                    FolderSync.openReport(page.detailId, chosen.name)
+                                reportPicker.currentIndex = Qt.binding(() => page.historyIndex())
+                            }
+                        }
+                    }
+
                     ListView {
                         id: reportList
 
@@ -471,6 +535,105 @@ Item {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    Dialog {
+        id: optionsDialog
+
+        objectName: "syncOptionsDialog"
+        title: qsTr("Sync options")
+        acceptText: qsTr("Done")
+        // Nothing to cancel: every field is stored as soon as it is entered.
+        rejectText: ""
+
+        Column {
+            width: optionsDialog.availableWidth
+            spacing: Theme.space.md
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("Reports kept for each pair")
+                color: Theme.colors.textSecondary
+                font.pixelSize: Theme.type.caption.size
+            }
+
+            NumberField {
+                objectName: "syncKeepReports"
+                width: parent.width
+                numbers: NumberScale {
+                    minimum: 1
+                    maximum: FolderSync.tuning.mostKeepReports
+                }
+                value: FolderSync.tuning.keepReports
+                Accessible.name: qsTr("Reports kept for each pair")
+                onSubmitted: value => FolderSync.setTuning(value, FolderSync.tuning.lockRetries,
+                                                           FolderSync.tuning.quarantineDays)
+            }
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("Older runs are deleted after the next sync, newest first out.")
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.micro.size
+                wrapMode: Text.WordWrap
+            }
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("Tries before a file open elsewhere is skipped")
+                color: Theme.colors.textSecondary
+                font.pixelSize: Theme.type.caption.size
+            }
+
+            NumberField {
+                objectName: "syncLockRetries"
+                width: parent.width
+                numbers: NumberScale {
+                    minimum: 0
+                    maximum: FolderSync.tuning.mostLockRetries
+                }
+                value: FolderSync.tuning.lockRetries
+                word: value === 0 ? qsTr("Once, no waiting") : ""
+                Accessible.name: qsTr("Tries before a file open elsewhere is skipped")
+                onSubmitted: value => FolderSync.setTuning(FolderSync.tuning.keepReports, value,
+                                                           FolderSync.tuning.quarantineDays)
+            }
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("Days the quarantine keeps deleted files")
+                color: Theme.colors.textSecondary
+                font.pixelSize: Theme.type.caption.size
+            }
+
+            NumberField {
+                objectName: "syncQuarantineDays"
+                width: parent.width
+                numbers: NumberScale {
+                    minimum: 0
+                    maximum: FolderSync.tuning.mostQuarantineDays
+                }
+                value: FolderSync.tuning.quarantineDays
+                word: value === 0 ? qsTr("Keep until removed by hand") : ""
+                Accessible.name: qsTr("Days the quarantine keeps deleted files")
+                onSubmitted: value => FolderSync.setTuning(FolderSync.tuning.keepReports,
+                                                           FolderSync.tuning.lockRetries, value)
+            }
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("Only this computer's side of the quarantine is cleaned; "
+                           + "the phone's copy is left alone.")
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.micro.size
+                wrapMode: Text.WordWrap
             }
         }
     }

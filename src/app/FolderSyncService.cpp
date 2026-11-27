@@ -82,6 +82,9 @@ QVariantMap reportVariant(const SyncReport& report)
     QVariantMap out;
     out.insert(QStringLiteral("pairId"), report.pairId);
     out.insert(QStringLiteral("pairName"), report.pairName);
+    // The same name saveSyncReport gave the file, so the page can say which run of the history it is
+    // showing without the service having to remember.
+    out.insert(QStringLiteral("name"), syncReportFileName(report.pairId, report.startedAt));
     out.insert(QStringLiteral("startedAt"), static_cast<qint64>(report.startedAt));
     out.insert(QStringLiteral("finishedAt"), static_cast<qint64>(report.finishedAt));
     out.insert(QStringLiteral("counts"), countsVariant(report.counts));
@@ -233,6 +236,42 @@ int FolderSyncService::queued() const
 QVariantMap FolderSyncService::lastReport() const
 {
     return m_lastReport;
+}
+
+QVariantMap FolderSyncService::tuning() const
+{
+    SyncTuning tuning;
+    {
+        std::lock_guard lock(m_mutex);
+        tuning = m_config.tuning;
+    }
+    QVariantMap out;
+    out.insert(QStringLiteral("keepReports"), tuning.keepReports);
+    out.insert(QStringLiteral("lockRetries"), tuning.lockRetries);
+    out.insert(QStringLiteral("quarantineDays"), tuning.quarantineDays);
+    out.insert(QStringLiteral("mostKeepReports"), kMostKeptReports);
+    out.insert(QStringLiteral("mostLockRetries"), kMostLockRetries);
+    out.insert(QStringLiteral("mostQuarantineDays"), kMostQuarantineDays);
+    return out;
+}
+
+QString FolderSyncService::setTuning(int keepReports, int lockRetries, int quarantineDays)
+{
+    SyncTuning wanted;
+    wanted.keepReports = keepReports;
+    wanted.lockRetries = lockRetries;
+    wanted.quarantineDays = quarantineDays;
+    wanted = cleanSyncTuning(wanted);
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_config.tuning == wanted) {
+            return {};
+        }
+        m_config.tuning = wanted;
+    }
+    storeConfig();
+    emit tuningChanged();
+    return {};
 }
 
 QString FolderSyncService::addPair(const QString& local, const QString& remote, const QString& name,
@@ -427,22 +466,61 @@ void FolderSyncService::showLastReport(const QString& pairId)
             Qt::QueuedConnection);
         return;
     }
-    QFile file(QDir(text(logFolder())).filePath(files.first()));
+    QMetaObject::invokeMethod(
+        this, [this, pairId, name = files.first()] { openReport(pairId, name); }, Qt::QueuedConnection);
+}
+
+QVariantList FolderSyncService::reportHistory(const QString& pairId)
+{
+    // Each row needs the file parsed for its counts, so the picker stays short on purpose: the default
+    // number of reports kept is twenty, and a hundred parses would be a visible pause on the page.
+    constexpr int kMostHistoryRows = 30;
+    QVariantList out;
+    const QDir folder(text(logFolder()));
+    for (const QString& name : listSyncReports(logFolder(), pairId)) {
+        if (out.size() >= kMostHistoryRows) {
+            break;
+        }
+        QFile file(folder.filePath(name));
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        QString problem;
+        const std::optional<SyncReport> report = parseSyncReport(file.readAll(), &problem);
+        if (!report) {
+            continue;
+        }
+        QVariantMap one;
+        one.insert(QStringLiteral("name"), name);
+        one.insert(QStringLiteral("startedAt"), static_cast<qint64>(report->startedAt));
+        one.insert(QStringLiteral("finishedAt"), static_cast<qint64>(report->finishedAt));
+        one.insert(QStringLiteral("counts"), countsVariant(report->counts));
+        one.insert(QStringLiteral("problem"), report->problem);
+        one.insert(QStringLiteral("lines"), static_cast<int>(report->items.size()));
+        out.append(one);
+    }
+    return out;
+}
+
+bool FolderSyncService::openReport(const QString& pairId, const QString& name)
+{
+    // Only a name this pair actually wrote may be opened: a name from elsewhere would let the page
+    // reach any file the log folder's parent can name.
+    if (!listSyncReports(logFolder(), pairId).contains(name)) {
+        return false;
+    }
+    QFile file(QDir(text(logFolder())).filePath(name));
     if (!file.open(QIODevice::ReadOnly)) {
-        return;
+        return false;
     }
     QString problem;
     const std::optional<SyncReport> report = parseSyncReport(file.readAll(), &problem);
     if (!report) {
-        return;
+        return false;
     }
-    QMetaObject::invokeMethod(
-        this,
-        [this, payload = reportVariant(*report)] {
-            m_lastReport = payload;
-            emit reportChanged();
-        },
-        Qt::QueuedConnection);
+    m_lastReport = reportVariant(*report);
+    emit reportChanged();
+    return true;
 }
 
 void FolderSyncService::work(std::stop_token alive)
@@ -475,6 +553,7 @@ void FolderSyncService::work(std::stop_token alive)
 void FolderSyncService::runPair(const QString& id)
 {
     SyncPair pair;
+    SyncTuning tuning;
     {
         std::lock_guard lock(m_mutex);
         const auto found = std::find_if(m_config.pairs.begin(), m_config.pairs.end(),
@@ -483,6 +562,7 @@ void FolderSyncService::runPair(const QString& id)
             return;
         }
         pair = *found;
+        tuning = m_config.tuning;
     }
 
     std::stop_token stop;
@@ -539,7 +619,8 @@ void FolderSyncService::runPair(const QString& id)
                                          .local = local.tree,
                                          .remote = remote.tree,
                                          .localRoot = localRoot,
-                                         .now = startedAt};
+                                         .now = startedAt,
+                                         .lockRetries = tuning.lockRetries};
             result = executeSyncPlan(context, steps, makeAdbSyncTransport(m_adb, pair.serial), stop);
 
             // The baseline records what both sides hold now, not what they held before: the next run
@@ -592,6 +673,10 @@ void FolderSyncService::runPair(const QString& id)
     const SyncReport report =
         makeSyncReport(pair, startedAt, result, QDateTime::currentSecsSinceEpoch());
     saveSyncReport(logFolder(), report);
+    // Housekeeping happens off the main thread, after the report is safe on disk: the run the user
+    // just watched must never be the one that gets pruned away.
+    pruneSyncReports(logFolder(), pair.id, tuning.keepReports);
+    pruneSyncTrash(localRoot, tuning.quarantineDays, startedAt);
 
     {
         std::lock_guard lock(m_mutex);

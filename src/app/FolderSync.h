@@ -82,8 +82,30 @@ struct SyncPair {
 // The sync folder's own bookkeeping never travels, and neither does its run lock.
 [[nodiscard]] bool syncPathIgnored(const QString& rel);
 
+// The knobs that belong to the feature rather than to one pair, and that a user may actually want to
+// change: how much history to keep, how patient to be with a file another program has open, and how
+// long the quarantine keeps what a deletion moved aside. They live in folder-sync.json, beside the
+// pairs, because splitting one feature's state across two files is how the two drift apart.
+inline constexpr int kMostKeptReports = 200;
+inline constexpr int kMostLockRetries = 10;
+inline constexpr int kMostQuarantineDays = 3650;
+
+struct SyncTuning {
+    int keepReports = 20;   // 1..200, older reports are deleted after a run
+    int lockRetries = 3;    // 0..10, how often a busy file is tried again
+    int quarantineDays = 0; // 0 keeps the trash until the user removes it
+
+    friend bool operator==(const SyncTuning&, const SyncTuning&) = default;
+};
+
+// Values outside the allowed range are pulled back rather than rejected: a hand-edited file that asks
+// for 5000 reports should keep twenty, not refuse to load. Zero reports would leave nothing to look
+// at, so it means one.
+[[nodiscard]] SyncTuning cleanSyncTuning(SyncTuning tuning) noexcept;
+
 struct FolderSyncConfig {
     std::vector<SyncPair> pairs;
+    SyncTuning tuning;
 
     friend bool operator==(const FolderSyncConfig&, const FolderSyncConfig&) = default;
 };
@@ -113,5 +135,11 @@ struct FolderSyncConfig {
 // also what makes "keep 30 days" a matter of removing old folders.
 [[nodiscard]] QString syncTrashFolder(std::int64_t when);
 [[nodiscard]] QString syncTrashPath(const QString& rel, std::int64_t when);
+
+// Drops the day folders under the sync folder's trash that fall outside `keepDays`, counting today as
+// the first: three keeps today and the two days before it. Zero means keep everything, because
+// deleting something the user might want back is worse than a large folder. Folders not named after a
+// day are left alone. The caller decides when housekeeping runs; returns how many day folders went.
+[[nodiscard]] int pruneSyncTrash(const std::filesystem::path& localRoot, int keepDays, std::int64_t now);
 
 }

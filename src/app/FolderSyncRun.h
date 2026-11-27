@@ -69,6 +69,9 @@ struct SyncRunContext {
     SyncTree remote;
     std::filesystem::path localRoot;
     std::int64_t now = 0;
+    // How often a file another program has open is tried again before it is reported as locked. Zero
+    // means give up at once, which is what a user who set it to zero asked for.
+    int lockRetries = 3;
 };
 
 struct SyncRunResult {
@@ -122,5 +125,8 @@ struct SyncReport {
                                   QString* problem = nullptr);
 // Newest first. Used by the sync page to offer the last run without opening the report by hand.
 [[nodiscard]] QStringList listSyncReports(const std::filesystem::path& logFolder, const QString& pairId);
+// Deletes every report of a pair beyond the newest `keep`. One report per run adds up quietly, and a
+// folder that grows without a limit is the kind of thing nobody notices until it is large.
+[[nodiscard]] int pruneSyncReports(const std::filesystem::path& logFolder, const QString& pairId, int keep);
 
 }

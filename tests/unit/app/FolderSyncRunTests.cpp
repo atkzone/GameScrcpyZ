@@ -446,3 +446,40 @@ TEST_CASE("reports are saved one per run and listed newest first")
     CHECK(syncReportFileName(QStringLiteral("../evil"), 1795817600) ==
           QStringLiteral("___evil-20261127-221320.json"));
 }
+
+TEST_CASE("pruning reports keeps the newest and never the one just written")
+{
+    QTemporaryDir logs;
+    REQUIRE(logs.isValid());
+    const std::filesystem::path folder(logs.path().toStdWString());
+    const std::filesystem::path logFolder = folder / L"logs";
+
+    SyncPair pair;
+    pair.id = QStringLiteral("p-1");
+    const SyncRunResult empty;
+    QString problem;
+    // Four runs, one minute apart, so the names sort the way the runs happened.
+    for (int run = 0; run < 4; ++run) {
+        const std::int64_t startedAt = 1795817600 + 60 * run;
+        REQUIRE(saveSyncReport(logFolder, makeSyncReport(pair, startedAt, empty, startedAt + 10), &problem));
+    }
+    REQUIRE(listSyncReports(logFolder, QStringLiteral("p-1")).size() == 4);
+
+    CHECK(pruneSyncReports(logFolder, QStringLiteral("p-1"), 2) == 2);
+    const QStringList kept = listSyncReports(logFolder, QStringLiteral("p-1"));
+    REQUIRE(kept.size() == 2);
+    CHECK(kept[0] == QStringLiteral("p-1-20261127-221620.json"));
+    CHECK(kept[1] == QStringLiteral("p-1-20261127-221520.json"));
+
+    // Keeping more than there is removes nothing, and a second pass is not allowed to creep.
+    CHECK(pruneSyncReports(logFolder, QStringLiteral("p-1"), 10) == 0);
+    CHECK(pruneSyncReports(logFolder, QStringLiteral("p-1"), 2) == 0);
+    // Another pair's reports are not touched by this pair's housekeeping.
+    REQUIRE(saveSyncReport(logFolder, makeSyncReport(SyncPair{.id = QStringLiteral("p-2")}, 1795817600,
+                                                     empty, 1795817610),
+                           &problem));
+    CHECK(pruneSyncReports(logFolder, QStringLiteral("p-1"), 1) == 1);
+    CHECK(listSyncReports(logFolder, QStringLiteral("p-2")).size() == 1);
+    // A missing log folder is nothing to do, not a failure.
+    CHECK(pruneSyncReports(folder / L"nothing", QStringLiteral("p-1"), 1) == 0);
+}

@@ -339,6 +339,20 @@ Item {
                 MenuSeparator {
                 }
                 MenuItem {
+                    objectName: "filesSyncThisFolder"
+                    iconName: "sync"
+                    text: qsTr("Sync this folder…")
+                    description: qsTr("Keep it in step with a folder on this computer")
+                    enabled: page.files.online
+                    onTriggered: {
+                        syncPairDialog.presetSerial = page.serial
+                        syncPairDialog.presetRemote = page.files.folder
+                        syncPairDialog.start()
+                    }
+                }
+                MenuSeparator {
+                }
+                MenuItem {
                     objectName: "filesFavoriteToggle"
                     iconName: "star"
                     text: FileBookmarks.contains(page.files.folder) ? qsTr("Remove from favorites")
@@ -1644,6 +1658,19 @@ Item {
         onAccepted: {
             if (page.files.downloadSelected(downloadPicker.selectedFolder) > 0)
                 page.transfersOpen = true
+        }
+    }
+
+    // Opened from the folder menu with this pane's phone and folder already filled in, so the only
+    // question left is which folder on this computer to keep in step with.
+    FolderSyncDialog {
+        id: syncPairDialog
+
+        onAdded: function (message) {
+            if (message === "")
+                notice.show(qsTr("Folder pair added"), "ok")
+            else
+                notice.show(message, "warn")
         }
     }
 

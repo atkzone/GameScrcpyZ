@@ -7567,6 +7567,18 @@
         <source>Download to</source>
         <translation>下载到</translation>
     </message>
+    <message>
+        <source>Sync this folder…</source>
+        <translation>同步这个文件夹…</translation>
+    </message>
+    <message>
+        <source>Keep it in step with a folder on this computer</source>
+        <translation>和电脑上的一个文件夹保持一致</translation>
+    </message>
+    <message>
+        <source>Folder pair added</source>
+        <translation>已添加同步组</translation>
+    </message>
 </context>
 <context>
     <name>FolderSetting</name>
@@ -7751,6 +7763,50 @@
     <message>
         <source>A pair is one folder here and one folder on the phone. Once it is set up, Sync copies what changed on either side.</source>
         <translation>一组就是电脑上一个文件夹加手机上一个文件夹。建好以后，同步会把两边改过的东西拷到对面。</translation>
+    </message>
+    <message>
+        <source>Sync options</source>
+        <translation>同步选项</translation>
+    </message>
+    <message>
+        <source>How much history to keep, how long to wait for a busy file</source>
+        <translation>保留多少历史、等占用文件多久</translation>
+    </message>
+    <message>
+        <source>Past runs</source>
+        <translation>以前的运行</translation>
+    </message>
+    <message>
+        <source>Reports kept for each pair</source>
+        <translation>每组保留的报告份数</translation>
+    </message>
+    <message>
+        <source>Older runs are deleted after the next sync, newest first out.</source>
+        <translation>更早的运行会在下次同步后被删掉，最新的先留下。</translation>
+    </message>
+    <message>
+        <source>Tries before a file open elsewhere is skipped</source>
+        <translation>文件被别的程序占着时重试几次</translation>
+    </message>
+    <message>
+        <source>Once, no waiting</source>
+        <translation>只试一次，不等</translation>
+    </message>
+    <message>
+        <source>Days the quarantine keeps deleted files</source>
+        <translation>隔离区保留删除文件的天数</translation>
+    </message>
+    <message>
+        <source>Keep until removed by hand</source>
+        <translation>一直留着，直到手动清理</translation>
+    </message>
+    <message>
+        <source>Only this computer&apos;s side of the quarantine is cleaned; the phone&apos;s copy is left alone.</source>
+        <translation>只清理电脑这一侧的隔离区，手机上的那份不动。</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>完成</translation>
     </message>
 </context>
 <context>

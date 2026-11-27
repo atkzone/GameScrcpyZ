@@ -2,6 +2,7 @@
 
 #include <gs/adb/ShellProtocol.h>
 
+#include <QDate>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -12,9 +13,9 @@
 #include <QSaveFile>
 #include <QStringView>
 
+#include <algorithm>
 #include <set>
 #include <utility>
-
 namespace gs::app {
 
 namespace {
@@ -27,6 +28,18 @@ constexpr qsizetype kMostPairId = 64;
 QString quotedRemote(const QString& path)
 {
     return QString::fromStdString(adb::shellQuote(path.toStdString()));
+}
+
+// A file written before these knobs existed has no `tuning` object at all, so every key falls back to
+// the default instead of being required. The result is cleaned, so a hand-edited 5000 becomes 200
+// rather than a reason to refuse the whole file.
+SyncTuning readTuning(const QJsonObject& stored)
+{
+    SyncTuning tuning;
+    tuning.keepReports = stored.value(QStringLiteral("keepReports")).toInt(tuning.keepReports);
+    tuning.lockRetries = stored.value(QStringLiteral("lockRetries")).toInt(tuning.lockRetries);
+    tuning.quarantineDays = stored.value(QStringLiteral("quarantineDays")).toInt(tuning.quarantineDays);
+    return cleanSyncTuning(tuning);
 }
 
 bool matchSegment(QStringView pattern, QStringView text)
@@ -309,6 +322,7 @@ FolderSyncConfig parseFolderSyncConfig(const QByteArray& json, QString* problem)
         }
         config.pairs.push_back(std::move(pair));
     }
+    config.tuning = readTuning(root.value(QStringLiteral("tuning")).toObject());
     return config;
 }
 
@@ -341,6 +355,11 @@ QByteArray writeFolderSyncConfig(const FolderSyncConfig& config)
     root.insert(QStringLiteral("format"), QLatin1String(kFormat));
     root.insert(QStringLiteral("version"), kVersion);
     root.insert(QStringLiteral("pairs"), pairs);
+    QJsonObject tuning;
+    tuning.insert(QStringLiteral("keepReports"), config.tuning.keepReports);
+    tuning.insert(QStringLiteral("lockRetries"), config.tuning.lockRetries);
+    tuning.insert(QStringLiteral("quarantineDays"), config.tuning.quarantineDays);
+    root.insert(QStringLiteral("tuning"), tuning);
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 
@@ -466,6 +485,41 @@ QString syncTrashFolder(std::int64_t when)
 QString syncTrashPath(const QString& rel, std::int64_t when)
 {
     return syncTrashFolder(when) + u'/' + rel;
+}
+
+SyncTuning cleanSyncTuning(SyncTuning tuning) noexcept
+{
+    tuning.keepReports = std::clamp(tuning.keepReports, 1, kMostKeptReports);
+    tuning.lockRetries = std::clamp(tuning.lockRetries, 0, kMostLockRetries);
+    tuning.quarantineDays = std::clamp(tuning.quarantineDays, 0, kMostQuarantineDays);
+    return tuning;
+}
+
+int pruneSyncTrash(const std::filesystem::path& localRoot, int keepDays, std::int64_t now)
+{
+    if (keepDays <= 0) {
+        return 0;
+    }
+    const std::filesystem::path trash = localRoot / L".gamescrcpy-sync" / L"trash";
+    QDir folder(QString::fromStdWString(trash.wstring()));
+    if (!folder.exists()) {
+        return 0;
+    }
+    // Keeping three days means today and the two before it, so the cutoff day itself goes.
+    const QDate cutoff = QDateTime::fromSecsSinceEpoch(now).toUTC().date().addDays(-keepDays);
+    int removed = 0;
+    for (const QString& name : folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        const QDate day = QDate::fromString(name, QStringLiteral("yyyyMMdd"));
+        // Only folders this program named: anything else in the trash is the user's own doing.
+        if (!day.isValid() || day > cutoff) {
+            continue;
+        }
+        QDir stale(folder.filePath(name));
+        if (stale.removeRecursively()) {
+            ++removed;
+        }
+    }
+    return removed;
 }
 
 }
