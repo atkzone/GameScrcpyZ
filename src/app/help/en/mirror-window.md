@@ -17,6 +17,21 @@ While key mapping is off, the window works like a touch screen:
 
 While key mapping is on, the keys of the profile in use play the game instead. See [Profiles and sharing](help:profiles) and [The key mapping editor](help:keymap-editor).
 
+A mouse button works as a shortcut too. In **Settings > Keyboard shortcuts**, pick a command, click its key box, then press the left, middle or right button, or a side button (X1, X2). The same button can also be split into a **click** and a **hold**; a hold means pressing for a while (0.35 seconds by default, and that can be changed).
+
+- It works only in GameScrcpy's own windows and never takes the button from another program. X1 and X2 mean back and forward in a browser; bound to another command here, they only do that here.
+- When the profile in use binds the same mouse button, the profile goes first: the game gets the press before the shortcut does.
+- To undo it, bind the row again on the shortcuts page, or choose **Restore all defaults** at the top right.
+
+## Screen off and on
+
+While mirroring you can let the phone's own screen go dark; the picture here keeps coming and stays usable, which saves power and keeps the screen private.
+
+- With **Settings > Mirroring & quality > Turn the phone's screen off while mirroring** on, the screen goes dark once the picture arrives.
+- Double-tap the picture to switch it either way. By default anywhere on the picture counts; the setting can also limit it to the black bars, require <kbd>Ctrl</kbd>, or turn it off.
+- The :power: power button on the toolbar does the same; after you light the screen by hand, this session stops switching it off on its own.
+- Waking the phone shows its lock screen. Unlock it on the phone with your password or face; GameScrcpy does not unlock it for you.
+
 ## Show the toolbar
 
 By default the toolbar is pinned in a bar above the picture, with the phone, profile and frame rate on its right. You can change this in **Settings > Mirroring & quality > Display > Toolbar**:
@@ -50,6 +65,8 @@ From left to right. When the window is narrow, some buttons move into **More**.
 ## Status capsule
 
 The capsule in the bottom right corner shows the frame rate, the delay and the connection. Click it to show the diagnostics overlay; right-click it to choose when it shows: **Automatic**, **Always shown** or **Hidden**. Automatic shows it for a few seconds when something changes, and keeps it while there is a problem.
+
+When this phone has a pair switched on for [folder sync](help:folder-sync), a :sync: button joins the end of the capsule. One click runs every pair of this phone and reports back in a toast.
 
 ## Key hints
 

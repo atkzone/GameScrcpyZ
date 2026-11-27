@@ -1,5 +1,6 @@
 #include "FolderSyncBatch.h"
 
+#include <QCoreApplication>
 #include <QSet>
 
 namespace gs::app {
@@ -45,9 +46,10 @@ SyncBatchPlan planSyncBatch(const FolderSyncConfig& config, const QStringList& r
     }
 
     if (!plan.rejected.isEmpty()) {
-        plan.problem = QStringLiteral("%1 requested pair(s) cannot run").arg(plan.rejected.size());
+        plan.problem = QCoreApplication::translate("FolderSyncService", "%1 requested pair(s) cannot run")
+                           .arg(plan.rejected.size());
     } else if (plan.ids.isEmpty()) {
-        plan.problem = QStringLiteral("nothing to sync");
+        plan.problem = QCoreApplication::translate("FolderSyncService", "nothing to sync");
     }
     return plan;
 }
@@ -56,7 +58,7 @@ SyncBatchPlan planDeviceSyncBatch(const FolderSyncConfig& config, const QString&
 {
     SyncBatchPlan plan;
     if (serial.isEmpty()) {
-        plan.problem = QStringLiteral("no phone");
+        plan.problem = QCoreApplication::translate("FolderSyncService", "no phone");
         return plan;
     }
     int matching = 0;
@@ -70,8 +72,10 @@ SyncBatchPlan planDeviceSyncBatch(const FolderSyncConfig& config, const QString&
         }
     }
     if (plan.ids.isEmpty()) {
-        plan.problem = matching == 0 ? QStringLiteral("this phone has no sync pairs")
-                                     : QStringLiteral("every pair of this phone is switched off");
+        plan.problem =
+            matching == 0
+                ? QCoreApplication::translate("FolderSyncService", "this phone has no sync pairs")
+                : QCoreApplication::translate("FolderSyncService", "every pair of this phone is switched off");
     }
     return plan;
 }

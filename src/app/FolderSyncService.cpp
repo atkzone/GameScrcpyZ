@@ -239,19 +239,19 @@ QString FolderSyncService::addPair(const QString& local, const QString& remote, 
                                    const QString& serial)
 {
     if (serial.trimmed().isEmpty()) {
-        return QStringLiteral("no phone is chosen");
+        return tr("no phone is chosen");
     }
     const std::optional<QString> localRoot = cleanSyncLocalRoot(local);
     if (!localRoot) {
-        return QStringLiteral("the local folder is not a full path");
+        return tr("the local folder is not a full path");
     }
     std::error_code error;
     if (!std::filesystem::is_directory(std::filesystem::path(localRoot->toStdWString()), error)) {
-        return QStringLiteral("the local folder does not exist");
+        return tr("the local folder does not exist");
     }
     const std::optional<QString> remoteRoot = cleanSyncRemoteRoot(remote);
     if (!remoteRoot) {
-        return QStringLiteral("the phone folder must be under /sdcard");
+        return tr("the phone folder must be under /sdcard");
     }
 
     QString label = name.trimmed();
@@ -263,7 +263,7 @@ QString FolderSyncService::addPair(const QString& local, const QString& remote, 
         std::lock_guard lock(m_mutex);
         for (const SyncPair& pair : m_config.pairs) {
             if (pair.serial == serial && pair.local == *localRoot && pair.remote == *remoteRoot) {
-                return QStringLiteral("this pair is already set up");
+                return tr("this pair is already set up");
             }
         }
         SyncPair pair;

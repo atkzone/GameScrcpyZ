@@ -77,6 +77,26 @@
           }
         },
         {
+          "slug": "files",
+          "icon": "folder-open",
+          "tile": "azure",
+          "title": { "en": "Files on the phone", "zh_CN": "手机上的文件" },
+          "summary": {
+            "en": "Favorites, tabs and two panes, and the way into Android/data without root.",
+            "zh_CN": "收藏夹、标签与分栏，还有不用 root 进 Android/data 的路子。"
+          }
+        },
+        {
+          "slug": "folder-sync",
+          "icon": "sync",
+          "tile": "teal",
+          "title": { "en": "Folder sync", "zh_CN": "文件夹同步" },
+          "summary": {
+            "en": "Keep a folder here and a folder on the phone in step: what goes up and down, conflicts and the quarantine.",
+            "zh_CN": "让电脑和手机上的两个文件夹保持一致：什么会传、冲突怎么留、删掉的文件去哪了。"
+          }
+        },
+        {
           "slug": "scripts",
           "icon": "code-xml",
           "tile": "rose",

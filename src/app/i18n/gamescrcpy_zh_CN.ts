@@ -7576,6 +7576,184 @@
     </message>
 </context>
 <context>
+    <name>FolderSyncDialog</name>
+    <message>
+        <source>Add a folder pair</source>
+        <translation>添加同步组</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>添加</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Phone</source>
+        <translation>手机</translation>
+    </message>
+    <message>
+        <source>No phone is connected</source>
+        <translation>没有已连接的手机</translation>
+    </message>
+    <message>
+        <source>Connect or pair a phone in Devices first; a pair belongs to one phone.</source>
+        <translation>先在“设备”页连上或配对一台手机；一组只属于一台手机。</translation>
+    </message>
+    <message>
+        <source>Folder on this computer</source>
+        <translation>电脑上的文件夹</translation>
+    </message>
+    <message>
+        <source>Choose a folder</source>
+        <translation>选择文件夹</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>选择</translation>
+    </message>
+    <message>
+        <source>Folder on the phone</source>
+        <translation>手机上的文件夹</translation>
+    </message>
+    <message>
+        <source>Name (optional)</source>
+        <translation>名称（可选）</translation>
+    </message>
+    <message>
+        <source>Pictures</source>
+        <translation>图片</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <source>Choose the folder to keep in step</source>
+        <translation>选出要保持一致的那个文件夹</translation>
+    </message>
+    <message>
+        <source>Both sides are kept in step. A file deleted on one side is moved into .gamescrcpy-sync inside the folder rather than lost.</source>
+        <translation>两边保持一致。某一边删掉的文件会挪进文件夹里的 .gamescrcpy-sync，而不是直接消失。</translation>
+    </message>
+</context>
+<context>
+    <name>FolderSyncPage</name>
+    <message>
+        <source>Tick at least one folder pair first</source>
+        <translation>先勾上至少一组</translation>
+    </message>
+    <message>
+        <source>Folder sync</source>
+        <translation>文件夹同步</translation>
+    </message>
+    <message>
+        <source>Sync selected</source>
+        <translation>同步所选</translation>
+    </message>
+    <message>
+        <source>Run every ticked pair, one after another</source>
+        <translation>把勾上的组一个一个跑一遍</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <source>Stop the pair that is running</source>
+        <translation>停掉正在跑的这一组</translation>
+    </message>
+    <message>
+        <source>Add pair</source>
+        <translation>添加组</translation>
+    </message>
+    <message>
+        <source>The folder list cannot be read</source>
+        <translation>读不出组列表</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <source>Syncing %1</source>
+        <translation>正在同步 %1</translation>
+    </message>
+    <message>
+        <source>%1 more waiting</source>
+        <translation>还有 %1 个在等</translation>
+    </message>
+    <message>
+        <source>Reading both sides, then copying what changed</source>
+        <translation>先读两边，再把变了的部分拷过去</translation>
+    </message>
+    <message>
+        <source>No folder pairs yet</source>
+        <translation>还没有同步组</translation>
+    </message>
+    <message>
+        <source>Add the first pair</source>
+        <translation>添加第一组</translation>
+    </message>
+    <message>
+        <source>Switched off</source>
+        <translation>已关闭</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>详情</translation>
+    </message>
+    <message>
+        <source>Up</source>
+        <translation>上传</translation>
+    </message>
+    <message>
+        <source>Down</source>
+        <translation>下载</translation>
+    </message>
+    <message>
+        <source>Deleted</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>Conflicts</source>
+        <translation>冲突</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <source>Locked</source>
+        <translation>占用</translation>
+    </message>
+    <message>
+        <source>No run yet. Sync to see what would change and what did.</source>
+        <translation>还没跑过。同步一次就能看到会变什么、变了什么。</translation>
+    </message>
+    <message>
+        <source>Sync this pair</source>
+        <translation>同步这一组</translation>
+    </message>
+    <message>
+        <source>Include in Sync all</source>
+        <translation>参与全部同步</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
+    </message>
+    <message>
+        <source>Pair added</source>
+        <translation>已添加</translation>
+    </message>
+    <message>
+        <source>A pair is one folder here and one folder on the phone. Once it is set up, Sync copies what changed on either side.</source>
+        <translation>一组就是电脑上一个文件夹加手机上一个文件夹。建好以后，同步会把两边改过的东西拷到对面。</translation>
+    </message>
+</context>
+<context>
     <name>GamepadPassthrough</name>
     <message>
         <source>Xbox Wireless Controller</source>
@@ -10615,6 +10793,10 @@
         <source>Zip archives (*.zip)</source>
         <translation>Zip 压缩包 (*.zip)</translation>
     </message>
+    <message>
+        <source>Sync</source>
+        <translation>同步</translation>
+    </message>
 </context>
 <context>
     <name>MaterialsList</name>
@@ -11458,6 +11640,10 @@
     <message>
         <source>You are closing the window while %1 has changes that are not saved.</source>
         <translation>正在关闭窗口，%1 还有没保存的改动。</translation>
+    </message>
+    <message>
+        <source>Syncing this phone&apos;s folder pairs</source>
+        <translation>正在同步这台手机的文件夹组</translation>
     </message>
 </context>
 <context>
@@ -23040,6 +23226,49 @@
     <message>
         <source>No free name is left for %1</source>
         <translation>找不到可用的名字来保存 %1</translation>
+    </message>
+</context>
+<context>
+    <name>gs::app::FolderSyncService</name>
+    <message>
+        <source>no phone is chosen</source>
+        <translation>没有选择手机</translation>
+    </message>
+    <message>
+        <source>the local folder is not a full path</source>
+        <translation>电脑上的文件夹不是完整路径</translation>
+    </message>
+    <message>
+        <source>the local folder does not exist</source>
+        <translation>电脑上的文件夹不存在</translation>
+    </message>
+    <message>
+        <source>the phone folder must be under /sdcard</source>
+        <translation>手机上的文件夹必须在 /sdcard 下面</translation>
+    </message>
+    <message>
+        <source>this pair is already set up</source>
+        <translation>这一组已经加过了</translation>
+    </message>
+    <message>
+        <source>%1 requested pair(s) cannot run</source>
+        <translation>有 %1 组不能跑</translation>
+    </message>
+    <message>
+        <source>nothing to sync</source>
+        <translation>没有可同步的组</translation>
+    </message>
+    <message>
+        <source>no phone</source>
+        <translation>没有手机</translation>
+    </message>
+    <message>
+        <source>this phone has no sync pairs</source>
+        <translation>这台手机还没有同步组</translation>
+    </message>
+    <message>
+        <source>every pair of this phone is switched off</source>
+        <translation>这台手机的组全都关着</translation>
     </message>
 </context>
 <context>

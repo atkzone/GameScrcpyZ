@@ -1,0 +1,69 @@
+The "Sync" page keeps one folder on this computer and one folder on the phone in step. Screenshots, recordings, saves and your own material live happily on both sides.
+
+One pair is one phone, one folder here and one folder there.
+
+## Making a pair
+
+Choose "Add pair" at the top right, then:
+
+- **Phone**: only phones that are already connected are listed, and a pair belongs to one phone.
+- **Folder on this computer**: choose a folder here.
+- **Folder on the phone**: type the path, such as `/sdcard/DCIM/Screenshots`. It has to be under `/sdcard`.
+- **Name**: optional; the folder's own name is used when left empty.
+
+The same phone with the same two folders is not added twice.
+
+## Running it
+
+- Tick the pairs on the left and choose "Sync selected"; they run **one after another**, never at once. Tick all of them to run everything.
+- For one pair only, select it and choose "Sync this pair" in the details.
+- "Include in Sync all" decides whether the capsule button in the mirror window picks this pair up; a pair switched off there still runs when you tick it by hand.
+- "Stop" ends the pair in flight only; the ones behind it still run.
+- Choosing Sync again for a pair that is running does nothing.
+
+When it finishes the details show counts and every line:
+
+| Count | What it means |
+|---|---|
+| Up | New on the phone, or a newer version was sent there. |
+| Down | New here, or a newer version came back. |
+| Deleted | Entries removed on both sides. |
+| Conflicts | Changed on both sides; both copies are kept. |
+| Failed | This one did not go through; the line below says why. |
+| Locked | Another program has the file open; it was retried and skipped this time. |
+
+Each line names one file, what was done and how it ended. A run longer than 2000 lines keeps the first 2000; the counts above still cover everything.
+
+## Conflicts
+
+When both sides changed the same file, both copies stay:
+
+- The phone's version lands here with `.sync-conflict-remote-<time>` added to its name, so `note.txt` becomes `note.sync-conflict-remote-20261127-221530.txt`.
+- This computer's version goes back to the phone under the original name.
+
+The next run does not argue about the same file again. Keep the copy you want and delete the other.
+
+## Deleting
+
+This is sync, not mirroring. A deleted file does not vanish from the other side; it moves into a quarantine folder inside the folder here:
+
+```
+<folder here>\.gamescrcpy-sync\trash\<date>\<the old relative path>
+```
+
+Empty it yourself once you are sure. Nothing is deleted automatically. So when a file seems to be missing after a sync, look in the quarantine first, not in the recycle bin.
+
+## What gets synced
+
+- Everything, by default. The `.gamescrcpy-sync` folder is always left out, so the quarantine and the lock never sync.
+- Only size and modified time are compared, with a two-second slack, and file contents are never read; that keeps a scan of large files quick.
+- A folder is followed 32 levels down and up to 200,000 entries; past that it stops and says so rather than grinding on.
+- Permissions and modified times travel with the file. A failed attribute is noted and does not count as a failed file.
+
+## The button in the mirror window
+
+While mirroring, the status capsule at the bottom right ends with a sync icon, shown only when **this phone has a pair that is switched on**. One click runs every pair of this phone and reports back in a toast. For the line-by-line result, use the Sync page.
+
+## Where the report goes
+
+Each run writes a report under `%APPDATA%\GameScrcpy\folder-sync\logs\`, named after the pair and the time it started; the portable build keeps it in `data` next to the program. `folder-sync.json` holds the pairs, and the folder next to it holds the baselines. Deleting a baseline makes the next run look at both sides afresh, at the cost of copying once more.

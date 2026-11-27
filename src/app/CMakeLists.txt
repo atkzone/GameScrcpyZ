@@ -539,6 +539,8 @@ qt_add_resources(gs_help_articles "help_articles"
         help/en/extension-features.md
         help/en/extensions.md
         help/en/faq.md
+        help/en/files.md
+        help/en/folder-sync.md
         help/en/keymap-editor.md
         help/en/mirror-window.md
         help/en/profiles.md
@@ -552,6 +554,8 @@ qt_add_resources(gs_help_articles "help_articles"
         help/zh_CN/extension-features.md
         help/zh_CN/extensions.md
         help/zh_CN/faq.md
+        help/zh_CN/files.md
+        help/zh_CN/folder-sync.md
         help/zh_CN/keymap-editor.md
         help/zh_CN/mirror-window.md
         help/zh_CN/profiles.md
