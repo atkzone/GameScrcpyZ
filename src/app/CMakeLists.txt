@@ -378,6 +378,8 @@ qt_add_qml_module(GameScrcpy
         NetAccess.h
         OfflineNetwork.cpp
         OfflineNetwork.h
+        PhoneFileBackend.cpp
+        PhoneFileBackend.h
         PhoneFiles.cpp
         PhoneFiles.h
         PhoneStatus.cpp

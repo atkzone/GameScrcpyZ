@@ -389,7 +389,7 @@ int TransferListModel::active() const
 PhoneFiles::PhoneFiles(adb::AdbClient adb, FileTransfers& transfers, Source source, std::filesystem::path dragFolder,
                        QObject* parent)
     : QObject(parent),
-      m_adb(adb),
+      m_backend(std::move(adb)),
       m_transfers(transfers),
       m_source(std::move(source)),
       m_dragRoot(std::move(dragFolder)),
@@ -438,6 +438,38 @@ QString PhoneFiles::selectedName() const
     return chosen.size() == 1 ? chosen.front().name : QString();
 }
 
+QString PhoneFiles::accessHint(FolderAccess access) const
+{
+    switch (access) {
+    case FolderAccess::Blocked:
+        return tr("This phone does not let adb read this folder. Some ROMs restrict Android/data and "
+                  "Android/obb; the phone's own file manager can still open it.");
+    case FolderAccess::Unknown:
+    case FolderAccess::Allowed:
+    case FolderAccess::Missing:
+    case FolderAccess::Failed:
+        break;
+    }
+    return {};
+}
+
+void PhoneFiles::rememberAccess(FolderAccess access)
+{
+    if (isProtectedFolder(m_folder) && m_source.rememberAccess) {
+        m_source.rememberAccess(m_serial, m_folder, access);
+    }
+    m_alert = accessHint(access);
+}
+
+void PhoneFiles::recallAccess(const QString& folder)
+{
+    m_alert.clear();
+    if (m_serial.isEmpty() || !m_source.knownAccess) {
+        return;
+    }
+    m_alert = accessHint(m_source.knownAccess(m_serial, folder));
+}
+
 double PhoneFiles::dragDone() const
 {
     double done = 0;
@@ -465,6 +497,7 @@ void PhoneFiles::open(const QString& serial)
         ++m_generation;
         m_loading = false;
         m_relist = false;
+        recallAccess(m_folder);
         m_model.reset(m_folder, {});
         m_transferModel.reset(serial.isEmpty() ? std::vector<TransferJob>() : m_transfers.jobs(serial));
         emit openedChanged();
@@ -491,6 +524,7 @@ void PhoneFiles::openFolder(const QString& path)
     m_restoreHops = 0;
     m_folder = *folder;
     m_listProblem.clear();
+    recallAccess(m_folder);
     m_model.reset(m_folder, {});
     emit folderChanged();
     list(true);
@@ -564,8 +598,8 @@ bool PhoneFiles::makeFolder(const QString& name)
     }
     const std::string path = remoteChild(m_folder, chosen).toStdString();
     operate(
-        [path](const adb::AdbClient& client, const std::string& phone) {
-            return client.makeFolders(phone, std::vector<std::string>{path});
+        [path](const AdbFileBackend& backend, const std::string& phone) {
+            return backend.mkdirs(phone, std::vector<std::string>{path});
         },
         tr("Made the folder %1").arg(chosen),
         [chosen](const QString& detail) { return tr("Could not make the folder %1: %2").arg(chosen, detail); });
@@ -587,8 +621,8 @@ bool PhoneFiles::rename(const QString& from, const QString& to)
     const std::string source = remoteChild(m_folder, from).toStdString();
     const std::string target = remoteChild(m_folder, chosen).toStdString();
     operate(
-        [source, target](const adb::AdbClient& client, const std::string& phone) {
-            return client.renamePath(phone, source, target);
+        [source, target](const AdbFileBackend& backend, const std::string& phone) {
+            return backend.rename(phone, source, target);
         },
         tr("Renamed %1 to %2").arg(from, chosen),
         [from](const QString& detail) { return tr("Could not rename %1: %2").arg(from, detail); });
@@ -607,9 +641,12 @@ bool PhoneFiles::removeSelected()
         paths.push_back(remoteChild(m_folder, name).toStdString());
     }
     const auto count = static_cast<int>(names.size());
-    operate([paths](const adb::AdbClient& client, const std::string& phone) { return client.removePaths(phone, paths); },
-            tr("Deleted %n item(s)", "", count),
-            [](const QString& detail) { return tr("Could not delete: %1").arg(detail); });
+    operate(
+        [paths](const AdbFileBackend& backend, const std::string& phone) {
+            return backend.remove(phone, paths);
+        },
+        tr("Deleted %n item(s)", "", count),
+        [](const QString& detail) { return tr("Could not delete: %1").arg(detail); });
     return true;
 }
 
@@ -785,10 +822,11 @@ void PhoneFiles::list(bool force)
     m_loading = true;
     m_relist = false;
     const quint64 generation = ++m_generation;
-    const std::string serial = m_serial.toStdString();
-    const std::string folder = m_folder.toStdString();
+    const QString serial = m_serial;
+    const QString folder = m_folder;
     post([this, generation, serial, folder] {
-        adb::AdbResult<std::vector<adb::RemoteEntry>> result = m_adb.list(serial, folder);
+        adb::AdbResult<std::vector<adb::RemoteEntry>> result = m_backend.list(serial.toStdString(),
+                                                                             folder.toStdString());
         QMetaObject::invokeMethod(
             this, [this, generation, result = std::move(result)]() mutable { listed(generation, std::move(result)); },
             Qt::QueuedConnection);
@@ -816,6 +854,7 @@ void PhoneFiles::listed(quint64 generation, adb::AdbResult<std::vector<adb::Remo
         m_listProblem.clear();
         m_restoring = false;
         m_restoreHops = 0;
+        rememberAccess(FolderAccess::Allowed);
         if (m_source.rememberFolder) {
             m_source.rememberFolder(m_serial, m_folder);
         }
@@ -826,11 +865,13 @@ void PhoneFiles::listed(quint64 generation, adb::AdbResult<std::vector<adb::Remo
         if (parent == m_folder) {
             m_restoring = false;
             m_listProblem = QString::fromStdString(result.error().message);
+            rememberAccess(classifyListing(m_folder, false, m_listProblem));
             m_model.reset(m_folder, {});
         } else {
             m_folder = parent;
             m_model.reset(m_folder, {});
             m_listProblem.clear();
+            recallAccess(m_folder);
             emit folderChanged();
             if (m_restoreHops == 1) {
                 emit notice(tr("Folder no longer exists"), QStringLiteral("warn"));
@@ -842,6 +883,7 @@ void PhoneFiles::listed(quint64 generation, adb::AdbResult<std::vector<adb::Remo
     } else {
         m_restoring = false;
         m_listProblem = QString::fromStdString(result.error().message);
+        rememberAccess(classifyListing(m_folder, false, m_listProblem));
         m_model.reset(m_folder, {});
     }
     emit stateChanged();
@@ -851,14 +893,14 @@ void PhoneFiles::listed(quint64 generation, adb::AdbResult<std::vector<adb::Remo
     }
 }
 
-void PhoneFiles::operate(std::function<adb::AdbResult<void>(const adb::AdbClient&, const std::string&)> operation,
+void PhoneFiles::operate(std::function<adb::AdbResult<void>(const AdbFileBackend&, const std::string&)> operation,
                          const QString& success, std::function<QString(const QString&)> failure)
 {
     ++m_busy;
     emit stateChanged();
     const QString serial = m_serial;
     post([this, serial, operation = std::move(operation), success, failure = std::move(failure)] {
-        const adb::AdbResult<void> result = operation(m_adb, serial.toStdString());
+        const adb::AdbResult<void> result = operation(m_backend, serial.toStdString());
         const bool ok = result.has_value();
         const QString text = ok ? success : failure(QString::fromStdString(result.error().message));
         QMetaObject::invokeMethod(this, [this, serial, ok, text] { operated(serial, ok, text); }, Qt::QueuedConnection);

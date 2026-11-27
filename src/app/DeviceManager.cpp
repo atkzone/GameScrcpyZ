@@ -548,6 +548,14 @@ DeviceManager::DeviceManager(adb::AdbClient adb, std::filesystem::path adbExecut
                 },
             .rememberFolder = [this](const QString& serial, const QString& folder) {
                 m_bookmarks->rememberFolder(serial, folder);
+            },
+            // What this phone said about Android/data before. Shared by both panes: the phone
+            // answers per folder, not per pane.
+            .knownAccess = [this](const QString& serial, const QString& folder) {
+                return m_access.get(serial, folder);
+            },
+            .rememberAccess = [this](const QString& serial, const QString& folder, FolderAccess access) {
+                m_access.put(serial, folder, access);
             }};
     };
     const std::filesystem::path dragRoot =

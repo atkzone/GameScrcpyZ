@@ -35,3 +35,5 @@ Desktop.ini
 # ---- Logs and local user data ----
 *.log
 userdata.ini
+
+/.workbuddy/

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FileTransfers.h"
+#include "PhoneFileBackend.h"
 
 #include <gs/adb/AdbClient.h>
 
@@ -154,6 +155,9 @@ class PhoneFiles final : public QObject
     Q_PROPERTY(bool loading READ loading NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool busy READ busy NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString problem READ problem NOTIFY stateChanged FINAL)
+    // A specific explanation for the current folder, shown instead of the generic problem. Empty
+    // unless the phone refused a folder that scoped storage protects.
+    Q_PROPERTY(QString alert READ alert NOTIFY stateChanged FINAL)
     Q_PROPERTY(int itemCount READ itemCount NOTIFY stateChanged FINAL)
     Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged FINAL)
     Q_PROPERTY(double selectedBytes READ selectedBytes NOTIFY selectionChanged FINAL)
@@ -180,6 +184,10 @@ public:
         std::function<QString(const QString& serial)> lastFolder;
         // Told after every successful listing, so the page can come back to it next time.
         std::function<void(const QString& serial, const QString& folder)> rememberFolder;
+        // What this phone said about a protected folder before, so a refusal can be explained before
+        // the listing even comes back. Both are optional; without them the page still works.
+        std::function<FolderAccess(const QString& serial, const QString& folder)> knownAccess;
+        std::function<void(const QString& serial, const QString& folder, FolderAccess)> rememberAccess;
     };
 
     PhoneFiles(adb::AdbClient adb, FileTransfers& transfers, Source source, std::filesystem::path dragFolder,
@@ -204,6 +212,7 @@ public:
     [[nodiscard]] bool loading() const noexcept { return m_loading; }
     [[nodiscard]] bool busy() const noexcept { return m_busy > 0; }
     [[nodiscard]] QString problem() const;
+    [[nodiscard]] const QString& alert() const noexcept { return m_alert; }
     [[nodiscard]] int itemCount() const { return m_model.rowCount(); }
     [[nodiscard]] int selectedCount() const { return static_cast<int>(m_model.selected().size()); }
     [[nodiscard]] double selectedBytes() const { return static_cast<double>(m_model.selectedBytes()); }
@@ -257,15 +266,20 @@ private:
     void work(const std::stop_token& stop);
     void list(bool force);
     void listed(quint64 generation, adb::AdbResult<std::vector<adb::RemoteEntry>> result);
-    void operate(std::function<adb::AdbResult<void>(const adb::AdbClient&, const std::string&)> operation,
+    void operate(std::function<adb::AdbResult<void>(const AdbFileBackend&, const std::string&)> operation,
                  const QString& success, std::function<QString(const QString&)> failure);
     void operated(const QString& serial, bool ok, const QString& text);
+    // Why a folder could not be read, in the user's words, or empty when there is nothing worth
+    // saying beyond the generic problem line.
+    [[nodiscard]] QString accessHint(FolderAccess access) const;
+    void rememberAccess(FolderAccess access);
+    void recallAccess(const QString& folder);
     void transferUpdated(const QVariantMap& job);
     void dragUpdated(const TransferJob& job);
     void resetDrag();
     void cleanDragFolders() const;
 
-    const adb::AdbClient m_adb;
+    const AdbFileBackend m_backend;
     FileTransfers& m_transfers;
     Source m_source;
     std::filesystem::path m_dragRoot;
@@ -283,6 +297,7 @@ private:
     bool m_restoring = false;
     int m_restoreHops = 0;
     QString m_listProblem;
+    QString m_alert;
     int m_busy = 0;
     int m_dragPhase = kDragIdle;
     quint64 m_dragNumber = 0;

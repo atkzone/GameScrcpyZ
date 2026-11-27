@@ -11,6 +11,7 @@
 #include "FileTransfers.h"
 #include "FilterBudget.h"
 #include "LatencyMeter.h"
+#include "PhoneFileBackend.h"
 #include "PictureTouch.h"
 #include "ProvidedDevice.h"
 #include "ScriptWorkbenchConsole.h"
@@ -900,6 +901,8 @@ private:
     // The second pane of the split view. Made up front so turning the split on does not have to
     // build a back end while the user is waiting.
     std::unique_ptr<PhoneFiles> m_filesSecond;
+    // Remembers which phones refused Android/data, so the files page can say so before listing.
+    FileAccessMemo m_access;
     std::map<QString, DropFeedback> m_drops;
     std::map<QString, std::jthread> m_wirelessCalls;
     std::map<std::string, QString, std::less<>> m_moduleTroubles;

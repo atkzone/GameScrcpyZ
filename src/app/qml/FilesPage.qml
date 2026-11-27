@@ -308,6 +308,37 @@ Item {
                 y: moreButton.height + Theme.space.xs
 
                 MenuItem {
+                    objectName: "filesGoStorage"
+                    iconName: "smartphone"
+                    text: qsTr("Phone storage")
+                    enabled: page.files.online
+                    onTriggered: page.files.openFolder("/sdcard")
+                }
+                MenuItem {
+                    objectName: "filesGoAndroidData"
+                    iconName: "folder-open"
+                    text: "Android/data"
+                    description: qsTr("Game saves and files apps keep for themselves")
+                    enabled: page.files.online
+                    onTriggered: page.files.openFolder("/sdcard/Android/data")
+                }
+                MenuItem {
+                    objectName: "filesGoAndroidObb"
+                    iconName: "layers"
+                    text: "Android/obb"
+                    enabled: page.files.online
+                    onTriggered: page.files.openFolder("/sdcard/Android/obb")
+                }
+                MenuItem {
+                    objectName: "filesGoDownload"
+                    iconName: "import"
+                    text: qsTr("Download")
+                    enabled: page.files.online
+                    onTriggered: page.files.openFolder("/sdcard/Download")
+                }
+                MenuSeparator {
+                }
+                MenuItem {
                     objectName: "filesFavoriteToggle"
                     iconName: "star"
                     text: FileBookmarks.contains(page.files.folder) ? qsTr("Remove from favorites")
@@ -710,9 +741,11 @@ Item {
         anchors.leftMargin: Theme.size.panelPaddingH
         anchors.rightMargin: Theme.size.panelPaddingH
         anchors.topMargin: Theme.space.sm
-        visible: page.files.problem !== ""
+        visible: page.files.alert !== "" || page.files.problem !== ""
         tone: "warn"
-        title: page.files.problem
+        // The protected-folder explanation is more specific than "this folder could not be read",
+        // so it wins when the two arrive together.
+        title: page.files.alert !== "" ? page.files.alert : page.files.problem
         actionText: page.files.online ? qsTr("Try again") : ""
         onActionTriggered: page.files.refresh()
     }

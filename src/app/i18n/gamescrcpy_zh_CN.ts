@@ -7356,6 +7356,18 @@
         <translation>改为左右分栏</translation>
     </message>
     <message>
+        <source>Download</source>
+        <translation>下载</translation>
+    </message>
+    <message>
+        <source>Game saves and files apps keep for themselves</source>
+        <translation>应用自己保存的游戏存档与文件</translation>
+    </message>
+    <message>
+        <source>This phone does not let adb read this folder. Some ROMs restrict Android/data and Android/obb; the phone's own file manager can still open it.</source>
+        <translation>这台手机不允许 adb 读取此文件夹。部分系统会限制对 Android/data 与 Android/obb 的访问，请改用手机自带的文件管理器打开。</translation>
+    </message>
+    <message>
         <source>New tab</source>
         <translation>新建标签</translation>
     </message>

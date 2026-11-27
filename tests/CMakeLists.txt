@@ -471,6 +471,7 @@ if(GS_BUILD_APP)
             unit/app/NetAccessTests.cpp
             unit/app/OfflineNetworkTests.cpp
             unit/app/PhoneFilesTests.cpp
+            unit/app/PhoneFileBackendTests.cpp
             unit/app/PhoneStatusTests.cpp
             unit/app/ProfileEditorTests.cpp
             unit/app/ProfileFormTests.cpp
@@ -711,6 +712,8 @@ if(GS_BUILD_APP)
             "${PROJECT_SOURCE_DIR}/src/app/FileBookmarks.h"
             "${PROJECT_SOURCE_DIR}/src/app/FilePanes.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/FilePanes.h"
+            "${PROJECT_SOURCE_DIR}/src/app/PhoneFileBackend.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/PhoneFileBackend.h"
             "${PROJECT_SOURCE_DIR}/src/app/PhoneFiles.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/PhoneFiles.h"
             "${PROJECT_SOURCE_DIR}/src/app/PhoneStatus.cpp"
