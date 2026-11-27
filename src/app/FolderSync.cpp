@@ -1,0 +1,471 @@
+#include "FolderSync.h"
+
+#include <gs/adb/ShellProtocol.h>
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QSaveFile>
+#include <QStringView>
+
+#include <set>
+#include <utility>
+
+namespace gs::app {
+
+namespace {
+
+constexpr auto kFormat = "gamescrcpy.folder-sync";
+constexpr int kVersion = 1;
+constexpr qsizetype kMostConfigBytes = 4 * 1024 * 1024;
+constexpr qsizetype kMostPairId = 64;
+
+QString quotedRemote(const QString& path)
+{
+    return QString::fromStdString(adb::shellQuote(path.toStdString()));
+}
+
+bool matchSegment(QStringView pattern, QStringView text)
+{
+    qsizetype p = 0;
+    qsizetype t = 0;
+    qsizetype star = -1;
+    qsizetype mark = 0;
+    while (t < text.size()) {
+        if (p < pattern.size() && (pattern[p] == u'?' || pattern[p] == text[t])) {
+            ++p;
+            ++t;
+        } else if (p < pattern.size() && pattern[p] == u'*') {
+            star = p++;
+            mark = t;
+        } else if (star >= 0) {
+            p = star + 1;
+            t = ++mark;
+        } else {
+            return false;
+        }
+    }
+    while (p < pattern.size() && pattern[p] == u'*') {
+        ++p;
+    }
+    return p == pattern.size();
+}
+
+bool matchSegments(const QStringList& pattern, qsizetype step, const QStringList& parts, qsizetype at)
+{
+    while (step < pattern.size()) {
+        if (pattern[step] == QLatin1String("**")) {
+            for (qsizetype skip = at; skip <= parts.size(); ++skip) {
+                if (matchSegments(pattern, step + 1, parts, skip)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (at >= parts.size() || !matchSegment(pattern[step], parts[at])) {
+            return false;
+        }
+        ++step;
+        ++at;
+    }
+    return at == parts.size();
+}
+
+}
+
+SyncDirection parseSyncDirection(const QString& text)
+{
+    if (text == QLatin1String("up")) {
+        return SyncDirection::Up;
+    }
+    if (text == QLatin1String("down")) {
+        return SyncDirection::Down;
+    }
+    return SyncDirection::TwoWay;
+}
+
+SyncDeletePolicy parseSyncDeletePolicy(const QString& text)
+{
+    if (text == QLatin1String("propagate")) {
+        return SyncDeletePolicy::Propagate;
+    }
+    if (text == QLatin1String("keep")) {
+        return SyncDeletePolicy::Keep;
+    }
+    return SyncDeletePolicy::Quarantine;
+}
+
+QString syncDirectionName(SyncDirection direction)
+{
+    switch (direction) {
+    case SyncDirection::Up:
+        return QStringLiteral("up");
+    case SyncDirection::Down:
+        return QStringLiteral("down");
+    case SyncDirection::TwoWay:
+        break;
+    }
+    return QStringLiteral("two-way");
+}
+
+QString syncDeletePolicyName(SyncDeletePolicy policy)
+{
+    switch (policy) {
+    case SyncDeletePolicy::Propagate:
+        return QStringLiteral("propagate");
+    case SyncDeletePolicy::Keep:
+        return QStringLiteral("keep");
+    case SyncDeletePolicy::Quarantine:
+        break;
+    }
+    return QStringLiteral("quarantine");
+}
+
+std::optional<QString> cleanSyncRemoteRoot(const QString& path)
+{
+    const QString root = QStringLiteral("/sdcard");
+    QString folder = path.trimmed();
+    while (folder.size() > 1 && folder.endsWith(u'/')) {
+        folder.chop(1);
+    }
+    if (folder != root && !folder.startsWith(root + u'/')) {
+        return std::nullopt;
+    }
+    const QStringList parts = folder.mid(root.size()).split(u'/', Qt::SkipEmptyParts);
+    for (const QString& part : parts) {
+        if (part == QLatin1String(".") || part == QLatin1String("..")) {
+            return std::nullopt;
+        }
+    }
+    return parts.isEmpty() ? root : root + u'/' + parts.join(u'/');
+}
+
+std::optional<QString> cleanSyncLocalRoot(const QString& path)
+{
+    QString folder = path.trimmed();
+    if (folder.isEmpty()) {
+        return std::nullopt;
+    }
+    folder = QDir::fromNativeSeparators(folder);
+    if (!QDir::isAbsolutePath(folder)) {
+        return std::nullopt;
+    }
+    folder = QDir::cleanPath(folder);
+    while (folder.size() > 1 && folder.endsWith(u'/')) {
+        folder.chop(1);
+    }
+    if (folder.isEmpty() || folder == QLatin1String(".")) {
+        return std::nullopt;
+    }
+    return folder;
+}
+
+bool syncPatternMatches(const QString& pattern, const QString& path)
+{
+    QString clean = pattern.trimmed();
+    while (clean.startsWith(u'/')) {
+        clean.remove(0, 1);
+    }
+    if (clean.isEmpty() || path.isEmpty()) {
+        return false;
+    }
+    if (clean.endsWith(u'/')) {
+        clean += QStringLiteral("**");
+    }
+    const QStringList parts = path.split(u'/', Qt::SkipEmptyParts);
+    if (parts.isEmpty()) {
+        return false;
+    }
+    if (!clean.contains(u'/')) {
+        return matchSegment(clean, parts.back());
+    }
+    return matchSegments(clean.split(u'/', Qt::SkipEmptyParts), 0, parts, 0);
+}
+
+bool syncPathIgnored(const QString& rel)
+{
+    const QStringList parts = rel.split(u'/', Qt::SkipEmptyParts);
+    for (const QString& part : parts) {
+        if (part == QLatin1String(".gamescrcpy-sync") || part == QLatin1String(".gamescrcpy-sync.lock")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool syncPathWanted(const QString& rel, const QStringList& include, const QStringList& exclude)
+{
+    if (syncPathIgnored(rel)) {
+        return false;
+    }
+    bool included = include.isEmpty();
+    for (const QString& pattern : include) {
+        if (syncPatternMatches(pattern, rel)) {
+            included = true;
+            break;
+        }
+    }
+    if (!included) {
+        return false;
+    }
+    for (const QString& pattern : exclude) {
+        if (syncPatternMatches(pattern, rel)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+FolderSyncConfig parseFolderSyncConfig(const QByteArray& json, QString* problem)
+{
+    const auto fail = [problem](const QString& why) {
+        if (problem != nullptr) {
+            *problem = why;
+        }
+        return FolderSyncConfig{};
+    };
+    if (json.isEmpty()) {
+        return FolderSyncConfig{};
+    }
+    if (json.size() > kMostConfigBytes) {
+        return fail(QStringLiteral("file too large"));
+    }
+    QJsonParseError error{};
+    const QJsonDocument document = QJsonDocument::fromJson(json, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) {
+        return fail(QStringLiteral("not a JSON object: %1").arg(error.errorString()));
+    }
+    const QJsonObject root = document.object();
+    if (root.value(QStringLiteral("format")).toString() != QLatin1String(kFormat)) {
+        return fail(QStringLiteral("not a folder sync file"));
+    }
+    if (root.value(QStringLiteral("version")).toInt() > kVersion) {
+        return fail(QStringLiteral("written by a newer GameScrcpy"));
+    }
+
+    FolderSyncConfig config;
+    std::set<QString> ids;
+    std::set<QString> places;
+    for (const QJsonValue& value : root.value(QStringLiteral("pairs")).toArray()) {
+        if (!value.isObject()) {
+            continue;
+        }
+        const QJsonObject stored = value.toObject();
+        SyncPair pair;
+        pair.id = stored.value(QStringLiteral("id")).toString().trimmed();
+        if (pair.id.isEmpty() || pair.id.size() > kMostPairId || !ids.insert(pair.id).second) {
+            continue;
+        }
+        pair.serial = stored.value(QStringLiteral("serial")).toString().trimmed();
+        if (pair.serial.isEmpty()) {
+            continue;
+        }
+        const std::optional<QString> local =
+            cleanSyncLocalRoot(stored.value(QStringLiteral("local")).toString());
+        const std::optional<QString> remote =
+            cleanSyncRemoteRoot(stored.value(QStringLiteral("remote")).toString());
+        if (!local || !remote) {
+            continue;
+        }
+        pair.local = *local;
+        pair.remote = *remote;
+        // Two pairs over the same two folders would fight over the same files and both would look
+        // wrong in the report. The first one wins; the repeat is dropped like any other bad entry.
+        const QString place = pair.serial + u'\n' + pair.local + u'\n' + pair.remote;
+        if (!places.insert(place).second) {
+            continue;
+        }
+        pair.name = stored.value(QStringLiteral("name")).toString().trimmed();
+        if (pair.name.isEmpty()) {
+            pair.name = pair.local.section(u'/', -1);
+        }
+        if (pair.name.isEmpty()) {
+            pair.name = pair.id;
+        }
+        pair.direction = parseSyncDirection(stored.value(QStringLiteral("direction")).toString());
+        pair.deletePolicy = parseSyncDeletePolicy(stored.value(QStringLiteral("deletePolicy")).toString());
+        pair.enabled = stored.value(QStringLiteral("enabled")).toBool(true);
+        pair.preserveAttributes = stored.value(QStringLiteral("preserveAttributes")).toBool(true);
+        pair.lastRunAt = static_cast<std::int64_t>(stored.value(QStringLiteral("lastRunAt")).toDouble(0));
+
+        const QJsonObject filters = stored.value(QStringLiteral("filters")).toObject();
+        QStringList include;
+        for (const QJsonValue& each : filters.value(QStringLiteral("include")).toArray()) {
+            const QString pattern = each.toString().trimmed();
+            if (!pattern.isEmpty()) {
+                include.append(pattern);
+            }
+        }
+        pair.include = include.isEmpty() ? QStringList{QStringLiteral("**")} : include;
+        for (const QJsonValue& each : filters.value(QStringLiteral("exclude")).toArray()) {
+            const QString pattern = each.toString().trimmed();
+            if (!pattern.isEmpty()) {
+                pair.exclude.append(pattern);
+            }
+        }
+        config.pairs.push_back(std::move(pair));
+    }
+    return config;
+}
+
+QByteArray writeFolderSyncConfig(const FolderSyncConfig& config)
+{
+    QJsonArray pairs;
+    for (const SyncPair& pair : config.pairs) {
+        QJsonObject filters;
+        filters.insert(QStringLiteral("include"), QJsonArray::fromStringList(pair.include));
+        if (!pair.exclude.isEmpty()) {
+            filters.insert(QStringLiteral("exclude"), QJsonArray::fromStringList(pair.exclude));
+        }
+        QJsonObject out;
+        out.insert(QStringLiteral("id"), pair.id);
+        out.insert(QStringLiteral("name"), pair.name);
+        out.insert(QStringLiteral("serial"), pair.serial);
+        out.insert(QStringLiteral("local"), pair.local);
+        out.insert(QStringLiteral("remote"), pair.remote);
+        out.insert(QStringLiteral("direction"), syncDirectionName(pair.direction));
+        out.insert(QStringLiteral("enabled"), pair.enabled);
+        out.insert(QStringLiteral("preserveAttributes"), pair.preserveAttributes);
+        out.insert(QStringLiteral("deletePolicy"), syncDeletePolicyName(pair.deletePolicy));
+        out.insert(QStringLiteral("filters"), filters);
+        if (pair.lastRunAt > 0) {
+            out.insert(QStringLiteral("lastRunAt"), static_cast<double>(pair.lastRunAt));
+        }
+        pairs.append(out);
+    }
+    QJsonObject root;
+    root.insert(QStringLiteral("format"), QLatin1String(kFormat));
+    root.insert(QStringLiteral("version"), kVersion);
+    root.insert(QStringLiteral("pairs"), pairs);
+    return QJsonDocument(root).toJson(QJsonDocument::Indented);
+}
+
+FolderSyncConfig loadFolderSyncConfig(const std::filesystem::path& file, QString* problem)
+{
+    QFile handle(QString::fromStdWString(file.wstring()));
+    if (!handle.exists()) {
+        return FolderSyncConfig{};
+    }
+    if (!handle.open(QIODevice::ReadOnly)) {
+        if (problem != nullptr) {
+            const QString name = QString::fromStdWString(file.filename().wstring());
+            *problem = QStringLiteral("cannot read %1").arg(name);
+        }
+        return FolderSyncConfig{};
+    }
+    const QByteArray json = handle.read(kMostConfigBytes + 1);
+    handle.close();
+    return parseFolderSyncConfig(json, problem);
+}
+
+bool saveFolderSyncConfig(const std::filesystem::path& file, const FolderSyncConfig& config)
+{
+    QSaveFile out(QString::fromStdWString(file.wstring()));
+    if (!out.open(QIODevice::WriteOnly)) {
+        return false;
+    }
+    const QByteArray json = writeFolderSyncConfig(config);
+    if (out.write(json) != json.size() || !out.commit()) {
+        return false;
+    }
+    return true;
+}
+
+std::int32_t syncModeFromPermissions(std::filesystem::perms permissions)
+{
+    using Perms = std::filesystem::perms;
+    const auto has = [permissions](Perms bit) { return (permissions & bit) != Perms::none; };
+    std::int32_t mode = 0;
+    if (has(Perms::owner_read)) {
+        mode |= 0400;
+    }
+    if (has(Perms::owner_write)) {
+        mode |= 0200;
+    }
+    if (has(Perms::owner_exec)) {
+        mode |= 0100;
+    }
+    if (has(Perms::group_read)) {
+        mode |= 0040;
+    }
+    if (has(Perms::group_write)) {
+        mode |= 0020;
+    }
+    if (has(Perms::group_exec)) {
+        mode |= 0010;
+    }
+    if (has(Perms::others_read)) {
+        mode |= 0004;
+    }
+    if (has(Perms::others_write)) {
+        mode |= 0002;
+    }
+    if (has(Perms::others_exec)) {
+        mode |= 0001;
+    }
+    return mode;
+}
+
+std::filesystem::perms syncPermissionsFromMode(std::int32_t mode)
+{
+    using Perms = std::filesystem::perms;
+    Perms permissions = Perms::none;
+    if ((mode & 0400) != 0) {
+        permissions |= Perms::owner_read;
+    }
+    if ((mode & 0200) != 0) {
+        permissions |= Perms::owner_write;
+    }
+    if ((mode & 0100) != 0) {
+        permissions |= Perms::owner_exec;
+    }
+    if ((mode & 0040) != 0) {
+        permissions |= Perms::group_read;
+    }
+    if ((mode & 0020) != 0) {
+        permissions |= Perms::group_write;
+    }
+    if ((mode & 0010) != 0) {
+        permissions |= Perms::group_exec;
+    }
+    if ((mode & 0004) != 0) {
+        permissions |= Perms::others_read;
+    }
+    if ((mode & 0002) != 0) {
+        permissions |= Perms::others_write;
+    }
+    if ((mode & 0001) != 0) {
+        permissions |= Perms::others_exec;
+    }
+    return permissions;
+}
+
+QString syncChmodCommand(const QString& remotePath, std::int32_t mode)
+{
+    const QString octal = QString::number(mode, 8).rightJustified(4, u'0');
+    return QStringLiteral("chmod %1 %2").arg(octal, quotedRemote(remotePath));
+}
+
+QString syncTouchCommand(const QString& remotePath, std::int64_t mtime)
+{
+    const QString stamp =
+        QDateTime::fromSecsSinceEpoch(mtime).toUTC().toString(QStringLiteral("yyyyMMddhhmm.ss"));
+    return QStringLiteral("TZ=UTC touch -t %1 %2").arg(stamp, quotedRemote(remotePath));
+}
+
+QString syncTrashFolder(std::int64_t when)
+{
+    const QString day = QDateTime::fromSecsSinceEpoch(when).toUTC().toString(QStringLiteral("yyyyMMdd"));
+    return QStringLiteral(".gamescrcpy-sync/trash/") + day;
+}
+
+QString syncTrashPath(const QString& rel, std::int64_t when)
+{
+    return syncTrashFolder(when) + u'/' + rel;
+}
+
+}

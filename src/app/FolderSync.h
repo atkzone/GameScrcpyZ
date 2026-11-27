@@ -1,0 +1,117 @@
+#pragma once
+
+#include <QByteArray>
+#include <QString>
+#include <QStringList>
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <vector>
+
+namespace gs::app {
+
+// Folder sync keeps one folder on this computer equal to one folder on a phone. The name is spelled
+// out everywhere because the program already uses "sync" for something else: SyncGroups runs one
+// action on several phones at once. Confusing the two in code or in a settings file would be easy
+// and expensive, so the manual (chapter 9) fixes the names.
+
+enum class SyncDirection : std::uint8_t { TwoWay, Up, Down };
+enum class SyncDeletePolicy : std::uint8_t {
+    Quarantine, // a deletion on one side moves the other side's copy into the sync folder's trash
+    Propagate,  // a deletion is carried out on the other side as it is
+    Keep,       // deletions are only reported, nothing is removed
+};
+
+// Unknown spellings fall back to the safe reading: both ways, quarantine.
+[[nodiscard]] SyncDirection parseSyncDirection(const QString& text);
+[[nodiscard]] SyncDeletePolicy parseSyncDeletePolicy(const QString& text);
+[[nodiscard]] QString syncDirectionName(SyncDirection direction);
+[[nodiscard]] QString syncDeletePolicyName(SyncDeletePolicy policy);
+
+// One file or folder as either side lists it. `mtime` counts seconds since the epoch because that is
+// all adb reports; `mode` is POSIX permissions in decimal, 420 being 0644.
+struct SyncEntry {
+    std::int64_t size = 0;
+    std::int64_t mtime = 0;
+    std::int32_t mode = 0;
+    bool directory = false;
+
+    friend bool operator==(const SyncEntry&, const SyncEntry&) = default;
+};
+
+// A folder listing keyed by the path relative to the pair's root, always with '/' separators and
+// never with a leading one. Both sides are described the same way, which is what makes the three-way
+// comparison in FolderSyncPlan a table lookup instead of two special cases.
+using SyncTree = std::map<QString, SyncEntry>;
+
+// Longer than any sane folder name plus the folders above it. Anything past this is dropped by the
+// state reader rather than kept and written back.
+inline constexpr qsizetype kMostSyncRel = 1024;
+
+// Both roots are handed back cleaned, so ".../DCIM" and ".../DCIM/" from two different writers compare
+// equal and a pair is never opened twice over one spelling difference.
+[[nodiscard]] std::optional<QString> cleanSyncRemoteRoot(const QString& path);
+[[nodiscard]] std::optional<QString> cleanSyncLocalRoot(const QString& path);
+
+// One sync pair: which folder on which phone, which folder here, and how far to bend.
+struct SyncPair {
+    QString id;
+    QString name;
+    QString serial;
+    QString local;  // absolute folder on this computer, '/' separators
+    QString remote; // absolute folder on the phone, always under /sdcard
+    SyncDirection direction = SyncDirection::TwoWay;
+    bool enabled = true;
+    bool preserveAttributes = true;
+    SyncDeletePolicy deletePolicy = SyncDeletePolicy::Quarantine;
+    QStringList include = {QStringLiteral("**")};
+    QStringList exclude;
+    std::int64_t lastRunAt = 0;
+
+    friend bool operator==(const SyncPair&, const SyncPair&) = default;
+};
+
+// `**` crosses folders, `*` and `?` stop at a separator. A pattern without '/' is compared with the
+// file name alone, so "*.tmp" catches temporary files wherever they sit, which is what people mean.
+[[nodiscard]] bool syncPatternMatches(const QString& pattern, const QString& path);
+// Include first, then exclude; an empty include list means everything. Ignored paths never pass.
+[[nodiscard]] bool syncPathWanted(const QString& rel, const QStringList& include,
+                                  const QStringList& exclude);
+// The sync folder's own bookkeeping never travels, and neither does its run lock.
+[[nodiscard]] bool syncPathIgnored(const QString& rel);
+
+struct FolderSyncConfig {
+    std::vector<SyncPair> pairs;
+
+    friend bool operator==(const FolderSyncConfig&, const FolderSyncConfig&) = default;
+};
+
+// Reads what the user configured. A broken file is reported through `problem` and yields no pairs;
+// single unusable pairs (no id, a path outside the phone, a repeat) are dropped on their own, because
+// one bad entry must not take the other pairs with it.
+[[nodiscard]] FolderSyncConfig parseFolderSyncConfig(const QByteArray& json, QString* problem);
+[[nodiscard]] QByteArray writeFolderSyncConfig(const FolderSyncConfig& config);
+// A file that is not there yet is an empty configuration and no problem; a file that is there but
+// cannot be read is a problem, because guessing would silently drop the user's pairs.
+[[nodiscard]] FolderSyncConfig loadFolderSyncConfig(const std::filesystem::path& file, QString* problem);
+// Written beside the target and renamed into place, so a crash mid-write leaves the old file whole.
+[[nodiscard]] bool saveFolderSyncConfig(const std::filesystem::path& file, const FolderSyncConfig& config);
+
+// `adb push` keeps neither the mode nor the mtime, so both are set afterwards (manual K5). The mode
+// mapping works both ways: the same numbers describe a pull into this computer.
+[[nodiscard]] std::int32_t syncModeFromPermissions(std::filesystem::perms permissions);
+[[nodiscard]] std::filesystem::perms syncPermissionsFromMode(std::int32_t mode);
+[[nodiscard]] QString syncChmodCommand(const QString& remotePath, std::int32_t mode);
+// `touch -t` reads its argument in the device's own time zone, so the command pins TZ to UTC and
+// hands over the same instant the baseline recorded.
+[[nodiscard]] QString syncTouchCommand(const QString& remotePath, std::int64_t mtime);
+
+// A deletion carried with quarantine puts the surviving copy under the sync folder, keeping its
+// relative path so it can be put back by hand. The folder is named after the day of the run, which is
+// also what makes "keep 30 days" a matter of removing old folders.
+[[nodiscard]] QString syncTrashFolder(std::int64_t when);
+[[nodiscard]] QString syncTrashPath(const QString& rel, std::int64_t when);
+
+}

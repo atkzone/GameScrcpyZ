@@ -1,0 +1,486 @@
+#include "FolderSyncPlan.h"
+
+#include <QString>
+#include <QStringList>
+
+#include <doctest/doctest.h>
+
+#include <vector>
+
+namespace {
+
+using namespace gs::app;
+
+SyncEntry file(std::int64_t size, std::int64_t mtime)
+{
+    return SyncEntry{.size = size, .mtime = mtime};
+}
+
+SyncEntry folder()
+{
+    return SyncEntry{.mtime = 1, .directory = true};
+}
+
+SyncPair pairOf(SyncDirection direction = SyncDirection::TwoWay,
+                SyncDeletePolicy policy = SyncDeletePolicy::Quarantine)
+{
+    SyncPair pair;
+    pair.id = QStringLiteral("p");
+    pair.name = QStringLiteral("Screenshots");
+    pair.serial = QStringLiteral("SERIAL");
+    pair.local = QStringLiteral("D:/PhoneSync/Screenshots");
+    pair.remote = QStringLiteral("/sdcard/DCIM/Screenshots");
+    pair.direction = direction;
+    pair.deletePolicy = policy;
+    return pair;
+}
+
+const SyncStep* stepFor(const std::vector<SyncStep>& steps, const QString& rel)
+{
+    for (const SyncStep& step : steps) {
+        if (step.rel == rel) {
+            return &step;
+        }
+    }
+    return nullptr;
+}
+
+int countAction(const std::vector<SyncStep>& steps, SyncAction action)
+{
+    int total = 0;
+    for (const SyncStep& step : steps) {
+        if (step.action == action) {
+            ++total;
+        }
+    }
+    return total;
+}
+
+}
+
+TEST_CASE("row 1 and 2: a file only one side has is copied over")
+{
+    const SyncPair pair = pairOf();
+    const SyncTree empty;
+
+    const SyncTree localOnly{{QStringLiteral("a.png"), file(10, 100)}};
+    const std::vector<SyncStep> up = planFolderSync(pair, empty, empty, localOnly, empty);
+    REQUIRE(up.size() == 1);
+    CHECK(up.front().rel == QStringLiteral("a.png"));
+    CHECK(up.front().action == SyncAction::Push);
+    CHECK(up.front().reason == SyncReason::NewLocal);
+
+    const SyncTree remoteOnly{{QStringLiteral("b.png"), file(20, 200)}};
+    const std::vector<SyncStep> down = planFolderSync(pair, empty, empty, empty, remoteOnly);
+    REQUIRE(down.size() == 1);
+    CHECK(down.front().action == SyncAction::Pull);
+    CHECK(down.front().reason == SyncReason::NewRemote);
+}
+
+TEST_CASE("row 3 and 4: two files that appear on both sides at once")
+{
+    const SyncPair pair = pairOf();
+    const SyncTree empty;
+
+    // Same size, one second apart: adb rounds mtime, so this is the same file.
+    const SyncTree localSame{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree remoteSame{{QStringLiteral("a.png"), file(10, 101)}};
+    const std::vector<SyncStep> same = planFolderSync(pair, empty, empty, localSame, remoteSame);
+    REQUIRE(same.size() == 1);
+    CHECK(same.front().action == SyncAction::Adopt);
+    CHECK(same.front().reason == SyncReason::SameContent);
+
+    // Three seconds apart is outside the slack and a different size certainly is.
+    const SyncTree remoteLate{{QStringLiteral("a.png"), file(10, 103)}};
+    CHECK(planFolderSync(pair, empty, empty, localSame, remoteLate).front().action == SyncAction::Conflict);
+
+    const SyncTree remoteBigger{{QStringLiteral("a.png"), file(11, 100)}};
+    const std::vector<SyncStep> clash = planFolderSync(pair, empty, empty, localSame, remoteBigger);
+    REQUIRE(clash.size() == 1);
+    CHECK(clash.front().action == SyncAction::Conflict);
+    CHECK(clash.front().reason == SyncReason::BothNew);
+}
+
+TEST_CASE("row 5 to 8: both sides have a baseline")
+{
+    const SyncPair pair = pairOf();
+    const SyncTree baseLocal{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree baseRemote{{QStringLiteral("a.png"), file(10, 100)}};
+
+    SUBCASE("nothing moved")
+    {
+        const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, baseLocal, baseRemote);
+        REQUIRE(steps.size() == 1);
+        CHECK(steps.front().action == SyncAction::None);
+        CHECK(steps.front().reason == SyncReason::Unchanged);
+    }
+
+    SUBCASE("only this computer changed")
+    {
+        const SyncTree local{{QStringLiteral("a.png"), file(12, 300)}};
+        const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, local, baseRemote);
+        REQUIRE(steps.size() == 1);
+        CHECK(steps.front().action == SyncAction::Push);
+        CHECK(steps.front().reason == SyncReason::ChangedLocal);
+    }
+
+    SUBCASE("only the phone changed")
+    {
+        const SyncTree remote{{QStringLiteral("a.png"), file(13, 400)}};
+        const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, baseLocal, remote);
+        REQUIRE(steps.size() == 1);
+        CHECK(steps.front().action == SyncAction::Pull);
+        CHECK(steps.front().reason == SyncReason::ChangedRemote);
+    }
+
+    SUBCASE("both changed")
+    {
+        const SyncTree local{{QStringLiteral("a.png"), file(12, 300)}};
+        const SyncTree remote{{QStringLiteral("a.png"), file(13, 400)}};
+        const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, local, remote);
+        REQUIRE(steps.size() == 1);
+        CHECK(steps.front().action == SyncAction::Conflict);
+        CHECK(steps.front().reason == SyncReason::BothChanged);
+    }
+}
+
+TEST_CASE("row 9 to 12: one side lost the file")
+{
+    const SyncPair pair = pairOf();
+    const SyncTree baseLocal{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree baseRemote{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree empty;
+
+    SUBCASE("the local copy is gone and nobody touched the phone's")
+    {
+        const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, empty, baseRemote);
+        REQUIRE(steps.size() == 1);
+        CHECK(steps.front().action == SyncAction::QuarantineLocal);
+        CHECK(steps.front().reason == SyncReason::DeletedLocal);
+    }
+
+    SUBCASE("the local copy is gone but the phone's changed: keep the data")
+    {
+        const SyncTree remote{{QStringLiteral("a.png"), file(11, 500)}};
+        const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, empty, remote);
+        REQUIRE(steps.size() == 1);
+        // Only one version exists, so this is not a conflict copy: the phone's version comes back.
+        CHECK(steps.front().action == SyncAction::Pull);
+        CHECK(steps.front().reason == SyncReason::RemoteChangedLocalDeleted);
+    }
+
+    SUBCASE("the phone's copy is gone and nobody touched the local one")
+    {
+        const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, baseLocal, empty);
+        REQUIRE(steps.size() == 1);
+        CHECK(steps.front().action == SyncAction::TrashRemote);
+        CHECK(steps.front().reason == SyncReason::DeletedRemote);
+    }
+
+    SUBCASE("the phone's copy is gone but the local one changed: keep the data")
+    {
+        const SyncTree local{{QStringLiteral("a.png"), file(12, 600)}};
+        const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, local, empty);
+        REQUIRE(steps.size() == 1);
+        CHECK(steps.front().action == SyncAction::Push);
+        CHECK(steps.front().reason == SyncReason::LocalChangedRemoteDeleted);
+    }
+}
+
+TEST_CASE("row 13: both sides deleted the file")
+{
+    const SyncPair pair = pairOf();
+    const SyncTree baseLocal{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree baseRemote{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree empty;
+
+    const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, empty, empty);
+    REQUIRE(steps.size() == 1);
+    CHECK(steps.front().action == SyncAction::Forget);
+    CHECK(steps.front().reason == SyncReason::DeletedBoth);
+}
+
+TEST_CASE("a folder is the same folder whatever its mtime says")
+{
+    // Writing a child moves the folder's mtime, so comparing it would make every run see changes.
+    CHECK(syncEntriesAgree(folder(), SyncEntry{.mtime = 99999, .directory = true}));
+    CHECK_FALSE(syncEntriesAgree(folder(), file(0, 1)));
+    CHECK_FALSE(syncEntriesAgree(file(0, 1), folder()));
+    // A file's mtime is compared with the slack; the size must match exactly.
+    CHECK(syncEntriesAgree(file(3, 100), file(3, 102)));
+    CHECK_FALSE(syncEntriesAgree(file(3, 100), file(3, 103)));
+    CHECK_FALSE(syncEntriesAgree(file(3, 100), file(4, 100)));
+    CHECK(syncEntriesAgree(file(3, 100), file(3, 98))); // older is the same slack
+}
+
+TEST_CASE("one-way up skips what only goes down")
+{
+    const SyncPair pair = pairOf(SyncDirection::Up);
+    const SyncTree baseLocal{{QStringLiteral("gone.png"), file(10, 100)},
+                             {QStringLiteral("dropped.png"), file(10, 100)},
+                             {QStringLiteral("moved.png"), file(10, 100)}};
+    const SyncTree baseRemote = baseLocal;
+    const SyncTree local{{QStringLiteral("dropped.png"), file(10, 100)},
+                         {QStringLiteral("moved.png"), file(11, 300)}};
+    const SyncTree remote{{QStringLiteral("gone.png"), file(10, 100)},
+                          {QStringLiteral("moved.png"), file(10, 100)},
+                          {QStringLiteral("theirs.png"), file(20, 200)}};
+
+    const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, local, remote);
+
+    // This computer lost it: deleting the phone's copy is a download-side action, so a one-way up pair
+    // leaves both alone and says why.
+    const SyncStep* const gone = stepFor(steps, QStringLiteral("gone.png"));
+    REQUIRE(gone != nullptr);
+    CHECK(gone->action == SyncAction::Skipped);
+    CHECK(gone->reason == SyncReason::OneWayUp);
+
+    // The phone lost it: that travels, because it is the upload side doing the deleting.
+    const SyncStep* const dropped = stepFor(steps, QStringLiteral("dropped.png"));
+    REQUIRE(dropped != nullptr);
+    CHECK(dropped->action == SyncAction::TrashRemote);
+    CHECK(dropped->reason == SyncReason::DeletedRemote);
+
+    const SyncStep* const moved = stepFor(steps, QStringLiteral("moved.png"));
+    REQUIRE(moved != nullptr);
+    CHECK(moved->action == SyncAction::Push);
+
+    const SyncStep* const theirs = stepFor(steps, QStringLiteral("theirs.png"));
+    REQUIRE(theirs != nullptr);
+    CHECK(theirs->action == SyncAction::Skipped);
+    CHECK(theirs->reason == SyncReason::OneWayUp);
+
+    CHECK(countAction(steps, SyncAction::Pull) == 0);
+    CHECK(countAction(steps, SyncAction::QuarantineLocal) == 0);
+    CHECK(countAction(steps, SyncAction::DeleteLocal) == 0);
+}
+
+TEST_CASE("one-way down skips what only goes up")
+{
+    const SyncPair pair = pairOf(SyncDirection::Down);
+    const SyncTree baseLocal{{QStringLiteral("gone.png"), file(10, 100)},
+                             {QStringLiteral("dropped.png"), file(10, 100)},
+                             {QStringLiteral("moved.png"), file(10, 100)}};
+    const SyncTree baseRemote = baseLocal;
+    const SyncTree local{{QStringLiteral("dropped.png"), file(10, 100)},
+                         {QStringLiteral("moved.png"), file(10, 100)},
+                         {QStringLiteral("mine.png"), file(30, 300)}};
+    const SyncTree remote{{QStringLiteral("gone.png"), file(10, 100)},
+                          {QStringLiteral("moved.png"), file(12, 400)}};
+
+    const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, local, remote);
+
+    const SyncStep* const mine = stepFor(steps, QStringLiteral("mine.png"));
+    REQUIRE(mine != nullptr);
+    CHECK(mine->action == SyncAction::Skipped);
+    CHECK(mine->reason == SyncReason::OneWayDown);
+
+    const SyncStep* const dropped = stepFor(steps, QStringLiteral("dropped.png"));
+    REQUIRE(dropped != nullptr);
+    CHECK(dropped->action == SyncAction::Skipped);
+    CHECK(dropped->reason == SyncReason::OneWayDown);
+
+    const SyncStep* const gone = stepFor(steps, QStringLiteral("gone.png"));
+    REQUIRE(gone != nullptr);
+    CHECK(gone->action == SyncAction::QuarantineLocal);
+
+    const SyncStep* const moved = stepFor(steps, QStringLiteral("moved.png"));
+    REQUIRE(moved != nullptr);
+    CHECK(moved->action == SyncAction::Pull);
+
+    CHECK(countAction(steps, SyncAction::Push) == 0);
+    CHECK(countAction(steps, SyncAction::TrashRemote) == 0);
+    CHECK(countAction(steps, SyncAction::DeleteRemote) == 0);
+
+    const SyncTree empty;
+    const SyncTree remoteOnly{{QStringLiteral("theirs.png"), file(20, 200)}};
+    const std::vector<SyncStep> download = planFolderSync(pair, empty, empty, empty, remoteOnly);
+    REQUIRE(download.size() == 1);
+    CHECK(download.front().action == SyncAction::Pull);
+}
+
+TEST_CASE("a one-way pair still reports a real conflict instead of overwriting")
+{
+    const SyncPair up = pairOf(SyncDirection::Up);
+    const SyncPair down = pairOf(SyncDirection::Down);
+    const SyncTree baseLocal{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree baseRemote{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree local{{QStringLiteral("a.png"), file(12, 300)}};
+    const SyncTree remote{{QStringLiteral("a.png"), file(13, 400)}};
+
+    for (const SyncPair& pair : {up, down}) {
+        const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, local, remote);
+        REQUIRE(steps.size() == 1);
+        CHECK(steps.front().action == SyncAction::Conflict);
+        CHECK(steps.front().reason == SyncReason::BothChanged);
+    }
+}
+
+TEST_CASE("the delete policy decides how a deletion travels")
+{
+    const SyncTree baseLocal{{QStringLiteral("a.png"), file(10, 100)}, {QStringLiteral("b.png"), file(10, 100)}};
+    const SyncTree baseRemote{{QStringLiteral("a.png"), file(10, 100)}, {QStringLiteral("b.png"), file(10, 100)}};
+    const SyncTree localDeletedOne{{QStringLiteral("b.png"), file(10, 100)}};
+    const SyncTree remoteDeletedOther{{QStringLiteral("a.png"), file(10, 100)}};
+
+    SUBCASE("quarantine keeps the copy inside the sync folder")
+    {
+        const SyncPair pair = pairOf(SyncDirection::TwoWay, SyncDeletePolicy::Quarantine);
+        const std::vector<SyncStep> steps =
+            planFolderSync(pair, baseLocal, baseRemote, localDeletedOne, remoteDeletedOther);
+        const SyncStep* const down = stepFor(steps, QStringLiteral("a.png"));
+        REQUIRE(down != nullptr);
+        CHECK(down->action == SyncAction::QuarantineLocal);
+        const SyncStep* const up = stepFor(steps, QStringLiteral("b.png"));
+        REQUIRE(up != nullptr);
+        CHECK(up->action == SyncAction::TrashRemote);
+    }
+
+    SUBCASE("propagate deletes outright")
+    {
+        const SyncPair pair = pairOf(SyncDirection::TwoWay, SyncDeletePolicy::Propagate);
+        const std::vector<SyncStep> steps =
+            planFolderSync(pair, baseLocal, baseRemote, localDeletedOne, remoteDeletedOther);
+        const SyncStep* const down = stepFor(steps, QStringLiteral("a.png"));
+        REQUIRE(down != nullptr);
+        CHECK(down->action == SyncAction::DeleteLocal);
+        const SyncStep* const up = stepFor(steps, QStringLiteral("b.png"));
+        REQUIRE(up != nullptr);
+        CHECK(up->action == SyncAction::DeleteRemote);
+    }
+
+    SUBCASE("keep only reports")
+    {
+        const SyncPair pair = pairOf(SyncDirection::TwoWay, SyncDeletePolicy::Keep);
+        const std::vector<SyncStep> steps =
+            planFolderSync(pair, baseLocal, baseRemote, localDeletedOne, remoteDeletedOther);
+        const SyncStep* const down = stepFor(steps, QStringLiteral("a.png"));
+        REQUIRE(down != nullptr);
+        CHECK(down->action == SyncAction::Skipped);
+        CHECK(down->reason == SyncReason::DeletesKept);
+        const SyncStep* const up = stepFor(steps, QStringLiteral("b.png"));
+        REQUIRE(up != nullptr);
+        CHECK(up->action == SyncAction::Skipped);
+        CHECK(up->reason == SyncReason::DeletesKept);
+        // Nothing in the plan deletes anything at all.
+        CHECK(countAction(steps, SyncAction::DeleteLocal) == 0);
+        CHECK(countAction(steps, SyncAction::DeleteRemote) == 0);
+        CHECK(countAction(steps, SyncAction::QuarantineLocal) == 0);
+        CHECK(countAction(steps, SyncAction::TrashRemote) == 0);
+    }
+}
+
+TEST_CASE("filters decide what takes part in a run")
+{
+    SyncPair pair = pairOf();
+    pair.exclude = {QStringLiteral("*.tmp")};
+    const SyncTree empty;
+    const SyncTree local{{QStringLiteral("a.png"), file(10, 100)},
+                         {QStringLiteral("a.png.tmp"), file(10, 100)},
+                         {QStringLiteral("nested/b.tmp"), file(10, 100)}};
+
+    const std::vector<SyncStep> steps = planFolderSync(pair, empty, empty, local, empty);
+    REQUIRE(steps.size() == 1);
+    CHECK(steps.front().rel == QStringLiteral("a.png"));
+
+    pair.exclude.clear();
+    pair.include = {QStringLiteral("DCIM/**")};
+    const SyncTree tree{{QStringLiteral("DCIM/a.png"), file(10, 100)},
+                        {QStringLiteral("Music/b.mp3"), file(10, 100)}};
+    const std::vector<SyncStep> only = planFolderSync(pair, empty, empty, tree, empty);
+    REQUIRE(only.size() == 1);
+    CHECK(only.front().rel == QStringLiteral("DCIM/a.png"));
+    CHECK(only.front().action == SyncAction::Push);
+}
+
+TEST_CASE("the sync folder's own bookkeeping never enters a plan")
+{
+    const SyncPair pair = pairOf();
+    const SyncTree empty;
+    const SyncTree local{{QStringLiteral(".gamescrcpy-sync/trash/20261127/a.png"), file(10, 100)},
+                         {QStringLiteral(".gamescrcpy-sync.lock"), file(10, 100)},
+                         {QStringLiteral("a.png"), file(10, 100)}};
+
+    const std::vector<SyncStep> steps = planFolderSync(pair, empty, empty, local, empty);
+    REQUIRE(steps.size() == 1);
+    CHECK(steps.front().rel == QStringLiteral("a.png"));
+}
+
+TEST_CASE("the plan is ordered by path, so two runs over the same folders agree")
+{
+    const SyncPair pair = pairOf();
+    const SyncTree empty;
+    const SyncTree local{{QStringLiteral("c.png"), file(1, 1)},
+                         {QStringLiteral("a.png"), file(1, 1)},
+                         {QStringLiteral("b.png"), file(1, 1)}};
+
+    const std::vector<SyncStep> steps = planFolderSync(pair, empty, empty, local, empty);
+    REQUIRE(steps.size() == 3);
+    CHECK(steps[0].rel == QStringLiteral("a.png"));
+    CHECK(steps[1].rel == QStringLiteral("b.png"));
+    CHECK(steps[2].rel == QStringLiteral("c.png"));
+}
+
+TEST_CASE("a conflict copy keeps the name readable")
+{
+    // 1764260000 is 2025-11-27 16:13:20 UTC.
+    CHECK(syncConflictName(QStringLiteral("a.png"), QStringLiteral("remote"), 1764260000) ==
+          QStringLiteral("a.sync-conflict-remote-20251127-161320.png"));
+    CHECK(syncConflictName(QStringLiteral("2026/11/a.png"), QStringLiteral("remote"), 1764260000) ==
+          QStringLiteral("2026/11/a.sync-conflict-remote-20251127-161320.png"));
+    CHECK(syncConflictName(QStringLiteral("a.tar.gz"), QStringLiteral("local"), 1764260000) ==
+          QStringLiteral("a.tar.sync-conflict-local-20251127-161320.gz"));
+    // No extension to keep, and a leading dot is part of the name rather than an extension.
+    CHECK(syncConflictName(QStringLiteral("README"), QStringLiteral("remote"), 1764260000) ==
+          QStringLiteral("README.sync-conflict-remote-20251127-161320"));
+    CHECK(syncConflictName(QStringLiteral(".gitignore"), QStringLiteral("local"), 1764260000) ==
+          QStringLiteral(".gitignore.sync-conflict-local-20251127-161320"));
+    // An unknown side is treated as the remote one, so a typo cannot produce a meaningless name.
+    CHECK(syncConflictName(QStringLiteral("a.png"), QStringLiteral("elsewhere"), 1764260000) ==
+          QStringLiteral("a.sync-conflict-remote-20251127-161320.png"));
+}
+
+TEST_CASE("the counts say what the report will show")
+{
+    const SyncPair pair = pairOf();
+    const SyncTree baseLocal{{QStringLiteral("same.png"), file(10, 100)},
+                             {QStringLiteral("up.png"), file(10, 100)},
+                             {QStringLiteral("down.png"), file(10, 100)},
+                             {QStringLiteral("gone.png"), file(10, 100)}};
+    const SyncTree baseRemote = baseLocal;
+    const SyncTree local{{QStringLiteral("same.png"), file(10, 100)},
+                         {QStringLiteral("up.png"), file(11, 200)},
+                         {QStringLiteral("down.png"), file(10, 100)},
+                         {QStringLiteral("new.png"), file(5, 50)},
+                         {QStringLiteral("clash1.png"), file(1, 10)}};
+    const SyncTree remote{{QStringLiteral("same.png"), file(10, 100)},
+                          {QStringLiteral("up.png"), file(10, 100)},
+                          {QStringLiteral("down.png"), file(12, 300)},
+                          {QStringLiteral("gone.png"), file(10, 100)},
+                          {QStringLiteral("reborn.png"), file(5, 60)},
+                          {QStringLiteral("clash1.png"), file(2, 20)}};
+
+    const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, local, remote);
+    const SyncCounts counts = countSyncSteps(steps);
+    CHECK(counts.addedUp == 1);      // new.png
+    CHECK(counts.addedDown == 1);    // reborn.png
+    CHECK(counts.updatedUp == 1);    // up.png
+    CHECK(counts.updatedDown == 1);  // down.png
+    CHECK(counts.deletedLocal == 1); // gone.png, moved into the trash on this side
+    CHECK(counts.deletedRemote == 0);
+    CHECK(counts.conflicts == 1); // clash1.png
+    CHECK(counts.skipped == 0);
+    CHECK(counts.locked == 0);
+    CHECK(counts.failed == 0);
+    CHECK(counts.addedUp + counts.addedDown + counts.updatedUp + counts.updatedDown + counts.deletedLocal +
+              counts.deletedRemote + counts.conflicts + counts.skipped ==
+          6);
+
+    // The names the report prints are the ones the table used.
+    CHECK(syncActionName(SyncAction::QuarantineLocal) == QStringLiteral("quarantine-local"));
+    CHECK(syncActionName(SyncAction::Conflict) == QStringLiteral("conflict"));
+    CHECK(syncActionName(static_cast<SyncAction>(200)) == QStringLiteral("skipped"));
+    CHECK(syncReasonName(SyncReason::RemoteChangedLocalDeleted) ==
+          QStringLiteral("remote-changed-local-deleted"));
+    CHECK(syncReasonName(static_cast<SyncReason>(200)) == QStringLiteral("deletes-kept"));
+}

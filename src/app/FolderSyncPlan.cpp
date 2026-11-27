@@ -1,0 +1,278 @@
+#include "FolderSyncPlan.h"
+
+#include <QDateTime>
+
+#include <optional>
+#include <set>
+
+namespace gs::app {
+
+namespace {
+
+const SyncEntry* lookup(const SyncTree& tree, const QString& rel)
+{
+    const auto it = tree.find(rel);
+    return it == tree.end() ? nullptr : &it->second;
+}
+
+}
+
+bool syncEntriesAgree(const SyncEntry& one, const SyncEntry& other, std::int64_t slack)
+{
+    if (one.directory != other.directory) {
+        return false;
+    }
+    if (one.directory) {
+        // A folder has no content of its own: its mtime moves whenever a child is written, which would
+        // make every folder look changed on every run.
+        return true;
+    }
+    if (one.size != other.size) {
+        return false;
+    }
+    const std::int64_t gap = one.mtime > other.mtime ? one.mtime - other.mtime : other.mtime - one.mtime;
+    return gap <= slack;
+}
+
+QString syncActionName(SyncAction action)
+{
+    switch (action) {
+    case SyncAction::None:
+        return QStringLiteral("none");
+    case SyncAction::Adopt:
+        return QStringLiteral("adopt");
+    case SyncAction::Push:
+        return QStringLiteral("push");
+    case SyncAction::Pull:
+        return QStringLiteral("pull");
+    case SyncAction::Conflict:
+        return QStringLiteral("conflict");
+    case SyncAction::QuarantineLocal:
+        return QStringLiteral("quarantine-local");
+    case SyncAction::DeleteLocal:
+        return QStringLiteral("delete-local");
+    case SyncAction::TrashRemote:
+        return QStringLiteral("trash-remote");
+    case SyncAction::DeleteRemote:
+        return QStringLiteral("delete-remote");
+    case SyncAction::Forget:
+        return QStringLiteral("forget");
+    case SyncAction::Skipped:
+        break;
+    }
+    return QStringLiteral("skipped");
+}
+
+QString syncReasonName(SyncReason reason)
+{
+    switch (reason) {
+    case SyncReason::Unchanged:
+        return QStringLiteral("unchanged");
+    case SyncReason::NewLocal:
+        return QStringLiteral("new-local");
+    case SyncReason::NewRemote:
+        return QStringLiteral("new-remote");
+    case SyncReason::SameContent:
+        return QStringLiteral("same-content");
+    case SyncReason::BothNew:
+        return QStringLiteral("both-new");
+    case SyncReason::ChangedLocal:
+        return QStringLiteral("changed-local");
+    case SyncReason::ChangedRemote:
+        return QStringLiteral("changed-remote");
+    case SyncReason::BothChanged:
+        return QStringLiteral("both-changed");
+    case SyncReason::DeletedLocal:
+        return QStringLiteral("deleted-local");
+    case SyncReason::DeletedRemote:
+        return QStringLiteral("deleted-remote");
+    case SyncReason::DeletedBoth:
+        return QStringLiteral("deleted-both");
+    case SyncReason::RemoteChangedLocalDeleted:
+        return QStringLiteral("remote-changed-local-deleted");
+    case SyncReason::LocalChangedRemoteDeleted:
+        return QStringLiteral("local-changed-remote-deleted");
+    case SyncReason::OneWayUp:
+        return QStringLiteral("one-way-up");
+    case SyncReason::OneWayDown:
+        return QStringLiteral("one-way-down");
+    case SyncReason::DeletesKept:
+        break;
+    }
+    return QStringLiteral("deletes-kept");
+}
+
+QString syncConflictName(const QString& rel, const QString& from, std::int64_t when)
+{
+    const QString side = from == QLatin1String("local") ? QStringLiteral("local") : QStringLiteral("remote");
+    const QString stamp =
+        QDateTime::fromSecsSinceEpoch(when).toUTC().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    const qsizetype slash = rel.lastIndexOf(u'/');
+    const QString folder = slash < 0 ? QString() : rel.left(slash + 1);
+    const QString name = slash < 0 ? rel : rel.mid(slash + 1);
+    const QString suffix = QStringLiteral(".sync-conflict-%1-%2").arg(side, stamp);
+    const qsizetype dot = name.lastIndexOf(u'.');
+    // A leading dot is part of the name, not an extension: ".gitignore" has none.
+    if (dot <= 0) {
+        return folder + name + suffix;
+    }
+    return folder + name.left(dot) + suffix + name.mid(dot);
+}
+
+std::vector<SyncStep> planFolderSync(const SyncPair& pair, const SyncTree& baselineLocal,
+                                     const SyncTree& baselineRemote, const SyncTree& local,
+                                     const SyncTree& remote, SyncPlanOptions options)
+{
+    std::set<QString> keys;
+    for (const SyncTree* tree : {&baselineLocal, &baselineRemote, &local, &remote}) {
+        for (const auto& each : *tree) {
+            keys.insert(each.first);
+        }
+    }
+
+    std::vector<SyncStep> steps;
+    steps.reserve(keys.size());
+    for (const QString& rel : keys) {
+        if (!syncPathWanted(rel, pair.include, pair.exclude)) {
+            continue;
+        }
+        const SyncEntry* const baseHere = lookup(baselineLocal, rel);
+        const SyncEntry* const baseThere = lookup(baselineRemote, rel);
+        const SyncEntry* const here = lookup(local, rel);
+        const SyncEntry* const there = lookup(remote, rel);
+
+        SyncStep step{.rel = rel};
+        const bool hadBaseline = baseHere != nullptr && baseThere != nullptr;
+        if (!hadBaseline) {
+            if (here != nullptr && there != nullptr) {
+                if (syncEntriesAgree(*here, *there, options.mtimeSlack)) {
+                    step.action = SyncAction::Adopt;
+                    step.reason = SyncReason::SameContent;
+                } else {
+                    step.action = SyncAction::Conflict;
+                    step.reason = SyncReason::BothNew;
+                }
+            } else if (here != nullptr) {
+                step.action = SyncAction::Push;
+                step.reason = SyncReason::NewLocal;
+            } else if (there != nullptr) {
+                step.action = SyncAction::Pull;
+                step.reason = SyncReason::NewRemote;
+            } else {
+                continue;
+            }
+        } else if (here != nullptr && there != nullptr) {
+            const bool localChanged = !syncEntriesAgree(*baseHere, *here, options.mtimeSlack);
+            const bool remoteChanged = !syncEntriesAgree(*baseThere, *there, options.mtimeSlack);
+            if (!localChanged && !remoteChanged) {
+                step.action = SyncAction::None;
+                step.reason = SyncReason::Unchanged;
+            } else if (localChanged && remoteChanged) {
+                step.action = SyncAction::Conflict;
+                step.reason = SyncReason::BothChanged;
+            } else if (localChanged) {
+                step.action = SyncAction::Push;
+                step.reason = SyncReason::ChangedLocal;
+            } else {
+                step.action = SyncAction::Pull;
+                step.reason = SyncReason::ChangedRemote;
+            }
+        } else if (here != nullptr) {
+            // Rows 11 and 12: the phone lost the file. A local change has to go back up, otherwise
+            // the deletion is what travels.
+            if (!syncEntriesAgree(*baseHere, *here, options.mtimeSlack)) {
+                step.action = SyncAction::Push;
+                step.reason = SyncReason::LocalChangedRemoteDeleted;
+            } else {
+                step.action = SyncAction::TrashRemote;
+                step.reason = SyncReason::DeletedRemote;
+            }
+        } else if (there != nullptr) {
+            // Rows 9 and 10: this computer lost the file, the phone still has it.
+            if (!syncEntriesAgree(*baseThere, *there, options.mtimeSlack)) {
+                step.action = SyncAction::Pull;
+                step.reason = SyncReason::RemoteChangedLocalDeleted;
+            } else {
+                step.action = SyncAction::QuarantineLocal;
+                step.reason = SyncReason::DeletedLocal;
+            }
+        } else {
+            step.action = SyncAction::Forget;
+            step.reason = SyncReason::DeletedBoth;
+        }
+
+        if (pair.direction == SyncDirection::Up &&
+            (step.action == SyncAction::Pull || step.action == SyncAction::QuarantineLocal ||
+             step.action == SyncAction::DeleteLocal)) {
+            step.action = SyncAction::Skipped;
+            step.reason = SyncReason::OneWayUp;
+        } else if (pair.direction == SyncDirection::Down &&
+                   (step.action == SyncAction::Push || step.action == SyncAction::TrashRemote ||
+                    step.action == SyncAction::DeleteRemote)) {
+            step.action = SyncAction::Skipped;
+            step.reason = SyncReason::OneWayDown;
+        }
+
+        if (step.action == SyncAction::QuarantineLocal || step.action == SyncAction::DeleteLocal ||
+            step.action == SyncAction::TrashRemote || step.action == SyncAction::DeleteRemote) {
+            switch (pair.deletePolicy) {
+            case SyncDeletePolicy::Keep:
+                step.action = SyncAction::Skipped;
+                step.reason = SyncReason::DeletesKept;
+                break;
+            case SyncDeletePolicy::Propagate:
+                step.action = step.reason == SyncReason::DeletedLocal ? SyncAction::DeleteLocal
+                                                                     : SyncAction::DeleteRemote;
+                break;
+            case SyncDeletePolicy::Quarantine:
+                break;
+            }
+        }
+        steps.push_back(step);
+    }
+    return steps;
+}
+
+SyncCounts countSyncSteps(const std::vector<SyncStep>& steps)
+{
+    SyncCounts counts;
+    for (const SyncStep& step : steps) {
+        switch (step.action) {
+        case SyncAction::Push:
+            if (step.reason == SyncReason::NewLocal) {
+                ++counts.addedUp;
+            } else {
+                ++counts.updatedUp;
+            }
+            break;
+        case SyncAction::Pull:
+            if (step.reason == SyncReason::NewRemote) {
+                ++counts.addedDown;
+            } else {
+                ++counts.updatedDown;
+            }
+            break;
+        case SyncAction::QuarantineLocal:
+        case SyncAction::DeleteLocal:
+            ++counts.deletedLocal;
+            break;
+        case SyncAction::TrashRemote:
+        case SyncAction::DeleteRemote:
+            ++counts.deletedRemote;
+            break;
+        case SyncAction::Conflict:
+            ++counts.conflicts;
+            break;
+        case SyncAction::Skipped:
+            ++counts.skipped;
+            break;
+        case SyncAction::None:
+        case SyncAction::Adopt:
+        case SyncAction::Forget:
+            break;
+        }
+    }
+    return counts;
+}
+
+}

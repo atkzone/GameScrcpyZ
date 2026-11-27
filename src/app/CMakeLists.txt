@@ -287,6 +287,16 @@ qt_add_qml_module(GameScrcpy
         FileTransfers.h
         FilterBudget.cpp
         FilterBudget.h
+        FolderSync.cpp
+        FolderSync.h
+        FolderSyncLock.cpp
+        FolderSyncLock.h
+        FolderSyncPlan.cpp
+        FolderSyncPlan.h
+        FolderSyncScan.cpp
+        FolderSyncScan.h
+        FolderSyncState.cpp
+        FolderSyncState.h
         GamepadPassthrough.cpp
         GamepadPassthrough.h
         GridCells.cpp
