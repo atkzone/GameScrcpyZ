@@ -743,7 +743,8 @@ attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然�
 | 右上角菜单 | 复用 `Menu`/`MenuItem`/`MenuLabel`/`MenuSeparator` | 文件页工具栏最右 | 服从 `Theme.size.menuItem`，最小宽 `menuMinWidth`(200) |
 | 同步页 | 新页面 `FolderSyncPage.qml`（**已实施**） | 左侧导航（Tasks 之后、Extensions 之前），图标 `sync` | 列表 + 右侧详情，双栏用 `ContentPanel` 内嵌 |
 | 同步对话框 | `FolderSyncDialog.qml`（**已实施**，入口在同步页） | 同步页工具栏 | 复用 `src/ui/controls/Dialog.qml` |
-| 胶囊区按钮 | `StatusCapsule` 尾部插槽 | 投屏窗口状态胶囊右侧 | 图标按钮 20 px；hover `stateHover`；点击打开同步面板 |
+| 胶囊区按钮 | `StatusCapsule` 尾部插槽 | 投屏窗口状态胶囊右侧 | 图标按钮 20 px；hover `stateHover`；点击**就地同步**（见 9.13） |
+| 帮助条目 | `help/index.json` + 四份 `.md`（**已实施**） | 帮助首页「使用指南」，`profiles` 之后 | `files`、`folder-sync`；`mirror-window` 补两节与胶囊按钮 |
 
 ### 11.3 组件复用（不许自绘）
 
@@ -784,7 +785,7 @@ attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然�
 | P6 | 同步引擎（**核心已实施**） | 决策表、基线、两端扫描、运行锁、属性映射与隔离区路径；执行器、报告落盘、UI 属 P7 | 决策表 98 断言、配置 105、基线 45、扫描 42、锁 21（均未跑）；真机 8 场景待做 |
 | P7a | 同步执行层（**已实施**） | `FolderSyncRun`（执行器 + 报告）、`FolderSyncAdb`（真 adb 装配）、`FolderSyncBatch`（批量选择） | 执行器 15 用例 / 99 断言、批量 5 用例 / 23 断言（均未跑）；真机 8 场景待做 |
 | P7b | 同步 UI + 胶囊按钮（**已实施**） | `FolderSyncService`（队列 + 取消）、`FolderSyncPage`、`FolderSyncDialog`、`StatusCapsule` 插槽、导航插入 | 多选批量、取消、报告可读、胶囊一键同步（本机未编译）；真机验收待做 |
-| P8 | 收尾 | 帮助文档（`src/app/help/zh_CN/*.md` + `index.json`）、i18n 补全、`CHANGELOG.md`、性能与内存自查 | 门禁全绿 + 帮助里能查到新功能 |
+| P8 | 收尾（**已实施**） | 帮助文档（`src/app/help/index.json` + `en/`、`zh_CN/` 的 `files.md` / `folder-sync.md`，并补进 `mirror-window.md`）、i18n 补全、`CHANGELOG.md`、性能与内存自查 | 静态门禁全绿 + 帮助里能查到新功能；`gs_app_tests` 仍需编译后跑 |
 | P9（可选） | Shizuku 路线 | 协议 `0x2xxx` + 能力位 14 + companion 实现 | 向量双端通过；无 adb 场景可读写 Android/data |
 
 每个阶段结束必须：`git commit`（英文、≤72 字符首行）→ 跑 4 条门禁 → 更新 `CHANGELOG.md`。
@@ -811,6 +812,7 @@ attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然�
 | `tests/unit/app/FolderSyncBatchTests.cpp` | 批量选择：配置顺序、点名被拒、设备批量 | 15（**已实施**：5 用例 / 23 断言） |
 | （P7b 无新增单测） | 队列与页面是接线层：QObject、线程、adb 都在里面，单测搭不出这套；它下面的判断已由 Plan/Scan/State/Run/Batch 的断言覆盖 | — |
 | `tests/unit/app/PhoneFileBackendTests.cpp` | 后端选择、受保护目录判定、失败归类、按机按目录记忆 | 8（**已实施**：5 用例 / 55 断言） |
+| `tests/unit/app/HelpLibraryTests.cpp` | 帮助索引与文件一一对应、链接与图标可解析、按语言取文 | 既有 17 用例（P8 更新 slug 表为 15 条与 `guides.size()==15`） |
 
 ### 13.2 手工验收矩阵（真机，至少 1 台 Android 13 + 1 台 Android 15）
 
@@ -840,6 +842,23 @@ cmake --build --preset msvc-debug --target all_qmllint   # 0 警告
 python tools/check_source_rules.py              # 0 违规
 python tools/gen_icons.py --check              # 图标已生成
 ```
+
+本机没有 Qt 6 与 C++ 编译器，前两条跑不了。P8 实际跑到的只有后两条，加上下面这些静态检查：
+帮助索引与文件的一一对应、`help:` 链接目标存在、`:icon:` 名字在 `IconPaths.js` 里、新 `.md` 已进
+`qt_add_resources`、QML 括号平衡与 `Theme.*` 令牌存在、`.ts` 是合法 XML 且新页面的每条 `qsTr`
+都有条目（跨行拼接的串要把字面量拼起来再比）。
+
+### 13.4 性能与内存自查（P8）
+
+| 处 | 现在是什么样 | 结论 |
+|---|---|---|
+| 两端扫描 | 深度 32、20 万条目，超限中止并报 `Too many files` | 坏目录不会把内存吃光 |
+| 三份树同时在内存 | 本地 / 远端 / 基线各一份；按每条 ~200 B 估，20 万条约 3 × 40 MB | 上限内可接受；再放大要改成"扫一层比一层" |
+| 配置 | `folder-sync.json` 4 MB 封顶、id ≤ 64 字节 | 组数由此有界，队列不会无限长 |
+| 报告 | 落盘最多 2000 行，计数全量；读取只按文件名 | 页面 `ListView` 惰性渲染，不一次建 2000 项 |
+| 队列 | `deque` + 单 worker，同组不重入 | 连点只会多排别的组，不会并发开 adb |
+| 拖分隔条 | 只改内存并发 `changed`，松手才落盘 | 一次拖动不写几十次 `files.json` |
+| 文件页轮询 | 列表按 `generation` 刷新，不按定时器 | 不占 CPU（R9 也禁了随手定时器） |
 
 ---
 
@@ -1028,4 +1047,39 @@ python tools/gen_icons.py --check              # 图标已生成
   `Theme.*` 令牌存在性、`FolderSync.*` 的 16 个被调用成员与头文件逐一对照、`objectName` 无重复、
   C++ 两个新文件的括号/include/声明-定义对照。**仍未编译**
 - 未做：文件页 `More` 菜单入口、设置页同步分组、历史报告列表、i18n（`.ts` 未跑 lupdate）、真机验收
+- 是否已提交：是（本次提交）
+
+## 2026-11-28 · P8 收尾：帮助、译文、性能自查
+- 改了什么：
+  - 帮助新增 `files.md`（文件管理：收藏、标签、分栏、Android/data、上传下载、删除）与
+    `folder-sync.md`（组、运行与停止、计数含义、冲突命名、隔离区、扫描范围、胶囊按钮、报告位置），
+    `en/` 与 `zh_CN/` 各一份；`index.json` 在 `profiles` 之后插入这两条（共 15 篇）；四份 `.md`
+    都进了 `qt_add_resources`（漏这一步运行时会说找不到页面，K3）
+  - `mirror-window.md` 中英各补两节：**熄屏与亮屏**（自动熄屏、双击四档、电源按钮、唤醒后是系统锁屏），
+    以及鼠标键当快捷键（左/中/右/X1/X2、点击与长按、只在本程序窗口、方案优先）；状态胶囊补同步按钮一句
+  - `HelpLibraryTests.cpp` 的 slug 表加 `files`、`folder-sync`，`guides.size()` 13 → 15；
+    `mirror-window` 的 `previous` 仍是 `capture-card`（新条目插在它后面），既有断言不受影响
+  - i18n：新增 `FolderSyncPage`（28 条）、`FolderSyncDialog`（15 条）两个 context，`Main` 补 `Sync`，
+    `MirrorOverlay` 补胶囊 toast 一句；`addPair` 的 5 条拒绝原因与 `planSyncBatch` 的 5 条 problem
+    原来写死英文、只进 toast/InlineAlert，改成 `tr()` / `QCoreApplication::translate("FolderSyncService", …)`，
+    并补了这 10 条译文
+- 为什么：P1–P7 的功能用户已经能看到，帮助里却只有旧文章；文案进不了 `.ts` 等于中文用户永远看到英文
+- 几个决定：
+  1. **不跑 lupdate**：本机没有 Qt 工具链。用脚本按 context 逐条比对"QML 里每个 `qsTr` 是否在 `.ts` 里"，
+     跨行拼接的字面量先拼起来再比（第一遍正则只认单行，漏了 `FolderSyncPage` / `FolderSyncDialog` 各一条长句）
+  2. **只补本批新增的 context**，不动历史欠账：全量扫下来还有 100 余条旧文案没有中文（AboutPage、AiCorner、
+     DevicesPage 等），那是历次 lupdate 停更的存量，一并改会把这次提交变成不可 review 的巨型 diff；
+     已记在下面「未做」
+  3. 帮助文章不用 `figure:`：新增插图要同步改 `HelpFigure.qml` 的 `case`，收益不抵风险；改用表格与 `:icon:`
+  4. 文章放在 `profiles` 之后、`scripts` 之前：文件与同步是"怎么用"，脚本是"怎么折腾"，顺序上更自然
+- 影响文档：本文档 11.2 / 12（P8 行）/ 13.1 / 13.3 补实测说明 / 新增 13.4 性能与内存自查；
+  `CHANGELOG.md` 无需新增（5 组需求的用户视角说明在 P1–P7b 已写齐）
+- 性能与内存自查结论（详见 13.4）：扫描 20 万条目 / 32 层封顶；三份树同时驻留，上限内约 120 MB；
+  配置 4 MB 封顶使组数有界；报告 2000 行、页面 `ListView` 惰性渲染；队列单 worker 串行
+- 测试：`check_source_rules.py` 0 违规、`gen_icons.py --check` 通过、`.ts` 是合法 XML（195 context）、
+  帮助索引 15 条与两语言文件一一对应、`help:` 链接与 `:icon:` 名字都能解析、QML 括号平衡与
+  `Theme.*` 令牌存在。**`gs_app_tests` 仍未编译**——`HelpLibraryTests` 的改动同样只做了静态核对
+- 未做：存量 100 余条旧文案的中文（需 lupdate 或下一轮专批）、设置页同步分组（隔离天数 / 重试次数 /
+  校验方式，目前固定 quarantine、不自动清理）、文件页 `More` 的"同步这个文件夹"入口、历史报告列表、
+  真机验收（13.2 全表）、`all_qmllint`
 - 是否已提交：是（本次提交）
