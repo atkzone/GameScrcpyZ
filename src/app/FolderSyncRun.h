@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FolderSyncPlan.h"
+#include "FolderSyncScan.h"
 
 #include <QByteArray>
 #include <QString>
@@ -94,6 +95,24 @@ struct SyncRunResult {
 [[nodiscard]] SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<SyncStep>& steps,
                                             const SyncTransport& transport, std::stop_token stop = {});
 
+// The phone keeps a trash of its own beside the folder it synced; a deletion travelling up moves the
+// phone's copy there. Sweeping it needs a listing and one removal per day folder, so both come in the
+// same way the run's do. A folder that this program did not name is never removed.
+struct SyncTrashSweep {
+    QStringList removed; // day folders that are gone now
+    // The first reason a removal refused, or why the listing failed. Empty when the trash was read
+    // and swept. Two folders can fail for different reasons; the report needs one line, so the first
+    // one is kept and the count of removed days still tells the rest of the story.
+    QString problem;
+
+    [[nodiscard]] bool ok() const noexcept { return problem.isEmpty(); }
+};
+
+// `keepDays <= 0` means the user asked for the trash to stay, so nothing is read at all: a listing on
+// a phone costs a round trip even when the answer would be "nothing to do".
+[[nodiscard]] SyncTrashSweep sweepRemoteSyncTrash(const QString& trashRoot, int keepDays, std::int64_t now,
+                                                  const SyncLister& lister, const SyncTransport& transport);
+
 // A report that keeps the plan's story: what was attempted, why, and how it ended.
 inline constexpr int kMostReportItems = 2000;
 
@@ -107,6 +126,11 @@ struct SyncReport {
     // True when the run produced more lines than the report keeps; the counts stay complete.
     bool truncated = false;
     QString problem;
+    // Housekeeping that touched the phone rather than this computer: the day folders taken out of its
+    // trash, and why the sweep stopped if it did. A run that leaves these empty says nothing about it,
+    // which is what a user who never set a quarantine window expects to see.
+    QStringList trashedDays;
+    QString trashProblem;
 
     friend bool operator==(const SyncReport&, const SyncReport&) = default;
 };

@@ -399,6 +399,14 @@ TEST_CASE("a report keeps the counts, the reasons and the truncation")
     CHECK(problem.isEmpty());
     CHECK(*back == report);
 
+    // The phone-side sweep rides along with the report, so the history shows what it did as well.
+    SyncReport swept = report;
+    swept.trashedDays = {QStringLiteral("20251124"), QStringLiteral("20251125")};
+    swept.trashProblem = QStringLiteral("20251126: rm refused");
+    const std::optional<SyncReport> sweptBack = parseSyncReport(writeSyncReport(swept), &problem);
+    REQUIRE(sweptBack.has_value());
+    CHECK(*sweptBack == swept);
+
     // A long run keeps the first lines and says that it did; the counts stay whole.
     const SyncReport cut = makeSyncReport(pair, 1000, result, 1060, 2);
     CHECK(cut.truncated);
@@ -482,4 +490,111 @@ TEST_CASE("pruning reports keeps the newest and never the one just written")
     CHECK(listSyncReports(logFolder, QStringLiteral("p-2")).size() == 1);
     // A missing log folder is nothing to do, not a failure.
     CHECK(pruneSyncReports(folder / L"nothing", QStringLiteral("p-1"), 1) == 0);
+}
+
+TEST_CASE("the phone's trash loses only the day folders outside the window")
+{
+    const QString trashRoot = QStringLiteral("/sdcard/DCIM/.gamescrcpy-sync/trash");
+    QStringList listed;
+    QStringList removed;
+    QString removeProblem;
+    QString seenFolder;
+    int listings = 0;
+
+    const SyncLister lister = [&](const QString& folder) {
+        ++listings;
+        seenFolder = folder;
+        SyncListing listing;
+        for (const QString& name : listed) {
+            SyncEntry entry;
+            entry.directory = true;
+            listing.entries.push_back({name, entry});
+        }
+        // A file that happens to be named like a day is not a day folder.
+        SyncEntry file;
+        listing.entries.push_back({QStringLiteral("20251101"), file});
+        return listing;
+    };
+    FakeTransport fake;
+    fake.transport.removeRemote = [&](const QString& path) {
+        removed << path;
+        return removeProblem;
+    };
+
+    // 1764260000 is 2025-11-27 16:13:20 UTC, so three days cover 25, 26 and 27.
+    listed = {QStringLiteral("20251124"), QStringLiteral("20251125"), QStringLiteral("20251127"),
+              QStringLiteral("notes")};
+    const SyncTrashSweep sweep = sweepRemoteSyncTrash(trashRoot, 3, 1764260000, lister, fake.transport);
+    CHECK(sweep.ok());
+    CHECK(sweep.removed == QStringList{QStringLiteral("20251124")});
+    CHECK(removed == QStringList{trashRoot + QStringLiteral("/20251124")});
+    CHECK(listings == 1);
+    CHECK(seenFolder == trashRoot);
+
+    // Nothing older is left, so the next run reads the trash but removes nothing.
+    listed.removeAll(QStringLiteral("20251124"));
+    removed.clear();
+    const SyncTrashSweep again = sweepRemoteSyncTrash(trashRoot, 3, 1764260000, lister, fake.transport);
+    CHECK(again.ok());
+    CHECK(again.removed.isEmpty());
+    CHECK(removed.isEmpty());
+    CHECK(listings == 2);
+}
+
+TEST_CASE("a trash sweep says what it could not do and keeps going")
+{
+    const QString trashRoot = QStringLiteral("/sdcard/DCIM/.gamescrcpy-sync/trash");
+    QStringList removed;
+    QString listProblem;
+    QString removeProblem;
+    int listings = 0;
+
+    const SyncLister lister = [&](const QString&) {
+        ++listings;
+        SyncListing listing;
+        if (!listProblem.isEmpty()) {
+            listing.problem = listProblem;
+            return listing;
+        }
+        for (const QString& name : {QStringLiteral("20251120"), QStringLiteral("20251121"),
+                                    QStringLiteral("20251122")}) {
+            SyncEntry entry;
+            entry.directory = true;
+            listing.entries.push_back({name, entry});
+        }
+        return listing;
+    };
+    FakeTransport fake;
+    fake.transport.removeRemote = [&](const QString& path) {
+        removed << path;
+        // The middle day refuses; the sweep must not stop there.
+        return path.endsWith(QStringLiteral("20251121")) ? removeProblem : QString();
+    };
+
+    removeProblem = QStringLiteral("rm refused");
+    const SyncTrashSweep sweep = sweepRemoteSyncTrash(trashRoot, 1, 1764260000, lister, fake.transport);
+    CHECK_FALSE(sweep.ok());
+    CHECK(sweep.problem.startsWith(QStringLiteral("20251121: ")));
+    CHECK(sweep.removed == QStringList{QStringLiteral("20251120"), QStringLiteral("20251122")});
+    CHECK(removed.size() == 3);
+
+    // A window of zero means the user asked for the trash to stay: not even a listing is paid for.
+    listings = 0;
+    removed.clear();
+    CHECK(sweepRemoteSyncTrash(trashRoot, 0, 1764260000, lister, fake.transport).ok());
+    CHECK(listings == 0);
+    CHECK(removed.isEmpty());
+
+    // A listing that fails is reported rather than read as "nothing to do".
+    listProblem = QStringLiteral("cannot list the trash");
+    const SyncTrashSweep blind = sweepRemoteSyncTrash(trashRoot, 3, 1764260000, lister, fake.transport);
+    CHECK_FALSE(blind.ok());
+    CHECK(blind.problem == listProblem);
+    CHECK(blind.removed.isEmpty());
+
+    // An empty root cannot name anything, so nothing is asked of the phone.
+    listProblem.clear();
+    listings = 0;
+    CHECK(sweepRemoteSyncTrash(QString(), 3, 1764260000, lister, fake.transport).ok());
+    CHECK(listings == 0);
 }

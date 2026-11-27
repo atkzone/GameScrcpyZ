@@ -373,3 +373,29 @@ TEST_CASE("the quarantine drops the days outside the window and nothing else")
     REQUIRE(bare.isValid());
     CHECK(pruneSyncTrash(std::filesystem::path(bare.path().toStdWString()), 3, 1764260000) == 0);
 }
+
+TEST_CASE("only day folders outside the window are named for removal")
+{
+    // The same instant the local sweep test uses: 2025-11-27 16:13:20 UTC, so three days cover 25,
+    // 26 and 27 and the 24th is the one that goes.
+    const QStringList names{QStringLiteral("20251124"), QStringLiteral("20251125"),
+                            QStringLiteral("20251127"), QStringLiteral("notes"),
+                            QStringLiteral("2025112"), QStringLiteral("2025112401"),
+                            QStringLiteral("00000000"), QStringLiteral("20251301")};
+    CHECK(staleSyncTrashDays(names, 3, 1764260000) == QStringList{QStringLiteral("20251124")});
+
+    // One day is today alone: everything older goes, and the cutoff day itself is older.
+    CHECK(staleSyncTrashDays(names, 1, 1764260000)
+          == QStringList{QStringLiteral("20251124"), QStringLiteral("20251125")});
+
+    // Zero or below means the user asked for the trash to stay; nothing is even named.
+    CHECK(staleSyncTrashDays(names, 0, 1764260000).isEmpty());
+    CHECK(staleSyncTrashDays(names, -1, 1764260000).isEmpty());
+
+    // Names that are not eight digits, not a date, or not there at all never come back.
+    CHECK(staleSyncTrashDays({QStringLiteral("notes"), QStringLiteral("2025112"),
+                              QStringLiteral("2025112401"), QStringLiteral("20251301")},
+                             3, 1764260000)
+              .isEmpty());
+    CHECK(staleSyncTrashDays({}, 3, 1764260000).isEmpty());
+}

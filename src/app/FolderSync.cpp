@@ -476,15 +476,43 @@ QString syncTouchCommand(const QString& remotePath, std::int64_t mtime)
     return QStringLiteral("TZ=UTC touch -t %1 %2").arg(stamp, quotedRemote(remotePath));
 }
 
+QString syncTrashRoot()
+{
+    return QStringLiteral(".gamescrcpy-sync/trash");
+}
+
 QString syncTrashFolder(std::int64_t when)
 {
     const QString day = QDateTime::fromSecsSinceEpoch(when).toUTC().toString(QStringLiteral("yyyyMMdd"));
-    return QStringLiteral(".gamescrcpy-sync/trash/") + day;
+    return syncTrashRoot() + u'/' + day;
 }
 
 QString syncTrashPath(const QString& rel, std::int64_t when)
 {
     return syncTrashFolder(when) + u'/' + rel;
+}
+
+QStringList staleSyncTrashDays(const QStringList& names, int keepDays, std::int64_t now)
+{
+    QStringList stale;
+    if (keepDays <= 0) {
+        return stale;
+    }
+    // Keeping three days means today and the two before it, so the cutoff day itself goes.
+    const QDate cutoff = QDateTime::fromSecsSinceEpoch(now).toUTC().date().addDays(-keepDays);
+    for (const QString& name : names) {
+        // Days written by this program are exactly eight digits; anything else in the trash is the
+        // user's own doing and is left where it is.
+        if (name.size() != 8) {
+            continue;
+        }
+        const QDate day = QDate::fromString(name, QStringLiteral("yyyyMMdd"));
+        if (!day.isValid() || day > cutoff) {
+            continue;
+        }
+        stale.append(name);
+    }
+    return stale;
 }
 
 SyncTuning cleanSyncTuning(SyncTuning tuning) noexcept
@@ -505,17 +533,12 @@ int pruneSyncTrash(const std::filesystem::path& localRoot, int keepDays, std::in
     if (!folder.exists()) {
         return 0;
     }
-    // Keeping three days means today and the two before it, so the cutoff day itself goes.
-    const QDate cutoff = QDateTime::fromSecsSinceEpoch(now).toUTC().date().addDays(-keepDays);
     int removed = 0;
-    for (const QString& name : folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
-        const QDate day = QDate::fromString(name, QStringLiteral("yyyyMMdd"));
-        // Only folders this program named: anything else in the trash is the user's own doing.
-        if (!day.isValid() || day > cutoff) {
-            continue;
-        }
-        QDir stale(folder.filePath(name));
-        if (stale.removeRecursively()) {
+    const QStringList stale =
+        staleSyncTrashDays(folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name), keepDays, now);
+    for (const QString& name : stale) {
+        QDir old(folder.filePath(name));
+        if (old.removeRecursively()) {
             ++removed;
         }
     }

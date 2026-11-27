@@ -133,8 +133,18 @@ struct FolderSyncConfig {
 // A deletion carried with quarantine puts the surviving copy under the sync folder, keeping its
 // relative path so it can be put back by hand. The folder is named after the day of the run, which is
 // also what makes "keep 30 days" a matter of removing old folders.
+//
+// Both machines keep the same folder, so both sweeps can name it the same way; the prefix is a
+// function rather than a literal because three places spell it and a typo would silently create a
+// second trash beside the first.
+[[nodiscard]] QString syncTrashRoot();
 [[nodiscard]] QString syncTrashFolder(std::int64_t when);
 [[nodiscard]] QString syncTrashPath(const QString& rel, std::int64_t when);
+
+// Which of the day folders in a trash listing fall outside the window. Kept apart from the two
+// sweeps because this computer reads a QDir and the phone reads an adb listing, while the answer is
+// the same question: names that are not a day of this program's writing are never touched.
+[[nodiscard]] QStringList staleSyncTrashDays(const QStringList& names, int keepDays, std::int64_t now);
 
 // Drops the day folders under the sync folder's trash that fall outside `keepDays`, counting today as
 // the first: three keeps today and the two days before it. Zero means keep everything, because

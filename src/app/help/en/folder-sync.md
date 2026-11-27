@@ -38,6 +38,8 @@ When it finishes the details show counts and every line:
 
 Each line names one file, what was done and how it ended. A run longer than 2000 lines keeps the first 2000; the counts above still cover everything.
 
+With a quarantine window set, the run also clears the phone's outdated days, and one line under the counts says how many day folders went. When one of them refuses, that line becomes the reason instead; the sync's own result is unaffected.
+
 A pair that has run keeps its history: the "Past runs" list above the lines swaps the details over to
 an earlier run. The last twenty are kept; the options at the top right change that.
 
@@ -51,7 +53,7 @@ The gear at the top right holds three numbers, all of them taking effect at once
 | Tries before a file open elsewhere is skipped | 3 | The wait doubles each time, starting at 0.2 seconds. "Once, no waiting" reports the file as locked at once. |
 | Days the quarantine keeps deleted files | Until removed by hand | With a number set, every sync also clears the days that fell out of the window. |
 
-Only this computer's side of the quarantine is cleaned; the phone's copy is left alone.
+Both sides are cleaned: after every run the days outside the window go from this computer's quarantine and from the phone's. The report says how many day folders went from the phone, and why when one of them refused.
 
 ## Conflicts
 
@@ -64,10 +66,11 @@ The next run does not argue about the same file again. Keep the copy you want an
 
 ## Deleting
 
-This is sync, not mirroring. A deleted file does not vanish from the other side; it moves into a quarantine folder inside the folder here:
+This is sync, not mirroring. A deleted file does not vanish from the other side; it moves into a quarantine folder on that side — here if the other side is this computer, on the phone if the other side is the phone:
 
 ```
 <folder here>\.gamescrcpy-sync\trash\<date>\<the old relative path>
+<folder on the phone>/.gamescrcpy-sync/trash/<date>/<the old relative path>
 ```
 
 Empty it yourself once you are sure. Nothing is deleted automatically unless a number of days is set in the options. So when a file seems to be missing after a sync, look in the quarantine first, not in the recycle bin.

@@ -7801,8 +7801,12 @@
         <translation>一直留着，直到手动清理</translation>
     </message>
     <message>
-        <source>Only this computer&apos;s side of the quarantine is cleaned; the phone&apos;s copy is left alone.</source>
-        <translation>只清理电脑这一侧的隔离区，手机上的那份不动。</translation>
+        <source>Both sides are cleaned: this computer&apos;s quarantine and the phone&apos;s, after each run.</source>
+        <translation>两侧都会清理：每次运行后，电脑和手机上的隔离区一起按这个天数清。</translation>
+    </message>
+    <message>
+        <source>Also removed %1 day folders of quarantine from the phone</source>
+        <translation>顺手清掉了手机隔离区里的 %1 个日期目录</translation>
     </message>
     <message>
         <source>Done</source>

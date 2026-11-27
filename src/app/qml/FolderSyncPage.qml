@@ -82,6 +82,19 @@ Item {
         return page.report.pairId === id ? page.report : null
     }
 
+    // The phone's trash is swept after a run, and it is the one part of a run that touches nothing
+    // this computer can show; the report is the only place it is visible, so the page reads it back
+    // from the same map rather than asking the service for a second state.
+    function trashedDaysFor(id) {
+        const found = page.reportFor(id)
+        return found !== null && found.trashedDays !== undefined ? found.trashedDays.length : 0
+    }
+
+    function trashProblemFor(id) {
+        const found = page.reportFor(id)
+        return found !== null && found.trashProblem !== undefined ? found.trashProblem : ""
+    }
+
     function outcomeTone(outcome) {
         switch (outcome) {
         case "failed":
@@ -405,6 +418,27 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
+                        visible: page.trashProblemFor(page.detailId) !== ""
+                        text: page.trashProblemFor(page.detailId)
+                        color: Theme.colors.warningText
+                        font.pixelSize: Theme.type.caption.size
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        visible: page.trashedDaysFor(page.detailId) > 0
+                        text: qsTr("Also removed %1 day folders of quarantine from the phone")
+                                  .arg(page.trashedDaysFor(page.detailId))
+                        color: Theme.colors.textTertiary
+                        font.pixelSize: Theme.type.micro.size
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         visible: page.reportFor(page.detailId) === null
                         text: qsTr("No run yet. Sync to see what would change and what did.")
                         color: Theme.colors.textTertiary
@@ -629,8 +663,8 @@ Item {
             Text {
                 width: parent.width
                 textFormat: Text.PlainText
-                text: qsTr("Only this computer's side of the quarantine is cleaned; "
-                           + "the phone's copy is left alone.")
+                text: qsTr("Both sides are cleaned: this computer's quarantine and the phone's, "
+                           + "after each run.")
                 color: Theme.colors.textTertiary
                 font.pixelSize: Theme.type.micro.size
                 wrapMode: Text.WordWrap

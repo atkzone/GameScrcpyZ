@@ -25,6 +25,10 @@ namespace {
 
 constexpr int kMostReportRowsForUi = 200;
 
+// What the shell says when `test -d` was told to fail with its own code. Comparing the number rather
+// than the device's own wording keeps the reading the same on every phone.
+constexpr auto kNoTrashExit = "shell exited with 3";
+
 QString text(const std::filesystem::path& path)
 {
     return QString::fromStdWString(path.wstring());
@@ -52,6 +56,12 @@ SyncListing listRemoteFolder(const adb::AdbClient& adb, const QString& serial, c
         listing.entries.push_back({QString::fromStdString(entry.name), each});
     }
     return listing;
+}
+
+// The same spelling the run uses for a path under the pair's root.
+QString remoteOf(const QString& root, const QString& rel)
+{
+    return rel.isEmpty() ? root : root + u'/' + rel;
 }
 
 const SyncEntry* findEntry(const SyncTree& tree, const QString& rel)
@@ -90,6 +100,16 @@ QVariantMap reportVariant(const SyncReport& report)
     out.insert(QStringLiteral("counts"), countsVariant(report.counts));
     out.insert(QStringLiteral("truncated"), report.truncated);
     out.insert(QStringLiteral("problem"), report.problem);
+    // Only the runs that swept the phone's trash carry these; an ordinary run leaves both empty and
+    // the page shows no line about them. Handed over as a plain list so the page counts it without
+    // depending on how a QStringList happens to map into QML.
+    QVariantList trashedDays;
+    trashedDays.reserve(report.trashedDays.size());
+    for (const QString& day : report.trashedDays) {
+        trashedDays.append(day);
+    }
+    out.insert(QStringLiteral("trashedDays"), trashedDays);
+    out.insert(QStringLiteral("trashProblem"), report.trashProblem);
     const int kept = std::min<int>(static_cast<int>(report.items.size()), kMostReportRowsForUi);
     QVariantList items;
     items.reserve(static_cast<qsizetype>(kept));
@@ -573,6 +593,7 @@ void FolderSyncService::runPair(const QString& id)
 
     const std::int64_t startedAt = QDateTime::currentSecsSinceEpoch();
     SyncRunResult result;
+    SyncTrashSweep swept;
     QString problem;
 
     const std::filesystem::path localRoot(pair.local.toStdWString());
@@ -621,7 +642,28 @@ void FolderSyncService::runPair(const QString& id)
                                          .localRoot = localRoot,
                                          .now = startedAt,
                                          .lockRetries = tuning.lockRetries};
-            result = executeSyncPlan(context, steps, makeAdbSyncTransport(m_adb, pair.serial), stop);
+            const SyncTransport transport = makeAdbSyncTransport(m_adb, pair.serial);
+            result = executeSyncPlan(context, steps, transport, stop);
+
+            // The phone keeps a trash too. Sweeping it needs one more look at the phone, so it only
+            // happens when a window was actually set. `test -d` with its own exit code separates "the
+            // folder has never been made" (the usual case, worth no line in the report) from a real
+            // failure, which the report has to carry.
+            if (tuning.quarantineDays > 0) {
+                const QString trashRoot = remoteOf(pair.remote, syncTrashRoot());
+                const QString quoted = QString::fromStdString(adb::shellQuote(trashRoot.toStdString()));
+                const QString probe = transport.shell(QStringLiteral("test -d %1 || exit 3").arg(quoted));
+                if (probe.isEmpty()) {
+                    const QString serial = pair.serial;
+                    swept = sweepRemoteSyncTrash(trashRoot, tuning.quarantineDays, startedAt,
+                                                 [this, serial](const QString& folder) {
+                                                     return listRemoteFolder(m_adb, serial, folder);
+                                                 },
+                                                 transport);
+                } else if (probe != QLatin1String(kNoTrashExit)) {
+                    swept.problem = probe;
+                }
+            }
 
             // The baseline records what both sides hold now, not what they held before: the next run
             // compares against the agreement, and only the kind of action says which side wrote it.
@@ -670,8 +712,9 @@ void FolderSyncService::runPair(const QString& id)
         dropSyncLock(localRoot);
     }
 
-    const SyncReport report =
-        makeSyncReport(pair, startedAt, result, QDateTime::currentSecsSinceEpoch());
+    SyncReport report = makeSyncReport(pair, startedAt, result, QDateTime::currentSecsSinceEpoch());
+    report.trashedDays = swept.removed;
+    report.trashProblem = swept.problem;
     saveSyncReport(logFolder(), report);
     // Housekeeping happens off the main thread, after the report is safe on disk: the run the user
     // just watched must never be the one that gets pruned away.

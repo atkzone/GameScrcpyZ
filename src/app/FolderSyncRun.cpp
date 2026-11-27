@@ -588,6 +588,38 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
     return result;
 }
 
+SyncTrashSweep sweepRemoteSyncTrash(const QString& trashRoot, int keepDays, std::int64_t now,
+                                    const SyncLister& lister, const SyncTransport& transport)
+{
+    SyncTrashSweep sweep;
+    if (keepDays <= 0 || trashRoot.isEmpty()) {
+        return sweep;
+    }
+    const SyncListing listed = lister(trashRoot);
+    if (!listed.problem.isEmpty()) {
+        sweep.problem = listed.problem;
+        return sweep;
+    }
+    QStringList days;
+    days.reserve(static_cast<qsizetype>(listed.entries.size()));
+    for (const auto& [name, entry] : listed.entries) {
+        if (entry.directory) {
+            days.append(name);
+        }
+    }
+    for (const QString& day : staleSyncTrashDays(days, keepDays, now)) {
+        const QString problem = transport.removeRemote(remoteOf(trashRoot, day));
+        if (problem.isEmpty()) {
+            sweep.removed.append(day);
+        } else if (sweep.problem.isEmpty()) {
+            // One stuck folder must not leave the rest of the trash growing forever; the report keeps
+            // the first reason and the list of days that did go.
+            sweep.problem = QStringLiteral("%1: %2").arg(day, problem);
+        }
+    }
+    return sweep;
+}
+
 SyncReport makeSyncReport(const SyncPair& pair, std::int64_t startedAt, const SyncRunResult& result,
                           std::int64_t finishedAt, int mostItems)
 {
@@ -621,6 +653,14 @@ QByteArray writeSyncReport(const SyncReport& report)
     root.insert(QStringLiteral("truncated"), report.truncated);
     if (!report.problem.isEmpty()) {
         root.insert(QStringLiteral("problem"), report.problem);
+    }
+    // Only written when the phone's trash actually changed or refused: an ordinary run stays as short
+    // as it was before this field existed.
+    if (!report.trashedDays.isEmpty()) {
+        root.insert(QStringLiteral("trashedDays"), QJsonArray::fromStringList(report.trashedDays));
+    }
+    if (!report.trashProblem.isEmpty()) {
+        root.insert(QStringLiteral("trashProblem"), report.trashProblem);
     }
     QJsonArray items;
     for (const SyncRunItem& item : report.items) {
@@ -670,6 +710,12 @@ std::optional<SyncReport> parseSyncReport(const QByteArray& json, QString* probl
     report.counts = readCounts(root.value(QStringLiteral("counts")).toObject());
     report.truncated = root.value(QStringLiteral("truncated")).toBool(false);
     report.problem = root.value(QStringLiteral("problem")).toString();
+    for (const QJsonValue& day : root.value(QStringLiteral("trashedDays")).toArray()) {
+        if (day.isString()) {
+            report.trashedDays.append(day.toString());
+        }
+    }
+    report.trashProblem = root.value(QStringLiteral("trashProblem")).toString();
     const QJsonArray items = root.value(QStringLiteral("items")).toArray();
     report.items.reserve(static_cast<std::size_t>(std::min<qsizetype>(items.size(), kMostReportItems)));
     for (const QJsonValue& value : items) {
