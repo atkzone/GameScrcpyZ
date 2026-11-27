@@ -602,7 +602,8 @@ public:
 
 - 落盘：`%APPDATA%\GameScrcpy\folder-sync\logs\<pairId>-<yyyyMMdd-HHmmss>.json`（结构：`{format, pairId, startedAt, finishedAt, counts, items:[{rel, action, reason}]}`）。
 - UI 展示：同步页右侧详情面板，按 action 分组，颜色一律取自令牌：冲突 `Theme.colors.warningText`、失败 `Theme.colors.dangerText`、跳过 `Theme.colors.textTertiary`、成功 `Theme.colors.textSecondary`。
-- 隔离区：`<localRoot>\.gamescrcpy-sync\trash\<yyyyMMdd>\<相对路径>`，保留 30 天后由设置项控制清理（默认不自动删，只在日志提示）。
+- 隔离区：`<localRoot>\.gamescrcpy-sync\trash\<yyyyMMdd>\<相对路径>`。清理由 `SyncTuning.quarantineDays` 控制（默认 `0` = 不自动删，只在报告里说明）；设了天数后每次跑完清掉窗口外的日期目录，只动本机侧。
+- 报告保留：`SyncTuning.keepReports`（默认 20）份，每次跑完在写盘之后清理，刚跑完的那份不会被自己删掉。
 
 ### 9.10 测试
 
@@ -697,8 +698,40 @@ attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然�
 理由：投屏窗口是独立的 Window，从那里切主窗口的页面要新增一条跨窗口通道；而按钮本身的价值是"一键同步"，
 跳页反而多一步。要在主窗口看报告，走左侧导航的 Sync。这条记在此处，等 P8 统一决定是否补跳页。
 
-**未做**：文件页 `More` 菜单的"同步这个文件夹"入口（要跨页导航）、设置页的同步分组（隔离天数、重试次数）、
-历史报告列表（目前只显示最近一份）、i18n 补全（`.ts` 未跑 lupdate）、真机验收。
+**未做**（P8b 已把前三条补上，见 9.14）：~~文件页 `More` 菜单的"同步这个文件夹"入口~~、
+~~设置页的同步分组（隔离天数、重试次数）~~（改为同步页的选项弹窗，理由见 9.14）、~~历史报告列表~~、
+i18n 补全（`.ts` 未跑 lupdate，存量另有百余条欠账）、真机验收。
+
+### 9.14 落地情况（P8b，历史报告 + 选项 + 文件页入口）
+
+**三个旋钮**（`SyncTuning`，存在 `folder-sync.json` 的 `tuning` 对象里）：
+
+| 键 | 默认 | 范围 | 作用 |
+|---|---|---|---|
+| `keepReports` | 20 | 1–200 | 每次跑完保留的报告份数，超出按名字（时间戳）丢弃最旧 |
+| `lockRetries` | 3 | 0–10 | 本地文件被占用时的重试次数，退避 200 ms 起翻倍 |
+| `quarantineDays` | 0 | 0–3650 | `0` = 永不自动清理；`n` = 每次跑完清掉第 n 天之前的日子（今天算第一天） |
+
+- 越界值**拉回**而不是拒收：`cleanSyncTuning` 把 5000 夹到 200、-4 夹到 0、`keepReports=0` 抬到 1
+  （0 份会让页面没东西可看）。老文件没有 `tuning` 对象时三个键全走默认。
+- **为什么不做成设置页的一个分组**：这三项的语义只对同步成立，存在 `folder-sync.json` 里与 pairs 同源，
+  放进 `settings.json` 会让一个功能的状态分居两个文件、两处写盘、两套"改完什么时候生效"。设置页的
+  `SettingsCatalog` 还要求每条设置登记 `Facets` 才会被搜索到，代价换不来收益。UI 因此落在同步页右上角的
+  齿轮里（`NumberField` ×3，"完成"即关——没有可取消的东西，值在提交时就落盘）。
+- 隔离区清理**只动本机侧**（`.gamescrcpy-sync/trash/<yyyyMMdd>` 里 8 位日期的目录）。手机侧的
+  `TrashRemote` 需要先列举远端再逐条删，留给以后；界面上直说"手机上的那份不动"。
+- 报告清理在**写完本次报告之后**跑：刚跑完的那一份永远不会被自己删掉。
+
+**历史报告**：`reportHistory(pairId)` 返回最多 30 行（每行要解一份 JSON 才有计数，30 份是页面可接受的
+上限），`openReport(pairId,name)` 只接受 `listSyncReports` 里真实存在的名字——否则页面能借文件名读盘上任意
+文件。报表上方的“以前的运行”下拉在有多于一次运行时才出现，选一次就换成那次的计数与逐条结果。
+`reportVariant` 里多了 `name`，值是 `syncReportFileName(pairId, startedAt)`，页面用它判断"现在显示的是哪一次"，
+不用服务端记状态。
+
+**文件页入口**：`FilesPage` 的 `More` 菜单在"下载"之后加一项“同步这个文件夹…”，
+把当前窗格的 `serial` 与 `files.folder` 塞进 `FolderSyncDialog` 的 `presetSerial` / `presetRemote`，
+对话框只问电脑上那一侧。**不做跨页跳转**：跳过去还要让同步页知道要预选哪个远端目录，多一条隐式通道，
+而就地弹窗一样能把事办完。
 
 
 
@@ -742,7 +775,9 @@ attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然�
 | 分栏分隔条 | 新组件 `SplitHandle.qml` | 两窗格之间 | 6 px；hover `accentLine`；拖动改比例 |
 | 右上角菜单 | 复用 `Menu`/`MenuItem`/`MenuLabel`/`MenuSeparator` | 文件页工具栏最右 | 服从 `Theme.size.menuItem`，最小宽 `menuMinWidth`(200) |
 | 同步页 | 新页面 `FolderSyncPage.qml`（**已实施**） | 左侧导航（Tasks 之后、Extensions 之前），图标 `sync` | 列表 + 右侧详情，双栏用 `ContentPanel` 内嵌 |
-| 同步对话框 | `FolderSyncDialog.qml`（**已实施**，入口在同步页） | 同步页工具栏 | 复用 `src/ui/controls/Dialog.qml` |
+| 同步对话框 | `FolderSyncDialog.qml`（**已实施**，入口：同步页“添加组”、文件页 `More` →“同步这个文件夹…”） | 两处 | 复用 `src/ui/controls/Dialog.qml`；`presetSerial` / `presetRemote` 让文件页只问电脑那一侧 |
+| 同步选项 | 同步页内联 `Dialog`（**已实施**） | 同步页右上齿轮 | 三个 `NumberField`（1–200 / 0–10 / 0–3650），提交即落盘，只有“完成”一个按钮 |
+| 历史报告 | 详情面板上方 `Select`（**已实施**） | 同步页右侧 | 多于一次运行时才出现；最多 30 行；标签由文件名时间戳推出 |
 | 胶囊区按钮 | `StatusCapsule` 尾部插槽 | 投屏窗口状态胶囊右侧 | 图标按钮 20 px；hover `stateHover`；点击**就地同步**（见 9.13） |
 | 帮助条目 | `help/index.json` + 四份 `.md`（**已实施**） | 帮助首页「使用指南」，`profiles` 之后 | `files`、`folder-sync`；`mirror-window` 补两节与胶囊按钮 |
 
@@ -786,6 +821,7 @@ attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然�
 | P7a | 同步执行层（**已实施**） | `FolderSyncRun`（执行器 + 报告）、`FolderSyncAdb`（真 adb 装配）、`FolderSyncBatch`（批量选择） | 执行器 15 用例 / 99 断言、批量 5 用例 / 23 断言（均未跑）；真机 8 场景待做 |
 | P7b | 同步 UI + 胶囊按钮（**已实施**） | `FolderSyncService`（队列 + 取消）、`FolderSyncPage`、`FolderSyncDialog`、`StatusCapsule` 插槽、导航插入 | 多选批量、取消、报告可读、胶囊一键同步（本机未编译）；真机验收待做 |
 | P8 | 收尾（**已实施**） | 帮助文档（`src/app/help/index.json` + `en/`、`zh_CN/` 的 `files.md` / `folder-sync.md`，并补进 `mirror-window.md`）、i18n 补全、`CHANGELOG.md`、性能与内存自查 | 静态门禁全绿 + 帮助里能查到新功能；`gs_app_tests` 仍需编译后跑 |
+| P8b | 收尾补漏（**已实施**） | `SyncTuning`（报告份数 / 占用重试 / 隔离天数）与两处清理、`reportHistory` + `openReport` + 历史下拉、文件页“同步这个文件夹”、新文案译文 | 配置 14 用例 / 142 断言、执行器 16 用例 / 112 断言（均未跑）；真机验收待做 |
 | P9（可选） | Shizuku 路线 | 协议 `0x2xxx` + 能力位 14 + companion 实现 | 向量双端通过；无 adb 场景可读写 Android/data |
 
 每个阶段结束必须：`git commit`（英文、≤72 字符首行）→ 跑 4 条门禁 → 更新 `CHANGELOG.md`。
@@ -804,11 +840,11 @@ attributeSkipped?}]}`，最多 2000 行，超出置 `truncated` 而计数仍然�
 | `tests/unit/app/FilePanesTests.cpp` | 标签/分栏状态 | 15 |
 | `tests/unit/app/FilesLastFolderTests.cpp` | 目录恢复 | 8 |
 | `tests/unit/app/FolderSyncPlanTests.cpp` | 决策表 | 40（**已实施**：15 用例 / 11 子用例 / 98 断言） |
-| `tests/unit/app/FolderSyncConfigTests.cpp` | 过滤匹配、根路径清洗、配置读写与落盘、模式与命令 | 40（**已实施**：12 用例 / 105 断言） |
+| `tests/unit/app/FolderSyncConfigTests.cpp` | 过滤匹配、根路径清洗、配置读写与落盘、模式与命令、旋钮默认与夹取、隔离区按天清理 | 40（**已实施**：14 用例 / 142 断言） |
 | `tests/unit/app/FolderSyncStateTests.cpp` | 基线读写 | 12（**已实施**：7 用例 / 4 子用例 / 45 断言） |
 | `tests/unit/app/FolderSyncScanTests.cpp` | 本地遍历、远端遍历、上限、坏名字 | 24（**已实施**：8 用例 / 42 断言） |
 | `tests/unit/app/FolderSyncLockTests.cpp` | 锁 | 8（**已实施**：4 用例 / 21 断言） |
-| `tests/unit/app/FolderSyncRunTests.cpp` | 执行器：动作落地与顺序、属性、失败/锁定/取消、报告往返与落盘 | 60（**已实施**：15 用例 / 99 断言） |
+| `tests/unit/app/FolderSyncRunTests.cpp` | 执行器：动作落地与顺序、属性、失败/锁定/取消、报告往返与落盘、报告按份数清理 | 60（**已实施**：16 用例 / 112 断言） |
 | `tests/unit/app/FolderSyncBatchTests.cpp` | 批量选择：配置顺序、点名被拒、设备批量 | 15（**已实施**：5 用例 / 23 断言） |
 | （P7b 无新增单测） | 队列与页面是接线层：QObject、线程、adb 都在里面，单测搭不出这套；它下面的判断已由 Plan/Scan/State/Run/Batch 的断言覆盖 | — |
 | `tests/unit/app/PhoneFileBackendTests.cpp` | 后端选择、受保护目录判定、失败归类、按机按目录记忆 | 8（**已实施**：5 用例 / 55 断言） |
@@ -1082,4 +1118,36 @@ python tools/gen_icons.py --check              # 图标已生成
 - 未做：存量 100 余条旧文案的中文（需 lupdate 或下一轮专批）、设置页同步分组（隔离天数 / 重试次数 /
   校验方式，目前固定 quarantine、不自动清理）、文件页 `More` 的"同步这个文件夹"入口、历史报告列表、
   真机验收（13.2 全表）、`all_qmllint`
+- 是否已提交：是（本次提交）
+
+## 2026-11-28 · P8b 收尾补漏：历史报告、选项、文件页入口
+- 改了什么：
+  - `FolderSync.h/.cpp`：新增 `SyncTuning{keepReports=20, lockRetries=3, quarantineDays=0}`、
+    `cleanSyncTuning`（夹取而非拒收）、`pruneSyncTrash`；`FolderSyncConfig` 多一个 `tuning`，
+    `folder-sync.json` 多一个 `tuning` 对象（缺键走默认，老文件照常读）
+  - `FolderSyncRun.h/.cpp`：`SyncRunContext` 加 `lockRetries`（默认 3），`waitForUnlock` 按次数循环；
+    新增 `pruneSyncReports(logFolder, pairId, keep)`
+  - `FolderSyncService`：`tuning` 属性 + `setTuning`、`reportHistory`、`openReport`；`reportVariant` 多 `name`；
+    `showLastReport` 改为复用 `openReport`；跑完在写盘之后清理报告与隔离区
+  - `FolderSyncPage.qml`：右上齿轮 → 选项弹窗（三个 `NumberField`）；详情上方“以前的运行”下拉
+  - `FolderSyncDialog.qml`：`presetSerial` / `presetRemote`
+  - `FilesPage.qml`：`More` →“同步这个文件夹…”，带 toast
+  - 帮助 `folder-sync.md` 中英各补“选项”“以前的运行”“从文件页建组”，`CHANGELOG.md` 扩写同步条目
+- 为什么：9.13 列的三个缺口是这件事看着"没做完"的地方——报告只有最近一份、隔离区只增不减、
+  建组必须先去同步页。
+- 几个决定：
+  1. **旋钮不进设置页**：它们只对同步成立，放 `folder-sync.json` 与 pairs 同源；设置页还要为每条设置登记
+     `Facets` 才搜得到。代价记在 9.14，UI 落在同步页齿轮。
+  2. **夹取而不是拒收**：手改的 5000 变 200，别让一个数字把整份配置判死；`keepReports=0` 抬到 1。
+  3. **隔离区清理只动本机**：远端 `TrashRemote` 得先列举再删，留给以后；界面直说"手机上的那份不动"。
+  4. **清理排在写盘之后**：刚跑完那份报告永远不该被自己删掉。
+  5. **`openReport` 只认 `listSyncReports` 里的名字**：否则页面能借文件名读盘上任意文件。
+  6. **历史只列 30 行**：每行要解一份 JSON 才有计数，100 份会在页面上卡一下。
+- 影响文档：本文档 9.9 / 9.13 / 新增 9.14 / 11.2 / 12（P8b 行）/ 13.1；帮助两篇；`CHANGELOG.md`
+- 测试：`FolderSyncConfigTests` 12 用例/105 断言 → 14/142（旋钮默认与夹取、往返、隔离区按天清理与
+  "不是日期的目录不动"）；`FolderSyncRunTests` 15/99 → 16/112（按份数清理、别的组不受影响、重复清理不蔓延）。
+  **均未编译**。静态门禁：`check_source_rules.py` 0 违规、8 个 C++ 文件括号/include 平衡、
+  3 个 QML 文件括号与 `Theme.*` 令牌、`FolderSync.*` 19 个被调用成员与头文件对照、`objectName` 无重复、
+  `.ts` 合法 XML（195 context）且新页面 `qsTr` 全部有译文
+- 未做：远端隔离区清理、存量百余条旧文案、真机验收、`all_qmllint`、P9（Shizuku）
 - 是否已提交：是（本次提交）

@@ -13,6 +13,10 @@ Choose "Add pair" at the top right, then:
 
 The same phone with the same two folders is not added twice.
 
+You can also start from the files page: browse into the folder on the phone and choose
+"Sync this folder…" from the "⋯" menu. The phone and its folder are filled in already; the only
+question left is which folder here to keep in step with.
+
 ## Running it
 
 - Tick the pairs on the left and choose "Sync selected"; they run **one after another**, never at once. Tick all of them to run everything.
@@ -34,6 +38,21 @@ When it finishes the details show counts and every line:
 
 Each line names one file, what was done and how it ended. A run longer than 2000 lines keeps the first 2000; the counts above still cover everything.
 
+A pair that has run keeps its history: the "Past runs" list above the lines swaps the details over to
+an earlier run. The last twenty are kept; the options at the top right change that.
+
+## Options
+
+The gear at the top right holds three numbers, all of them taking effect at once:
+
+| Option | Default | What it does |
+|---|---|---|
+| Reports kept for each pair | 20 | Older reports are deleted after the next sync, newest kept. |
+| Tries before a file open elsewhere is skipped | 3 | The wait doubles each time, starting at 0.2 seconds. "Once, no waiting" reports the file as locked at once. |
+| Days the quarantine keeps deleted files | Until removed by hand | With a number set, every sync also clears the days that fell out of the window. |
+
+Only this computer's side of the quarantine is cleaned; the phone's copy is left alone.
+
 ## Conflicts
 
 When both sides changed the same file, both copies stay:
@@ -51,7 +70,7 @@ This is sync, not mirroring. A deleted file does not vanish from the other side;
 <folder here>\.gamescrcpy-sync\trash\<date>\<the old relative path>
 ```
 
-Empty it yourself once you are sure. Nothing is deleted automatically. So when a file seems to be missing after a sync, look in the quarantine first, not in the recycle bin.
+Empty it yourself once you are sure. Nothing is deleted automatically unless a number of days is set in the options. So when a file seems to be missing after a sync, look in the quarantine first, not in the recycle bin.
 
 ## What gets synced
 
@@ -66,4 +85,4 @@ While mirroring, the status capsule at the bottom right ends with a sync icon, s
 
 ## Where the report goes
 
-Each run writes a report under `%APPDATA%\GameScrcpy\folder-sync\logs\`, named after the pair and the time it started; the portable build keeps it in `data` next to the program. `folder-sync.json` holds the pairs, and the folder next to it holds the baselines. Deleting a baseline makes the next run look at both sides afresh, at the cost of copying once more.
+Each run writes a report under `%APPDATA%\GameScrcpy\folder-sync\logs\`, named after the pair and the time it started; the portable build keeps it in `data` next to the program. `folder-sync.json` holds the pairs and the options, and the folder next to it holds the baselines. Deleting a baseline makes the next run look at both sides afresh, at the cost of copying once more.
