@@ -584,4 +584,54 @@ bool FilePanes::carryBetween(int fromPane, bool cut)
     });
 }
 
+PhoneFiles* FilePanes::paneFiles(int pane) const
+{
+    if (pane == 0) {
+        return m_first;
+    }
+    if (pane == 1 && m_state.split) {
+        return m_second;
+    }
+    return nullptr;
+}
+
+void FilePanes::beginCarry(int pane)
+{
+    m_dragPane = paneFiles(pane) != nullptr ? pane : -1;
+}
+
+void FilePanes::endCarry()
+{
+    m_dragPane = -1;
+}
+
+bool FilePanes::canDropCarry(int pane) const
+{
+    const PhoneFiles* const source = paneFiles(m_dragPane);
+    const PhoneFiles* const target = paneFiles(pane);
+    if (source == nullptr || target == nullptr || source == target) {
+        return false;
+    }
+    // The two lists are normally the same phone, but a window can be pointed elsewhere while a
+    // drag is in flight; copying between phones is not a rename and needs the slow path.
+    return !source->dragPaths().isEmpty() && source->serial() == target->serial();
+}
+
+bool FilePanes::dropCarry(int pane)
+{
+    if (!canDropCarry(pane)) {
+        return false;
+    }
+    PhoneFiles* const source = paneFiles(m_dragPane);
+    PhoneFiles* const target = paneFiles(pane);
+    // Read before the copies go away: discarding them also clears the paths.
+    const QStringList paths = source->dragPaths();
+    source->discardDragCopies();
+    m_dragPane = -1;
+    // Every path is already on this phone, so the copy costs a rename instead of a download and an
+    // upload. The target refuses the one case that would be wrong -- dropping something back into
+    // the folder it came from -- and says so.
+    return target->receive(paths, false);
+}
+
 }

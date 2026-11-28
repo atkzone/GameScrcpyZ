@@ -1,3 +1,5 @@
+#include "FileBookmarks.h"
+#include "FilePanes.h"
 #include "FileTransfers.h"
 #include "PhoneFiles.h"
 
@@ -34,6 +36,8 @@ using gs::adb::test::FakeStorage;
 using gs::app::checkName;
 using gs::app::DropFeedback;
 using gs::app::DropNotice;
+using gs::app::FileBookmarks;
+using gs::app::FilePanes;
 using gs::app::FilesAvailability;
 using gs::app::FileTransfers;
 using gs::app::NameProblem;
@@ -817,4 +821,78 @@ TEST_CASE("a move between panes reads the side it left")
     CHECK(moved);
     CHECK(storage.exists("/sdcard/backup/b.jpg"));
     CHECK_FALSE(storage.exists("/sdcard/DCIM/b.jpg"));
+}
+
+TEST_CASE("a drag dropped on another pane is copied by the phone, not uploaded again")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFile("/sdcard/DCIM/a.jpg", "first");
+    storage.addFolder("/sdcard/backup");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const bool online = true;
+    const QTemporaryDir temp;
+    PhoneFiles here(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag-one");
+    PhoneFiles there(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag-two");
+    FileBookmarks memory(pathOf(temp) / L"files.json");
+    FilePanes panes(memory);
+    panes.setPanes(&here, &there);
+    panes.setSplit(true);
+    QStringList notices;
+    QObject::connect(&here, &PhoneFiles::notice,
+                     [&notices](const QString& text, const QString& tone) { notices.append(tone + u' ' + text); });
+    QObject::connect(&there, &PhoneFiles::notice,
+                     [&notices](const QString& text, const QString& tone) { notices.append(tone + u' ' + text); });
+    const auto settled = [&] { return !here.busy() && !here.loading() && !there.busy() && !there.loading(); };
+
+    here.open(QStringLiteral("emulator-5556"));
+    there.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !here.loading() && !there.loading(); }));
+    there.openFolder(QStringLiteral("/sdcard/backup"));
+    REQUIRE(waitUntil([&] { return there.folder() == QStringLiteral("/sdcard/backup") && !there.loading(); }));
+    here.enter(rowOf(here.model(), QStringLiteral("DCIM")));
+    REQUIRE(waitUntil([&] { return here.folder() == QStringLiteral("/sdcard/DCIM") && !here.loading(); }));
+
+    here.select(rowOf(here.model(), QStringLiteral("a.jpg")), 0);
+    // Nothing is being dragged yet, so there is nothing to carry.
+    panes.beginCarry(0);
+    CHECK_FALSE(panes.canDropCarry(1));
+    CHECK_FALSE(panes.dropCarry(1));
+    panes.endCarry();
+
+    REQUIRE(here.prepareDrag().isEmpty());
+    REQUIRE(waitUntil([&] { return here.dragPhase() == 2; }));
+    // The copies made for dragging out are beside the point for a drop inside this window; the
+    // paths on the phone are what the other pane needs.
+    REQUIRE(here.dragUrls().size() == 1);
+    CHECK(here.dragPaths() == QStringList{QStringLiteral("/sdcard/DCIM/a.jpg")});
+    const QString copy = QUrl(here.dragUrls().constFirst()).toLocalFile();
+    REQUIRE(QFileInfo::exists(copy));
+
+    panes.beginCarry(0);
+    CHECK(panes.canDropCarry(1));
+    // The pane the drag started on, and a pane that is not on screen, are not drop targets.
+    CHECK_FALSE(panes.canDropCarry(0));
+    CHECK_FALSE(panes.canDropCarry(2));
+    REQUIRE(panes.dropCarry(1));
+    REQUIRE(waitUntil(settled));
+    CHECK(storage.exists("/sdcard/backup/a.jpg"));
+    // A drop copies: what it came from is still there.
+    CHECK(storage.exists("/sdcard/DCIM/a.jpg"));
+    CHECK(notices.back().startsWith(QStringLiteral("ok ")));
+    // The copies made for dragging out go away as soon as the drop turns out to be inside.
+    CHECK_FALSE(QFileInfo::exists(copy));
+    CHECK(here.dragPhase() == 0);
+    CHECK(here.dragUrls().isEmpty());
+    CHECK_FALSE(panes.canDropCarry(1));
+
+    // A closed split has no second pane to drop on.
+    panes.beginCarry(0);
+    panes.setSplit(false);
+    CHECK_FALSE(panes.canDropCarry(1));
+    panes.setSplit(true);
+    panes.endCarry();
+
+    CHECK(waitUntil(settled));
 }

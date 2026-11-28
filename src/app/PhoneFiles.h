@@ -237,6 +237,9 @@ public:
     [[nodiscard]] double dragTotal() const noexcept { return m_dragTotal; }
     [[nodiscard]] int dragCount() const noexcept { return static_cast<int>(m_dragOrder.size()); }
     [[nodiscard]] QStringList dragUrls() const { return m_dragUrls; }
+    // The same selection as paths on the phone. A drop that lands inside this window has no use for
+    // the local copies above: the phone can copy them itself.
+    [[nodiscard]] QStringList dragPaths() const { return m_dragPaths; }
     [[nodiscard]] QUrl downloadsFolder() const;
 
     Q_INVOKABLE void open(const QString& serial);
@@ -270,6 +273,10 @@ public:
     Q_INVOKABLE QString prepareDrag();
     Q_INVOKABLE void cancelDrag();
     Q_INVOKABLE void finishDrag();
+    // A drag that ended inside this window: the copies made for dragging out are of no use, so the
+    // folder holding them goes away now instead of at the next start of the app. Called by the
+    // split view, which is the only place that knows a drop stayed in this window.
+    void discardDragCopies();
     Q_INVOKABLE void cancelTransfer(double id);
     Q_INVOKABLE void clearTransfers();
     Q_INVOKABLE QString sizeText(double bytes) const;
@@ -344,6 +351,9 @@ private:
     std::map<qint64, QString> m_dragFiles;
     double m_dragTotal = 0;
     QStringList m_dragUrls;
+    QStringList m_dragPaths;
+    // The folder this drag downloaded into, so it can be removed the moment it is not needed.
+    std::filesystem::path m_dragFolder;
     std::mutex m_mutex;
     std::condition_variable_any m_wake;
     std::deque<std::function<void()>> m_tasks;

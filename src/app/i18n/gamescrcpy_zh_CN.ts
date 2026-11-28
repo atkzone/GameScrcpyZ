@@ -7521,6 +7521,10 @@
         <source>Drop to upload to %1</source>
         <translation>松开即上传到 %1</translation>
     </message>
+    <message>
+        <source>Drop to copy it here</source>
+        <translation>松开即复制到这里</translation>
+    </message>
     <message numerus="yes">
         <source>Drag %n file(s) from here to a folder</source>
         <translation>

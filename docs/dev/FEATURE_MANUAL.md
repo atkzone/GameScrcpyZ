@@ -1735,3 +1735,66 @@ readonly property bool canCarryOver: FilePanes.split && page.otherFiles !== null
   false 并给 warn；把 `DCIM` 搬进 `DCIM/holiday` 被拒且文件毫发无损；空列表 false。
 - **移动 + 回调**：`receive(..., true, done)` 回调里断言 `ok`；目标有文件、源没有。回调是这轮
   唯一新增的异步契约，因此单独用一条用例钉住它。
+
+## 2026-11-29（第七轮）· 拖到另一栏不再绕电脑
+
+第六轮把"两栏互搬"做成了右键菜单，但**拖放**这条路上仍然是个坑：文件页的拖出是
+`Drag.Automatic` + `text/uri-list`，mime 里只有 `prepareDrag()` 先下载到
+`<data>/files/drag/<n>/` 的**本地副本**。把这份拖到另一栏，落点走的是同一个 `DropArea`，
+于是 `upload(drop.urls)` 把本地副本又推回手机——一次几百兆的往返，而且如果落点就是文件原来
+所在的文件夹，等于把文件原地重写一遍，mtime 变了，下一轮同步就当成改动传播。
+
+### 1. 拖放的来源状态放在 `FilePanes`，不从 `drag.source` 里读
+
+第一版想的是"`DropArea` 的 `drag.source` 就是那个 chip，直接读 `source.dragPaths`"。两条都不行：
+
+- `DragEvent.source` 的静态类型是 `QObject`，qmllint 报 4 条 `missing-property`（`dragSerial` /
+  `dragPaths` / `discardCopies`），而本仓库的门禁要求 `all_qmllint` 零警告；
+- 更根本的是**跨实例**：分栏是两个 `FilesPage` 实例，落点那栏的 `dragChip` 是它自己的 chip，
+  拿 `===` 比较对象身份永远不等，只能靠 `objectName` 字符串，脆。
+
+改成让**两栏共用的状态层**记住"哪一栏在拖"。`FilePanes` 本来就是单例、两栏共用，正好：
+
+```cpp
+Q_INVOKABLE void beginCarry(int pane);        // chip 的 Drag.onActiveChanged 里调
+Q_INVOKABLE void endCarry();
+Q_INVOKABLE bool canDropCarry(int pane) const; // 落点栏问"这一拖能不能落我这里"
+Q_INVOKABLE bool dropCarry(int pane);          // 真落
+```
+
+`PhoneFiles::dragPaths`（这轮新增的普通 getter，不是 QML 属性）在 `prepareDrag()` 里按
+`remoteChild(m_folder, each.name)` 记下，`resetDrag()` 清掉。它和 `dragUrls` 是**同一次选择的
+两种写法**：一个给资源管理器，一个给同窗口落点。
+
+### 2. 落点做什么
+
+`canDropCarry(pane)` 的四条拒绝：拖放来源栏不在（`m_dragPane == -1`）、目标栏不在屏幕上
+（pane 1 而分栏关着）、两栏是同一栏、两栏的手机不是同一台（窗口可以中途改指向，跨手机不是
+改名而是真搬运，走慢路径）。
+
+`dropCarry(pane)` 则把 `dragPaths()` 读进局部变量（`discardDragCopies()` 会清空它们），丢掉
+临时副本，再 `target->receive(paths, false)`——和右键"复制到另一栏"走同一个 `carry()`，
+所以"文件夹搬进自己""目标就是源目录"两条拒绝规则自动共用，不用再写一遍。
+
+拖放**只做复制**：Qt Quick 的 `DragEvent` 没有 modifiers，分不出"按了 Shift 想移动"，
+与其猜，不如让拖放固定为复制（覆盖层也照实写"Drop to copy it here"），移动留给右键菜单。
+
+### 3. 拖完把临时副本删掉
+
+`PhoneFiles::discardDragCopies()` 会 `remove_all(m_dragFolder)` 再 `resetDrag()`，由
+`dropCarry()` 调用。以前这些副本只在下一次 `open()` 时按"超过若干小时"清扫，一次 200 MB 的
+拖出能留到重启。
+
+外部分支（拖到资源管理器）不动，`Drag.onDragFinished` 照旧 `finishDrag()`：那一路的目标在
+别的进程里，删除时机不好判断，维持原状。
+
+### 测试
+
+`PhoneFilesTests` 新增一条用例（两个 `PhoneFiles` + `FilePanes`，真 `FakeAdbServer`）：
+
+- 还没 `prepareDrag()` 时 `beginCarry(0)` → `canDropCarry(1)` 为假、`dropCarry(1)` 为假；
+- `prepareDrag()` 之后 `dragPaths()` 是一条绝对路径、`dragUrls()` 是一条本地副本且文件真的在；
+- `beginCarry(0)` → `canDropCarry(1)` 为真，`canDropCarry(0)` / `canDropCarry(2)` 为假；
+- `dropCarry(1)` 为真，目标目录出现该文件，源目录**还在**（复制），`notices` 最后一条是 ok；
+- 本地副本被删、`dragPhase()==0`、`dragUrls()` 为空、`canDropCarry(1)` 又变假；
+- 分栏关掉后 `canDropCarry(1)` 为假。

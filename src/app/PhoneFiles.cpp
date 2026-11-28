@@ -845,6 +845,11 @@ QString PhoneFiles::prepareDrag()
         return tr("A temporary folder for dragging could not be made");
     }
     const QString local = QString::fromStdWString(folder.wstring());
+    m_dragFolder = folder;
+    m_dragPaths.clear();
+    for (const PhoneEntry& each : chosen) {
+        m_dragPaths.append(remoteChild(m_folder, each.name));
+    }
     m_dragTotal = static_cast<double>(bytes);
     m_dragPhase = kDragPreparing;
     for (const PhoneEntry& each : chosen) {
@@ -1124,6 +1129,21 @@ void PhoneFiles::resetDrag()
     m_dragFiles.clear();
     m_dragTotal = 0;
     m_dragUrls.clear();
+    m_dragPaths.clear();
+    m_dragFolder.clear();
+}
+
+void PhoneFiles::discardDragCopies()
+{
+    if (m_dragFolder.empty() && m_dragPhase == kDragIdle) {
+        return;
+    }
+    if (!m_dragFolder.empty()) {
+        std::error_code error;
+        std::filesystem::remove_all(m_dragFolder, error);
+    }
+    resetDrag();
+    emit dragChanged();
 }
 
 void PhoneFiles::cleanDragFolders() const

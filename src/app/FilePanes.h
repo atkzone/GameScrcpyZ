@@ -163,6 +163,14 @@ public:
     // is off, there is nothing selected, or both panes are already on the same folder. Both panes
     // are on the same phone, so the files never pass through this computer.
     Q_INVOKABLE bool carryBetween(int fromPane, bool cut);
+    // A drag is in flight from `pane`, and it may be dropped on `pane2`. Both panes read the same
+    // phone, so a drop that stays in this window is copied by the phone instead of the copies made
+    // for dragging out being uploaded again -- which, dropped back where the files came from, used
+    // to rewrite them and move their timestamps.
+    Q_INVOKABLE void beginCarry(int pane);
+    Q_INVOKABLE void endCarry();
+    [[nodiscard]] Q_INVOKABLE bool canDropCarry(int pane) const;
+    Q_INVOKABLE bool dropCarry(int pane);
     // Whether the other pane is somewhere a selection could be carried to: what the file menu asks
     // before it offers the two entries.
     [[nodiscard]] Q_INVOKABLE bool canCarry(int fromPane) const;
@@ -180,6 +188,8 @@ signals:
 
 private:
     [[nodiscard]] bool usablePane(int pane) const;
+    // The pane's own list, or nothing when that pane is not on screen.
+    [[nodiscard]] PhoneFiles* paneFiles(int pane) const;
     void store();
     FilePaneTabs& paneAt(int pane);
 
@@ -192,6 +202,8 @@ private:
     QString m_folder;
     PhoneFiles* m_first = nullptr;
     PhoneFiles* m_second = nullptr;
+    // The pane a drag started on, or -1 when nothing is being dragged.
+    int m_dragPane = -1;
 };
 
 }

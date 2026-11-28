@@ -1085,7 +1085,16 @@ Item {
         objectName: "filesDropArea"
         anchors.fill: list
         enabled: page.files.online && !chipMouse.drag.active
+        // A drag that started in this window carries the same files as paths on the phone. The mime
+        // data only holds the copies made for dragging out, and pushing those back is both a wasted
+        // round trip and, when the drop lands where the files came from, a rewrite of them.
+        property bool fromPane: false
         onEntered: drag => {
+            fileDrop.fromPane = FilePanes.canDropCarry(page.pane)
+            if (fileDrop.fromPane) {
+                drag.accept(Qt.CopyAction)
+                return
+            }
             let local = false
             for (let i = 0; i < drag.urls.length; ++i) {
                 if (drag.urls[i].toString().startsWith("file:"))
@@ -1096,8 +1105,15 @@ Item {
             else
                 drag.accepted = false
         }
+        onExited: fileDrop.fromPane = false
         onDropped: drop => {
             drop.accept(Qt.CopyAction)
+            const carried = fileDrop.fromPane
+            fileDrop.fromPane = false
+            if (carried) {
+                FilePanes.dropCarry(page.pane)
+                return
+            }
             if (page.files.upload(drop.urls) > 0)
                 page.transfersOpen = true
         }
@@ -1124,7 +1140,8 @@ Item {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     textFormat: Text.PlainText
-                    text: qsTr("Drop to upload to %1").arg(page.folderName)
+                    text: fileDrop.fromPane ? qsTr("Drop to copy it here")
+                                            : qsTr("Drop to upload to %1").arg(page.folderName)
                     color: Theme.colors.textPrimary
                     font.pixelSize: Theme.type.subtitle.size
                     font.weight: Theme.type.subtitle.weight
@@ -1155,6 +1172,14 @@ Item {
         Drag.onDragFinished: dropAction => {
             if (dropAction !== Qt.IgnoreAction)
                 page.files.finishDrag()
+        }
+        // What a drop inside this window reads. The mime data cannot carry it: only the local copies
+        // are in there, and a drop on another pane must not go through them.
+        Drag.onActiveChanged: {
+            if (Drag.active)
+                FilePanes.beginCarry(page.pane)
+            else
+                FilePanes.endCarry()
         }
 
         MouseArea {
