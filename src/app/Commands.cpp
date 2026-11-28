@@ -259,6 +259,23 @@ QString Commands::matchMouse(Qt::MouseButton button, Qt::KeyboardModifiers modif
     return {};
 }
 
+bool Commands::usesPlainMouse(Qt::MouseButton button, CommandScope window) const
+{
+    if (button == Qt::NoButton) {
+        return false;
+    }
+    const auto& commands = m_table.all();
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+        const Entry& candidate = m_bindings[i];
+        const CommandScope scope = commands[i].scope;
+        if (candidate.active && candidate.chord.kind == BindingKind::Mouse && candidate.chord.button == button &&
+            candidate.chord.modifiers == Qt::NoModifier && (scope == CommandScope::Global || scope == window)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Commands::trigger(const QString& id, const QString& target)
 {
     const Command* command = m_table.find(id);

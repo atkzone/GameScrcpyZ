@@ -281,9 +281,10 @@ bool bindingAllowed(const Binding& binding)
     if ((binding.modifiers & ~kBindingModifiers).toInt() != 0) {
         return false;
     }
-    // A bare left or right click already belongs to the picture and to ordinary clicks.
-    const bool plainClick = binding.button == Qt::LeftButton || binding.button == Qt::RightButton;
-    return !plainClick || (binding.modifiers & kButtonModifiers).toInt() != 0;
+    // A bare left click is the finger on the picture and cannot mean anything else. Every other
+    // button may stand alone: the right button only opens the extension menu, and that menu steps
+    // aside by itself once the button is bound (MirrorWindow::applyClaims).
+    return binding.button != Qt::LeftButton || (binding.modifiers & kButtonModifiers).toInt() != 0;
 }
 
 QString bindingProblem(const Binding& binding)
@@ -292,8 +293,11 @@ QString bindingProblem(const Binding& binding)
         return {};
     }
     if (binding.kind == BindingKind::Mouse) {
-        return QCoreApplication::translate(
-            "Commands", "Left and right also click the picture, so they need Ctrl, Alt or Win.");
+        if (binding.button == Qt::LeftButton) {
+            return QCoreApplication::translate(
+                "Commands", "The left button clicks the picture, so it needs Ctrl, Alt or Win.");
+        }
+        return QCoreApplication::translate("Commands", "This app cannot bind that mouse button.");
     }
     return QCoreApplication::translate("Commands", "This app cannot bind that chord.");
 }

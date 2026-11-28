@@ -152,7 +152,8 @@ struct Binding {
 
 | 规则 | 理由 |
 |---|---|
-| 左键、右键绑定**必须带** Ctrl / Alt / Win 之一 | 裸左键会被画面输入和普通点击吞掉，绑了也用不上 |
+| 左键绑定**必须带** Ctrl / Alt / Win 之一 | 裸左键会被画面输入和普通点击吞掉，绑了也用不上 |
+| 右键**允许裸绑**；绑了以后扩展右键菜单自动让位 | 右键原本只用于扩展菜单，该菜单由 `rightClaimed` 控制，快捷键占住就隐藏，不会互相吞 |
 | 中键、X1、X2 允许裸绑 | 不与主要交互冲突 |
 | 长按阈值 `hold` 默认 350 ms，取值 200–1000，可在设置里改 | 太短误触，太长手感差 |
 | 长按判定：按下后 350 ms 内未抬起且移动 ≤ 4 px | 移动超阈值视为拖拽，不判定长按 |
@@ -552,9 +553,9 @@ public:
 | 6 | 1 | 1 | 1 | `L && !R` | 上传 |
 | 7 | 1 | 1 | 1 | `!L && R` | 下载 |
 | 8 | 1 | 1 | 1 | `L && R` | 冲突（见 9.5） |
-| 9 | 1 | 0 | 1 | `!R` | 远端删除传播到本地（进隔离区） |
+| 9 | 1 | 0 | 1 | `!R` | 本地删除传播到远端（远端副本进手机 `$TRASH` 目录） |
 | 10 | 1 | 0 | 1 | `R` | 冲突：远端改、本地删 → 保数据，下载回来 |
-| 11 | 1 | 1 | 0 | `!L` | 本地删除传播到远端（远端进 `$TRASH` 目录） |
+| 11 | 1 | 1 | 0 | `!L` | 远端删除传播到本地（本地副本进隔离区） |
 | 12 | 1 | 1 | 0 | `L` | 冲突：本地改、远端删 → 保数据，上传回去 |
 | 13 | 1 | 0 | 0 | — | 两侧都删，移除基线条目 |
 
@@ -1396,3 +1397,49 @@ python tools/gen_icons.py --check              # 图标已生成
 - 未做：真机验收（双击亮屏、自动熄屏必须真机确认）；Android 端本轮只改源码未编译
   （本轮只出 Windows，Java 侧 `ToggleScreen`/`wake()` 需靠 `BYA` 编一次验证）
 - 是否已提交：是（本次提交）
+
+## 2026-11-28（第三轮）· 同步删除方向修正、右键单独绑定、投屏窗口记位置
+- 改了什么：
+  - `src/app/FolderSyncState.cpp`：`saveFolderSyncState` 先 `create_directories(parent_path)`。
+    首跑时 `<data>/folder-sync` 目录还不存在，`QSaveFile` 只会在目标旁边开临时文件，写不进去就
+    返回 false —— 报告里那句 "the record of it could not be saved" 就是这么来的。
+  - `src/app/FolderSyncPlan.cpp`：9.4 表第 9/11 行的动作对调。
+    `here == nullptr`（本地删了）→ `TrashRemote` + `DeletedLocal`；
+    `there == nullptr`（远端删了）→ `QuarantineLocal` + `DeletedRemote`；
+    `Propagate` 时 `DeletedLocal ? DeleteRemote : DeleteLocal`。原来的实现反了：用户在本机删掉
+    文件，程序去 `rename` 一个已经不存在的本地文件，报 "cannot move to trash"（首跑基线丢了的
+    情况下更糟——整台手机被当成新文件重新拉回本地）。
+  - `src/app/KeyBinding.cpp`：`bindingAllowed` 只拒绝**裸左键**；裸右键放行。
+    `bindingProblem` 改成 "The left button clicks the picture, so it needs Ctrl, Alt or Win."，
+    非左键的鼠标问题给单独的 "This app cannot bind that mouse button."。
+  - `src/app/Commands.h/.cpp`：新增 `usesMouse(button, scope)`（任意修饰/手势是否用到该键）。
+  - `src/app/MirrorWindow.cpp`：`applyClaims` 把命令快捷键也算进 `rightClaimed`，并在
+    `Commands::shortcutsChanged` 时重算（`UniqueConnection`），绑了右键之后扩展菜单自动隐藏。
+  - `src/app/Settings.h`：新增 `std::map<std::string, WindowPlacement> mirrorWindows`
+    （key = 手机 serial，`v.map` + `kMaxWindowKeyLength = 128`）。
+  - `src/app/AppSettings.h/.cpp`：`placeWindow`/`capture` 支持 `mirror:<serial>` 前缀
+    （`windowSlot` 两个重载），新增 `rememberedWindow(which)` 供调用方区分"恢复过"与"没有记录"。
+  - `src/app/DeviceManager.cpp`：`openMirror` 在 `placeInGrid` 为假时先 `placeWindow(...,
+    "mirror:" + serial)`；有记录就直接用记录的位置，没有才 `stepAside`；返回最大化则
+    `showMaximized()`。
+- 为什么：
+  1. 用户实测"电脑上删了文件，再同步又被恢复"。日志里第一轮就写着基线保存失败，第二轮
+     `addedDown: 6` 正是被删的那 6 个。根因不是删除策略，而是**首跑基线没落盘** → 全部当"新远端"拉回。
+  2. 即使基线在，删除方向也是反的：动作名按"谁的副本被移走"命名，但赋值时把两侧调换了，
+     于是 `QuarantineLocal` 去移一个不存在的文件。手册 9.4 表第 9/11 行的中文描述也跟着写反了，
+     这次一并改。
+  3. 右键的第二个用途只是扩展菜单，而菜单早就有 `rightClaimed` 开关；把右键从"必须带修饰键"
+     里摘出来，既满足"右键当快捷键"，也不会两边抢同一次按下。
+  4. 投屏窗口的位置此前每次都由 `stepAside` 重新算，多屏用户每次都要重新摆。复用主窗口那套
+     `WindowPlacement` + `fitWindow`（含"屏幕不在了就回主屏居中"的夹取），按手机分别记。
+- 测试：
+  - `FolderSyncPlanTests`：9/11 两行、单向 up/down 的删除方向、deletePolicy 三种、计数用例
+    全部按正确方向改写（`counts.deletedRemote` 现在记"手机那份被移走"）
+  - `FolderSyncStateTests`：新增"首跑时状态目录不存在也能写进去并读回"
+  - `FolderSyncRunTests`：新增"删掉整个文件夹时，本地那份不会被挪进它自己的回收站副本里"
+    （子项先移走会建出 `trash/<日期>/<目录>`，Windows 的 `rename` 拒绝已存在的目标 → 先删空壳）
+  - `SettingsTests`：新增"每台手机的窗口位置各自保存，且不影响 hubWindow"
+  - `MouseBindingTests`：裸右键可绑、裸左键与 Shift+左键被拒、提示语
+- 已知限制：手机侧回收站里的同名目录（删整个文件夹时）会让 `mv` 把空目录嵌一层
+  （`trash/<日期>/<目录>/<目录>`）；文件不会丢，只是目录层级多一层，本轮未处理。
+- 未做：冲突处理策略（用户要求后续参考 SyncBackPro 的操作逻辑再加，本轮不做）

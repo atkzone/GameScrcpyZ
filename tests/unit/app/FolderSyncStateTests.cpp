@@ -80,6 +80,25 @@ TEST_CASE("a baseline reaches the disk and comes back")
     CHECK_FALSE(problem.isEmpty());
 }
 
+TEST_CASE("the first run's baseline is written even though its folder does not exist yet")
+{
+    QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    // The state file lives under <data>/folder-sync/, a folder nothing else has made before the very
+    // first run of a pair. Losing this write makes the run move every file and then forget it, so the
+    // next run pulls back whatever the user has deleted since.
+    const std::filesystem::path file =
+        std::filesystem::path(folder.path().toStdWString()) / L"folder-sync" / L"p.state.json";
+    REQUIRE_FALSE(std::filesystem::exists(file.parent_path()));
+
+    const FolderSyncState state = sampleState();
+    CHECK(saveFolderSyncState(file, state));
+    CHECK(std::filesystem::exists(file));
+    QString problem;
+    CHECK(loadFolderSyncState(file, &problem) == state);
+    CHECK(problem.isEmpty());
+}
+
 TEST_CASE("a damaged baseline reads as empty, never as something wrong"){
     QString problem;
     // No file yet is the normal first run.

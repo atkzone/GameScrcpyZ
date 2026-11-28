@@ -3153,8 +3153,19 @@ void DeviceManager::openMirror(Row& row)
         row.mirror->showToast(std::exchange(row.pictureNotice, {}), QStringLiteral("info"));
     }
     if (!placeInGrid(row)) {
-        row.mirror->show();
-        stepAside(*row.mirror);
+        // Where this phone's window was last time comes first; a phone that has never been mirrored
+        // steps aside from the windows already open instead.
+        const QString placeKey = QStringLiteral("mirror:") + serial;
+        const bool remembered = m_settings.rememberedWindow(placeKey);
+        const bool maximized = m_settings.placeWindow(row.mirror, placeKey);
+        if (maximized) {
+            row.mirror->showMaximized();
+        } else {
+            row.mirror->show();
+            if (!remembered) {
+                stepAside(*row.mirror);
+            }
+        }
     }
     foregroundChanged();
     syncCompanion(row);

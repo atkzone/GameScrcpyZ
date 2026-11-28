@@ -2,6 +2,7 @@
 
 #include "CompanionInput.h"
 #include "CompanionLink.h"
+#include "Commands.h"
 #include "DiagnosticsOverlay.h"
 #include "KeyHintModel.h"
 #include "PictureZoom.h"
@@ -967,8 +968,18 @@ void MirrorWindow::applyClaims()
     std::vector<input::Chord> claims = mapping ? liveClaims() : std::vector<input::Chord>();
     if (m_overlay != nullptr) {
         const std::optional<input::InputSource> right = input::parseSource("Mouse.Right");
-        const bool rightClaimed =
+        bool rightClaimed =
             right && std::ranges::any_of(claims, [&right](const input::Chord& chord) { return chord.source == *right; });
+        // A bare right-button shortcut takes the button away from the extension menu: the menu would
+        // otherwise open on the press that the shortcut already used. A chord such as Ctrl+right still
+        // leaves the plain click to the menu, so only a plain binding hides it.
+        if (Commands* commands = Commands::instance()) {
+            rightClaimed = rightClaimed || commands->usesPlainMouse(Qt::RightButton, CommandScope::Mirror);
+            // Rebinding a mouse shortcut while a mirror is open changes the answer above, so the
+            // claim has to be read again. UniqueConnection makes this safe to repeat on every call.
+            connect(commands, &Commands::shortcutsChanged, this, &MirrorWindow::applyClaims,
+                    Qt::UniqueConnection);
+        }
         m_overlay->setProperty("rightClaimed", rightClaimed);
     }
     m_pointer->setClaimedInputs(std::move(claims));

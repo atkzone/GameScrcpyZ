@@ -1001,6 +1001,8 @@ using ExtensionStates = std::map<std::string, ExtensionState, std::less<>>;
 struct Settings {
     static constexpr std::size_t kMaxCommandIdLength = settings::kMaxCommandIdLength;
     static constexpr std::size_t kMaxKeysLength = 64;
+    // Long enough for an mDNS serial such as "adb-3B15AM00VU100000-JpoFtJ._adb-tls-connect._tcp".
+    static constexpr std::size_t kMaxWindowKeyLength = 128;
 
     General general;
     Tray tray;
@@ -1018,6 +1020,10 @@ struct Settings {
     Companion companion;
     WindowPlacement hubWindow;
     WindowPlacement assistantWindow;
+    // One remembered placement per mirror window, keyed by the phone's serial (without the "mirror:"
+    // prefix the settings API uses). A phone that has never been mirrored keeps no entry, and the
+    // window falls back to the step-aside placement.
+    std::map<std::string, WindowPlacement, std::less<>> mirrorWindows;
     Wireless wireless;
     OtherVideo otherVideo;
     Palette palette;
@@ -1048,6 +1054,7 @@ struct Settings {
         v.object("companion", m.companion, Page::Input);
         v.object("hubWindow", m.hubWindow);
         v.object("assistantWindow", m.assistantWindow);
+        v.map("mirrorWindows", m.mirrorWindows, kMaxWindowKeyLength);
         v.object("wireless", m.wireless);
         v.object("otherVideo", m.otherVideo);
         v.object("palette", m.palette);

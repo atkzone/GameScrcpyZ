@@ -34,6 +34,37 @@ namespace {
 
 constexpr std::chrono::milliseconds kSettle{300};
 
+// Mirror windows are remembered per phone: "mirror:<serial>". The hub and the assistant keep their
+// own fields, kept apart so an old settings file keeps meaning the same thing.
+constexpr auto kMirrorPrefix = "mirror:";
+
+bool mirrorKey(QStringView which)
+{
+    return which.startsWith(QLatin1String(kMirrorPrefix));
+}
+
+std::string mirrorSerial(QStringView which)
+{
+    return which.sliced(std::char_traits<char>::length(kMirrorPrefix)).toString().toStdString();
+}
+
+settings::WindowPlacement& windowSlot(settings::Settings& settings, QStringView which)
+{
+    if (mirrorKey(which)) {
+        return settings.mirrorWindows[mirrorSerial(which)];
+    }
+    return which == u"assistant" ? settings.assistantWindow : settings.hubWindow;
+}
+
+settings::WindowPlacement windowSlot(const settings::Settings& settings, QStringView which)
+{
+    if (mirrorKey(which)) {
+        const auto found = settings.mirrorWindows.find(mirrorSerial(which));
+        return found == settings.mirrorWindows.end() ? settings::WindowPlacement{} : found->second;
+    }
+    return which == u"assistant" ? settings.assistantWindow : settings.hubWindow;
+}
+
 template <typename E, std::size_t N>
 QString nameOf(E value, const std::array<std::string_view, N>& names)
 {
@@ -403,8 +434,7 @@ bool AppSettings::placeWindow(QWindow* window, const QString& which)
             screens.append(screen->availableGeometry());
         }
     }
-    const settings::WindowPlacement saved =
-        which == u"assistant" ? m_file.document().assistantWindow : m_file.document().hubWindow;
+    const settings::WindowPlacement saved = windowSlot(m_file.document(), which);
     const QSize designed = window->size();
     window->create();
     window->setGeometry(fitWindow(saved, screens, designed, window->minimumSize()));
@@ -796,7 +826,7 @@ void AppSettings::capture(const QString& which)
         return;
     }
     settings::Settings next = m_file.document();
-    settings::WindowPlacement& placement = which == u"assistant" ? next.assistantWindow : next.hubWindow;
+    settings::WindowPlacement& placement = windowSlot(next, which);
     if (states & Qt::WindowMaximized) {
         placement.maximized = true;
     } else {
@@ -804,6 +834,11 @@ void AppSettings::capture(const QString& which)
         placement = {geometry.x(), geometry.y(), geometry.width(), geometry.height(), false};
     }
     m_file.update(next);
+}
+
+bool AppSettings::rememberedWindow(const QString& which) const
+{
+    return windowSlot(m_file.document(), which).width > 0;
 }
 
 }

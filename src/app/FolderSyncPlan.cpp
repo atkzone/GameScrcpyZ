@@ -179,21 +179,24 @@ std::vector<SyncStep> planFolderSync(const SyncPair& pair, const SyncTree& basel
             }
         } else if (here != nullptr) {
             // Rows 11 and 12: the phone lost the file. A local change has to go back up, otherwise
-            // the deletion is what travels.
+            // the deletion is what travels — and it travels by moving this computer's copy aside,
+            // because that is the copy still standing.
             if (!syncEntriesAgree(*baseHere, *here, options.mtimeSlack)) {
                 step.action = SyncAction::Push;
                 step.reason = SyncReason::LocalChangedRemoteDeleted;
             } else {
-                step.action = SyncAction::TrashRemote;
+                step.action = SyncAction::QuarantineLocal;
                 step.reason = SyncReason::DeletedRemote;
             }
         } else if (there != nullptr) {
-            // Rows 9 and 10: this computer lost the file, the phone still has it.
+            // Rows 9 and 10: this computer lost the file, the phone still has it. The deletion goes to
+            // the phone: the copy that has to move aside is the one on the phone, not this side's,
+            // which is exactly the file the user just deleted.
             if (!syncEntriesAgree(*baseThere, *there, options.mtimeSlack)) {
                 step.action = SyncAction::Pull;
                 step.reason = SyncReason::RemoteChangedLocalDeleted;
             } else {
-                step.action = SyncAction::QuarantineLocal;
+                step.action = SyncAction::TrashRemote;
                 step.reason = SyncReason::DeletedLocal;
             }
         } else {
@@ -221,8 +224,10 @@ std::vector<SyncStep> planFolderSync(const SyncPair& pair, const SyncTree& basel
                 step.reason = SyncReason::DeletesKept;
                 break;
             case SyncDeletePolicy::Propagate:
-                step.action = step.reason == SyncReason::DeletedLocal ? SyncAction::DeleteLocal
-                                                                     : SyncAction::DeleteRemote;
+                // DeletedLocal means this computer's copy went away, so the phone's copy is the one to
+                // remove, and the other way round.
+                step.action = step.reason == SyncReason::DeletedLocal ? SyncAction::DeleteRemote
+                                                                     : SyncAction::DeleteLocal;
                 break;
             case SyncDeletePolicy::Quarantine:
                 break;

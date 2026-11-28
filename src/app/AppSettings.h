@@ -71,6 +71,9 @@ public:
     Q_INVOKABLE void resetDeviceValue(const QString& id, const QString& path);
 
     Q_INVOKABLE bool placeWindow(QWindow* window, const QString& which = QStringLiteral("hub"));
+    // Whether that window has a remembered place at all, so a caller can tell "restored" from
+    // "centred because nothing was saved yet" and only arrange a fresh window.
+    [[nodiscard]] bool rememberedWindow(const QString& which) const;
 
     [[nodiscard]] settings::DeviceSettings device(const std::string& id) const;
     [[nodiscard]] const std::map<std::string, settings::DeviceSettings, std::less<>>& devices() const;

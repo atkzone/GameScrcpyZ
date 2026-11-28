@@ -4923,8 +4923,12 @@
         <translation>这个组合没法绑定。</translation>
     </message>
     <message>
-        <source>Left and right also click the picture, so they need Ctrl, Alt or Win.</source>
-        <translation>左键和右键还要用来点击画面，所以必须带上 Ctrl、Alt 或 Win。</translation>
+        <source>The left button clicks the picture, so it needs Ctrl, Alt or Win.</source>
+        <translation>左键用来点击画面，所以必须带上 Ctrl、Alt 或 Win。</translation>
+    </message>
+    <message>
+        <source>This app cannot bind that mouse button.</source>
+        <translation>这个鼠标按键没法绑定。</translation>
     </message>
     <message>
         <source>Show or hide the toolbar</source>

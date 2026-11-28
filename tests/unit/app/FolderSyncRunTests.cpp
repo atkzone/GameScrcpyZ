@@ -226,6 +226,29 @@ TEST_CASE("a quarantine moves the local copy into the sync folder's trash")
     CHECK(countSyncItems(result.items).deletedLocal == 1);
 }
 
+TEST_CASE("a folder does not get moved into the trash copy of itself")
+{
+    Fixture fixture;
+    // The children go first, so by the time the folder's own step runs its trash target exists as an
+    // empty folder. On Windows `rename` refuses an existing target, and the whole step would be
+    // reported as failed even though every file was already safe.
+    const std::filesystem::path shell = fixture.root / L".gamescrcpy-sync" / L"trash" / L"20261127" / L"old";
+    std::filesystem::create_directories(shell);
+    std::filesystem::create_directories(fixture.root / L"old");
+    fixture.context.local[QStringLiteral("old")] = SyncEntry{.directory = true};
+
+    FakeTransport fake;
+    const SyncRunResult result = fixture.run(
+        {SyncStep{.rel = QStringLiteral("old"), .action = SyncAction::QuarantineLocal, .reason = SyncReason::DeletedRemote}},
+        fake.transport);
+
+    REQUIRE(result.items.size() == 1);
+    CHECK(result.items[0].outcome == SyncOutcome::Done);
+    CHECK_FALSE(std::filesystem::exists(fixture.root / L"old"));
+    CHECK(std::filesystem::is_directory(shell));
+    CHECK(countSyncItems(result.items).deletedLocal == 1);
+}
+
 TEST_CASE("a remote trash makes the folder it needs and then moves the file")
 {
     Fixture fixture;

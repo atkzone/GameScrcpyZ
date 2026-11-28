@@ -44,6 +44,21 @@ TEST_CASE("changed settings survive a save and a load, and only they are written
     CHECK(loaded.document == settings);
 }
 
+TEST_CASE("each mirror window keeps its own place")
+{
+    Settings settings;
+    settings.hubWindow = {0, 0, 1280, 720, false};
+    settings.mirrorWindows["adb-1"] = {40, 60, 1000, 700, false};
+    settings.mirrorWindows["adb-2"] = {-100, 20, 900, 1200, true};
+    const Loaded<Settings> loaded = load<Settings>(save(settings));
+    REQUIRE(loaded.usable);
+    REQUIRE(loaded.document.mirrorWindows.size() == 2);
+    CHECK(loaded.document.mirrorWindows.at("adb-1") == settings.mirrorWindows.at("adb-1"));
+    CHECK(loaded.document.mirrorWindows.at("adb-2").maximized);
+    // The hub's own place is not disturbed by the mirror windows.
+    CHECK(loaded.document.hubWindow == settings.hubWindow);
+}
+
 TEST_CASE("a wrong value resets that setting alone and says where")
 {
     const Loaded<Settings> loaded = load<Settings>(R"({"format": "gamescrcpy.settings", "version": 1,

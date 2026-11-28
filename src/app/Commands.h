@@ -74,6 +74,10 @@ public:
     [[nodiscard]] QString match(QKeyCombination keys, CommandScope window) const;
     [[nodiscard]] QString matchMouse(Qt::MouseButton button, Qt::KeyboardModifiers modifiers, bool hold,
                                      CommandScope window) const;
+    // Whether a shortcut uses the button with no modifiers at all. The mirror window asks this before
+    // offering the extension menu on the right button: a chord such as Ctrl+right click still leaves
+    // the bare click free for the menu, so only a bare binding has to take it away.
+    [[nodiscard]] bool usesPlainMouse(Qt::MouseButton button, CommandScope window) const;
     [[nodiscard]] std::vector<ShortcutInfo> shortcutList() const;
     [[nodiscard]] bool customized() const { return !m_user.empty(); }
 

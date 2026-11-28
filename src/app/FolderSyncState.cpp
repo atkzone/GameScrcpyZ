@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <system_error>
 
 namespace gs::app {
 
@@ -166,6 +167,17 @@ FolderSyncState loadFolderSyncState(const std::filesystem::path& file, QString* 
 
 bool saveFolderSyncState(const std::filesystem::path& file, const FolderSyncState& state)
 {
+    // The first run of a pair has no state folder yet, and QSaveFile will not make one: it opens a
+    // temporary file beside the target. Without this the first sync moves every file and then throws
+    // the record away, so the next run treats the whole phone as new and pulls deleted files back.
+    std::error_code folderError;
+    const std::filesystem::path folder = file.parent_path();
+    if (!folder.empty()) {
+        std::filesystem::create_directories(folder, folderError);
+        if (folderError) {
+            return false;
+        }
+    }
     QSaveFile out(QString::fromStdWString(file.wstring()));
     if (!out.open(QIODevice::WriteOnly)) {
         return false;

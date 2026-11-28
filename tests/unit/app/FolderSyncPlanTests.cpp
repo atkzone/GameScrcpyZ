@@ -155,7 +155,9 @@ TEST_CASE("row 9 to 12: one side lost the file")
     {
         const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, empty, baseRemote);
         REQUIRE(steps.size() == 1);
-        CHECK(steps.front().action == SyncAction::QuarantineLocal);
+        // The user deleted the file here, so the phone's copy is the one to move aside. Naming the
+        // other side would make the run try to quarantine a file that is already gone.
+        CHECK(steps.front().action == SyncAction::TrashRemote);
         CHECK(steps.front().reason == SyncReason::DeletedLocal);
     }
 
@@ -173,7 +175,7 @@ TEST_CASE("row 9 to 12: one side lost the file")
     {
         const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, baseLocal, empty);
         REQUIRE(steps.size() == 1);
-        CHECK(steps.front().action == SyncAction::TrashRemote);
+        CHECK(steps.front().action == SyncAction::QuarantineLocal);
         CHECK(steps.front().reason == SyncReason::DeletedRemote);
     }
 
@@ -228,18 +230,19 @@ TEST_CASE("one-way up skips what only goes down")
 
     const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, local, remote);
 
-    // This computer lost it: deleting the phone's copy is a download-side action, so a one-way up pair
-    // leaves both alone and says why.
+    // This computer lost it: removing the phone's copy is the upload side's job, so a one-way up pair
+    // carries the deletion to the phone.
     const SyncStep* const gone = stepFor(steps, QStringLiteral("gone.png"));
     REQUIRE(gone != nullptr);
-    CHECK(gone->action == SyncAction::Skipped);
-    CHECK(gone->reason == SyncReason::OneWayUp);
+    CHECK(gone->action == SyncAction::TrashRemote);
+    CHECK(gone->reason == SyncReason::DeletedLocal);
 
-    // The phone lost it: that travels, because it is the upload side doing the deleting.
+    // The phone lost it: moving this computer's copy aside is a download-side action, so a one-way up
+    // pair leaves both alone and says why.
     const SyncStep* const dropped = stepFor(steps, QStringLiteral("dropped.png"));
     REQUIRE(dropped != nullptr);
-    CHECK(dropped->action == SyncAction::TrashRemote);
-    CHECK(dropped->reason == SyncReason::DeletedRemote);
+    CHECK(dropped->action == SyncAction::Skipped);
+    CHECK(dropped->reason == SyncReason::OneWayUp);
 
     const SyncStep* const moved = stepFor(steps, QStringLiteral("moved.png"));
     REQUIRE(moved != nullptr);
@@ -275,14 +278,19 @@ TEST_CASE("one-way down skips what only goes up")
     CHECK(mine->action == SyncAction::Skipped);
     CHECK(mine->reason == SyncReason::OneWayDown);
 
-    const SyncStep* const dropped = stepFor(steps, QStringLiteral("dropped.png"));
-    REQUIRE(dropped != nullptr);
-    CHECK(dropped->action == SyncAction::Skipped);
-    CHECK(dropped->reason == SyncReason::OneWayDown);
-
+    // This computer lost it: deleting the phone's copy is the upload side's job, so a one-way down
+    // pair leaves both alone.
     const SyncStep* const gone = stepFor(steps, QStringLiteral("gone.png"));
     REQUIRE(gone != nullptr);
-    CHECK(gone->action == SyncAction::QuarantineLocal);
+    CHECK(gone->action == SyncAction::Skipped);
+    CHECK(gone->reason == SyncReason::OneWayDown);
+
+    // The phone lost it: moving this computer's copy aside is the download side doing the deleting,
+    // which a one-way down pair allows.
+    const SyncStep* const dropped = stepFor(steps, QStringLiteral("dropped.png"));
+    REQUIRE(dropped != nullptr);
+    CHECK(dropped->action == SyncAction::QuarantineLocal);
+    CHECK(dropped->reason == SyncReason::DeletedRemote);
 
     const SyncStep* const moved = stepFor(steps, QStringLiteral("moved.png"));
     REQUIRE(moved != nullptr);
@@ -328,12 +336,14 @@ TEST_CASE("the delete policy decides how a deletion travels")
         const SyncPair pair = pairOf(SyncDirection::TwoWay, SyncDeletePolicy::Quarantine);
         const std::vector<SyncStep> steps =
             planFolderSync(pair, baseLocal, baseRemote, localDeletedOne, remoteDeletedOther);
-        const SyncStep* const down = stepFor(steps, QStringLiteral("a.png"));
-        REQUIRE(down != nullptr);
-        CHECK(down->action == SyncAction::QuarantineLocal);
-        const SyncStep* const up = stepFor(steps, QStringLiteral("b.png"));
-        REQUIRE(up != nullptr);
-        CHECK(up->action == SyncAction::TrashRemote);
+        // a.png was deleted here, so the phone's copy goes to the phone's trash.
+        const SyncStep* const hereGone = stepFor(steps, QStringLiteral("a.png"));
+        REQUIRE(hereGone != nullptr);
+        CHECK(hereGone->action == SyncAction::TrashRemote);
+        // b.png was deleted on the phone, so this computer's copy goes to the sync folder's trash.
+        const SyncStep* const thereGone = stepFor(steps, QStringLiteral("b.png"));
+        REQUIRE(thereGone != nullptr);
+        CHECK(thereGone->action == SyncAction::QuarantineLocal);
     }
 
     SUBCASE("propagate deletes outright")
@@ -341,12 +351,12 @@ TEST_CASE("the delete policy decides how a deletion travels")
         const SyncPair pair = pairOf(SyncDirection::TwoWay, SyncDeletePolicy::Propagate);
         const std::vector<SyncStep> steps =
             planFolderSync(pair, baseLocal, baseRemote, localDeletedOne, remoteDeletedOther);
-        const SyncStep* const down = stepFor(steps, QStringLiteral("a.png"));
-        REQUIRE(down != nullptr);
-        CHECK(down->action == SyncAction::DeleteLocal);
-        const SyncStep* const up = stepFor(steps, QStringLiteral("b.png"));
-        REQUIRE(up != nullptr);
-        CHECK(up->action == SyncAction::DeleteRemote);
+        const SyncStep* const hereGone = stepFor(steps, QStringLiteral("a.png"));
+        REQUIRE(hereGone != nullptr);
+        CHECK(hereGone->action == SyncAction::DeleteRemote);
+        const SyncStep* const thereGone = stepFor(steps, QStringLiteral("b.png"));
+        REQUIRE(thereGone != nullptr);
+        CHECK(thereGone->action == SyncAction::DeleteLocal);
     }
 
     SUBCASE("keep only reports")
@@ -354,14 +364,14 @@ TEST_CASE("the delete policy decides how a deletion travels")
         const SyncPair pair = pairOf(SyncDirection::TwoWay, SyncDeletePolicy::Keep);
         const std::vector<SyncStep> steps =
             planFolderSync(pair, baseLocal, baseRemote, localDeletedOne, remoteDeletedOther);
-        const SyncStep* const down = stepFor(steps, QStringLiteral("a.png"));
-        REQUIRE(down != nullptr);
-        CHECK(down->action == SyncAction::Skipped);
-        CHECK(down->reason == SyncReason::DeletesKept);
-        const SyncStep* const up = stepFor(steps, QStringLiteral("b.png"));
-        REQUIRE(up != nullptr);
-        CHECK(up->action == SyncAction::Skipped);
-        CHECK(up->reason == SyncReason::DeletesKept);
+        const SyncStep* const hereGone = stepFor(steps, QStringLiteral("a.png"));
+        REQUIRE(hereGone != nullptr);
+        CHECK(hereGone->action == SyncAction::Skipped);
+        CHECK(hereGone->reason == SyncReason::DeletesKept);
+        const SyncStep* const thereGone = stepFor(steps, QStringLiteral("b.png"));
+        REQUIRE(thereGone != nullptr);
+        CHECK(thereGone->action == SyncAction::Skipped);
+        CHECK(thereGone->reason == SyncReason::DeletesKept);
         // Nothing in the plan deletes anything at all.
         CHECK(countAction(steps, SyncAction::DeleteLocal) == 0);
         CHECK(countAction(steps, SyncAction::DeleteRemote) == 0);
@@ -466,8 +476,8 @@ TEST_CASE("the counts say what the report will show")
     CHECK(counts.addedDown == 1);    // reborn.png
     CHECK(counts.updatedUp == 1);    // up.png
     CHECK(counts.updatedDown == 1);  // down.png
-    CHECK(counts.deletedLocal == 1); // gone.png, moved into the trash on this side
-    CHECK(counts.deletedRemote == 0);
+    CHECK(counts.deletedLocal == 0);
+    CHECK(counts.deletedRemote == 1); // gone.png: deleted here, so the phone's copy goes to its trash
     CHECK(counts.conflicts == 1); // clash1.png
     CHECK(counts.skipped == 0);
     CHECK(counts.locked == 0);

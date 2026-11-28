@@ -521,6 +521,13 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
                 item.detail = QStringLiteral("cannot create trash folder: %1").arg(QString::fromStdString(error.message()));
                 break;
             }
+            if (directory) {
+                // A folder's children were moved first, which already created the folder it is about to
+                // be moved into. `rename` refuses an existing target on Windows, and on POSIX `mv` would
+                // put the folder inside itself; the empty shell goes first.
+                std::filesystem::remove(target, error);
+                error.clear();
+            }
             std::filesystem::rename(localPath, target, error);
             if (error) {
                 item.outcome = SyncOutcome::Failed;
