@@ -106,9 +106,16 @@ struct SyncTuning {
 struct FolderSyncConfig {
     std::vector<SyncPair> pairs;
     SyncTuning tuning;
+    // Where the file comparison program lives, if the user pointed at one. Empty means the preview
+    // offers no "compare" action rather than guessing at an installation path.
+    QString compareTool;
 
     friend bool operator==(const FolderSyncConfig&, const FolderSyncConfig&) = default;
 };
+
+// Long enough for any real installation path, short enough that a hand-edited file cannot use the
+// field to store a whole document.
+inline constexpr qsizetype kMostCompareToolLength = 512;
 
 // Reads what the user configured. A broken file is reported through `problem` and yields no pairs;
 // single unusable pairs (no id, a path outside the phone, a repeat) are dropped on their own, because

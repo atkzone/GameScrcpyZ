@@ -42,7 +42,26 @@ enum class SyncReason : std::uint8_t {
     OneWayUp,
     OneWayDown,
     DeletesKept,
+    // The user picked this row's action on the preview screen; the plan's own reading of the file
+    // is no longer what the row says.
+    Chosen,
 };
+
+// What the user may decide for one file on the preview screen. `Follow` is the plan's own answer and
+// is what every row starts at.
+enum class SyncChoice : std::uint8_t {
+    Follow,
+    Push,       // copy this computer's file to the phone
+    Pull,       // copy the phone's file here
+    DeleteBoth, // remove both copies, each by the pair's delete policy
+    Skip,       // leave both sides alone this time
+};
+
+[[nodiscard]] QString syncChoiceName(SyncChoice choice);
+[[nodiscard]] std::optional<SyncChoice> parseSyncChoice(const QString& text);
+
+// One decision per relative path. A path that is not in the map follows the plan.
+using SyncChoices = std::map<QString, SyncChoice>;
 
 struct SyncStep {
     QString rel;
@@ -87,6 +106,18 @@ struct SyncPlanOptions {
 [[nodiscard]] std::vector<SyncStep> planFolderSync(const SyncPair& pair, const SyncTree& baselineLocal,
                                                    const SyncTree& baselineRemote, const SyncTree& local,
                                                    const SyncTree& remote, SyncPlanOptions options = {});
+
+// Applies the decisions the user made on the preview screen. A decision the two listings cannot
+// carry out -- pushing a file that is not here, pulling one that is not there, or copying against the
+// pair's direction -- is dropped and the plan's own action stays, so a preview left open while the
+// folders moved on cannot make the run invent work.
+//
+// "Delete both" becomes one step per existing side, because the run already knows how to remove a
+// file on either machine and doing it in one place keeps the report truthful: two lines, one for each
+// copy that went.
+[[nodiscard]] std::vector<SyncStep> applySyncChoices(const std::vector<SyncStep>& steps,
+                                                     const SyncChoices& choices, const SyncPair& pair,
+                                                     const SyncTree& local, const SyncTree& remote);
 
 // What the report shows on top. Locked and failed need a run, so the plan leaves them at zero.
 struct SyncCounts {

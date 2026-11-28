@@ -323,6 +323,12 @@ FolderSyncConfig parseFolderSyncConfig(const QByteArray& json, QString* problem)
         config.pairs.push_back(std::move(pair));
     }
     config.tuning = readTuning(root.value(QStringLiteral("tuning")).toObject());
+    // A path that is longer than any installation, or one with a newline in it, would only be a
+    // mistake; dropping it leaves the feature off instead of handing the shell something odd.
+    const QString tool = root.value(QStringLiteral("compareTool")).toString().trimmed();
+    if (!tool.isEmpty() && tool.size() <= kMostCompareToolLength && !tool.contains(u'\n')) {
+        config.compareTool = tool;
+    }
     return config;
 }
 
@@ -360,6 +366,9 @@ QByteArray writeFolderSyncConfig(const FolderSyncConfig& config)
     tuning.insert(QStringLiteral("lockRetries"), config.tuning.lockRetries);
     tuning.insert(QStringLiteral("quarantineDays"), config.tuning.quarantineDays);
     root.insert(QStringLiteral("tuning"), tuning);
+    if (!config.compareTool.isEmpty()) {
+        root.insert(QStringLiteral("compareTool"), config.compareTool);
+    }
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 

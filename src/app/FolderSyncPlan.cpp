@@ -96,10 +96,49 @@ QString syncReasonName(SyncReason reason)
         return QStringLiteral("one-way-up");
     case SyncReason::OneWayDown:
         return QStringLiteral("one-way-down");
+    case SyncReason::Chosen:
+        return QStringLiteral("chosen");
     case SyncReason::DeletesKept:
         break;
     }
     return QStringLiteral("deletes-kept");
+}
+
+QString syncChoiceName(SyncChoice choice)
+{
+    switch (choice) {
+    case SyncChoice::Follow:
+        return QStringLiteral("follow");
+    case SyncChoice::Push:
+        return QStringLiteral("push");
+    case SyncChoice::Pull:
+        return QStringLiteral("pull");
+    case SyncChoice::DeleteBoth:
+        return QStringLiteral("delete-both");
+    case SyncChoice::Skip:
+        return QStringLiteral("skip");
+    }
+    return QStringLiteral("follow");
+}
+
+std::optional<SyncChoice> parseSyncChoice(const QString& text)
+{
+    if (text == QLatin1String("follow")) {
+        return SyncChoice::Follow;
+    }
+    if (text == QLatin1String("push")) {
+        return SyncChoice::Push;
+    }
+    if (text == QLatin1String("pull")) {
+        return SyncChoice::Pull;
+    }
+    if (text == QLatin1String("delete-both")) {
+        return SyncChoice::DeleteBoth;
+    }
+    if (text == QLatin1String("skip")) {
+        return SyncChoice::Skip;
+    }
+    return std::nullopt;
 }
 
 QString syncConflictName(const QString& rel, const QString& from, std::int64_t when)
@@ -236,6 +275,65 @@ std::vector<SyncStep> planFolderSync(const SyncPair& pair, const SyncTree& basel
         steps.push_back(step);
     }
     return steps;
+}
+
+std::vector<SyncStep> applySyncChoices(const std::vector<SyncStep>& steps, const SyncChoices& choices,
+                                       const SyncPair& pair, const SyncTree& local, const SyncTree& remote)
+{
+    std::vector<SyncStep> out;
+    out.reserve(steps.size());
+    for (const SyncStep& step : steps) {
+        const auto found = choices.find(step.rel);
+        if (found == choices.end() || found->second == SyncChoice::Follow) {
+            out.push_back(step);
+            continue;
+        }
+        const bool localHas = lookup(local, step.rel) != nullptr;
+        const bool remoteHas = lookup(remote, step.rel) != nullptr;
+        if (found->second == SyncChoice::DeleteBoth) {
+            // One line per copy that goes, so the report says where each removal happened.
+            if (localHas) {
+                out.push_back({step.rel,
+                               pair.deletePolicy == SyncDeletePolicy::Propagate ? SyncAction::DeleteLocal
+                                                                               : SyncAction::QuarantineLocal,
+                               SyncReason::Chosen});
+            }
+            if (remoteHas) {
+                out.push_back({step.rel,
+                               pair.deletePolicy == SyncDeletePolicy::Propagate ? SyncAction::DeleteRemote
+                                                                               : SyncAction::TrashRemote,
+                               SyncReason::Chosen});
+            }
+            if (!localHas && !remoteHas) {
+                out.push_back(step);
+            }
+            continue;
+        }
+        SyncStep decided = step;
+        switch (found->second) {
+        case SyncChoice::Follow:
+        case SyncChoice::DeleteBoth:
+            break;
+        case SyncChoice::Skip:
+            decided.action = SyncAction::Skipped;
+            decided.reason = SyncReason::Chosen;
+            break;
+        case SyncChoice::Push:
+            if (localHas && pair.direction != SyncDirection::Down) {
+                decided.action = SyncAction::Push;
+                decided.reason = SyncReason::Chosen;
+            }
+            break;
+        case SyncChoice::Pull:
+            if (remoteHas && pair.direction != SyncDirection::Up) {
+                decided.action = SyncAction::Pull;
+                decided.reason = SyncReason::Chosen;
+            }
+            break;
+        }
+        out.push_back(decided);
+    }
+    return out;
 }
 
 SyncCounts countSyncSteps(const std::vector<SyncStep>& steps)

@@ -3,6 +3,8 @@
 /out/
 /output/
 /dist/
+# Staging folders package.ps1 is asked to pack into; they only exist between two runs.
+/dist-*/
 CMakeUserPresets.json
 
 # ---- Dependency caches (populated by tools/, never committed) ----

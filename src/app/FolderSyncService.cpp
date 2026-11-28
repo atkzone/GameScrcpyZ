@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJSEngine>
+#include <QProcess>
 #include <QUuid>
 
 #include <algorithm>
@@ -68,6 +69,32 @@ const SyncEntry* findEntry(const SyncTree& tree, const QString& rel)
 {
     const auto it = tree.find(rel);
     return it == tree.end() ? nullptr : &it->second;
+}
+
+// How the preview colours a row: the four things SyncBackPro's list lets a user pick between, plus
+// the rows nothing will happen to. Kept here rather than in the page because the page should not have
+// to know the action names.
+QString syncGroupOf(SyncAction action)
+{
+    switch (action) {
+    case SyncAction::Conflict:
+        return QStringLiteral("conflict");
+    case SyncAction::Push:
+    case SyncAction::Pull:
+    case SyncAction::Adopt:
+        return QStringLiteral("copy");
+    case SyncAction::QuarantineLocal:
+    case SyncAction::DeleteLocal:
+    case SyncAction::TrashRemote:
+    case SyncAction::DeleteRemote:
+        return QStringLiteral("remove");
+    case SyncAction::Skipped:
+    case SyncAction::Forget:
+        return QStringLiteral("skip");
+    case SyncAction::None:
+        break;
+    }
+    return QStringLiteral("same");
 }
 
 QVariantMap countsVariant(const SyncCounts& counts)
@@ -264,6 +291,17 @@ QVariantMap FolderSyncService::tuning() const
     return out;
 }
 
+QVariantMap FolderSyncService::preview() const
+{
+    return m_preview;
+}
+
+QString FolderSyncService::compareTool() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_config.compareTool;
+}
+
 QString FolderSyncService::setTuning(int keepReports, int lockRetries, int quarantineDays)
 {
     SyncTuning wanted;
@@ -280,6 +318,95 @@ QString FolderSyncService::setTuning(int keepReports, int lockRetries, int quara
     }
     storeConfig();
     emit tuningChanged();
+    return {};
+}
+
+QString FolderSyncService::previewPair(const QString& id)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        const auto found = std::find_if(m_config.pairs.begin(), m_config.pairs.end(),
+                                        [&id](const SyncPair& each) { return each.id == id; });
+        if (found == m_config.pairs.end()) {
+            return tr("that pair is not in the list");
+        }
+        if (!m_runningId.isEmpty()) {
+            return tr("wait for the run that is already going");
+        }
+    }
+    Job job;
+    job.id = id;
+    job.planOnly = true;
+    push(std::move(job));
+    return {};
+}
+
+QString FolderSyncService::syncChosen(const QString& id, const QVariantList& choices)
+{
+    SyncChoices decided;
+    for (const QVariant& raw : choices) {
+        const QVariantMap one = raw.toMap();
+        const QString rel = one.value(QStringLiteral("rel")).toString();
+        const std::optional<SyncChoice> choice =
+            parseSyncChoice(one.value(QStringLiteral("choice")).toString());
+        if (rel.isEmpty() || !choice || *choice == SyncChoice::Follow) {
+            continue;
+        }
+        decided.insert_or_assign(rel, *choice);
+    }
+    const SyncBatchPlan plan = planSyncBatch([this] {
+        std::lock_guard lock(m_mutex);
+        return m_config;
+    }(), {id});
+    if (plan.ids.isEmpty()) {
+        return plan.problem.isEmpty() ? QStringLiteral("nothing to sync") : plan.problem;
+    }
+    Job job;
+    job.id = id;
+    job.choices = std::move(decided);
+    push(std::move(job));
+    return {};
+}
+
+QString FolderSyncService::setCompareTool(const QString& path)
+{
+    const QString trimmed = path.trimmed();
+    if (!trimmed.isEmpty()) {
+        if (trimmed.size() > kMostCompareToolLength) {
+            return tr("that path is too long");
+        }
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(std::filesystem::path(trimmed.toStdWString()), error)) {
+            return tr("there is no program at that path");
+        }
+    }
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_config.compareTool == trimmed) {
+            return {};
+        }
+        m_config.compareTool = trimmed;
+    }
+    storeConfig();
+    emit compareToolChanged();
+    return {};
+}
+
+QString FolderSyncService::compareFile(const QString& pairId, const QString& rel)
+{
+    if (rel.isEmpty()) {
+        return tr("no file is chosen");
+    }
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_config.compareTool.isEmpty()) {
+            return tr("set the path of the comparison program first");
+        }
+    }
+    Job job;
+    job.id = pairId;
+    job.rel = rel;
+    push(std::move(job));
     return {};
 }
 
@@ -337,7 +464,7 @@ void FolderSyncService::removePair(const QString& id)
             return;
         }
         m_config.pairs.erase(found);
-        m_queue.erase(std::remove(m_queue.begin(), m_queue.end(), id), m_queue.end());
+        std::erase_if(m_queue, [&id](const Job& each) { return each.id == id; });
     }
     storeConfig();
     emit pairsChanged();
@@ -437,17 +564,37 @@ QString FolderSyncService::syncDevice(const QString& serial)
 
 void FolderSyncService::enqueue(const QStringList& ids)
 {
+    for (const QString& id : ids) {
+        Job job;
+        job.id = id;
+        push(std::move(job));
+    }
+}
+
+void FolderSyncService::push(Job job)
+{
     {
         std::lock_guard lock(m_mutex);
-        for (const QString& id : ids) {
-            if (id.isEmpty() || id == m_runningId) {
-                continue;
-            }
-            if (std::find(m_queue.begin(), m_queue.end(), id) != m_queue.end()) {
-                continue;
-            }
-            m_queue.push_back(id);
+        const QString& id = job.id;
+        if (id.isEmpty()) {
+            return;
         }
+        // A pair runs once at a time: a second request for the same pair would only wait behind the
+        // one already queued. A comparison names a file, so it is never a duplicate of a run, and a
+        // run carrying decisions is kept even when a plain run is queued, because dropping it would
+        // quietly throw the user's choices away.
+        if (!job.planOnly && job.rel.isEmpty() && job.choices.empty()) {
+            if (id == m_runningId) {
+                return;
+            }
+            const bool already = std::any_of(m_queue.begin(), m_queue.end(), [&id](const Job& each) {
+                return each.id == id && each.rel.isEmpty() && !each.planOnly;
+            });
+            if (already) {
+                return;
+            }
+        }
+        m_queue.push_back(std::move(job));
     }
     m_wake.notify_all();
     emit runningChanged();
@@ -535,21 +682,21 @@ bool FolderSyncService::openReport(const QString& pairId, const QString& name)
 void FolderSyncService::work(std::stop_token alive)
 {
     for (;;) {
-        QString id;
+        Job job;
         {
             std::unique_lock lock(m_mutex);
             m_wake.wait(lock, alive, [this] { return !m_queue.empty(); });
             if (alive.stop_requested() || m_queue.empty()) {
                 return;
             }
-            id = m_queue.front();
+            job = std::move(m_queue.front());
             m_queue.pop_front();
-            m_runningId = id;
+            m_runningId = job.id;
             m_stop = std::stop_source{};
         }
         QMetaObject::invokeMethod(this, [this] { emit runningChanged(); }, Qt::QueuedConnection);
 
-        runPair(id);
+        runJob(job);
 
         {
             std::lock_guard lock(m_mutex);
@@ -559,8 +706,22 @@ void FolderSyncService::work(std::stop_token alive)
     }
 }
 
-void FolderSyncService::runPair(const QString& id)
+void FolderSyncService::runJob(const Job& job)
 {
+    if (job.planOnly) {
+        previewPairOnWorker(job);
+        return;
+    }
+    if (!job.rel.isEmpty()) {
+        compareOnWorker(job);
+        return;
+    }
+    runPair(job);
+}
+
+void FolderSyncService::runPair(const Job& job)
+{
+    const QString id = job.id;
     SyncPair pair;
     SyncTuning tuning;
     {
@@ -625,9 +786,13 @@ void FolderSyncService::runPair(const QString& id)
         if (problem.isEmpty()) {
             QString baselineProblem;
             FolderSyncState baseline = loadFolderSyncState(stateFile(pair.id), &baselineProblem);
-            const std::vector<SyncStep> steps = planFolderSync(pair, baselineLocalTree(baseline),
-                                                               baselineRemoteTree(baseline), local.tree,
-                                                               remote.tree);
+            const std::vector<SyncStep> planned = planFolderSync(pair, baselineLocalTree(baseline),
+                                                                 baselineRemoteTree(baseline), local.tree,
+                                                                 remote.tree);
+            // The decisions made on the preview screen come first; without a preview this is the
+            // plan unchanged.
+            const std::vector<SyncStep> steps =
+                job.choices.empty() ? planned : applySyncChoices(planned, job.choices, pair, local.tree, remote.tree);
             const SyncRunContext context{.pair = pair,
                                          .local = local.tree,
                                          .remote = remote.tree,
@@ -745,6 +910,180 @@ void FolderSyncService::runPair(const QString& id)
             emit pairsChanged();
         },
         Qt::QueuedConnection);
+}
+
+void FolderSyncService::previewPairOnWorker(const Job& job)
+{
+    SyncPair pair;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto found = std::find_if(m_config.pairs.begin(), m_config.pairs.end(),
+                                        [&job](const SyncPair& each) { return each.id == job.id; });
+        if (found == m_config.pairs.end()) {
+            return;
+        }
+        pair = *found;
+    }
+
+    QVariantMap out;
+    out.insert(QStringLiteral("pairId"), pair.id);
+    out.insert(QStringLiteral("pairName"), pair.name);
+    out.insert(QStringLiteral("local"), pair.local);
+    out.insert(QStringLiteral("remote"), pair.remote);
+    QVariantList items;
+    QVariantMap counts;
+    QString problem;
+    bool truncated = false;
+
+    const std::filesystem::path localRoot(pair.local.toStdWString());
+    std::error_code error;
+    if (!std::filesystem::is_directory(localRoot, error)) {
+        problem = tr("the local folder is missing");
+    }
+    if (problem.isEmpty()) {
+        const SyncScanResult local = scanLocalFolder(localRoot, pair);
+        const QString serial = pair.serial;
+        const SyncScanResult remote = scanRemoteFolder(pair.remote, pair, [this, serial](const QString& folder) {
+            return listRemoteFolder(m_adb, serial, folder);
+        });
+        if (!local.ok()) {
+            problem = local.problem;
+        } else if (!remote.ok()) {
+            problem = remote.problem;
+        }
+        if (problem.isEmpty()) {
+            QString baselineProblem;
+            const FolderSyncState baseline = loadFolderSyncState(stateFile(pair.id), &baselineProblem);
+            const std::vector<SyncStep> steps = planFolderSync(pair, baselineLocalTree(baseline),
+                                                               baselineRemoteTree(baseline), local.tree,
+                                                               remote.tree);
+            int onlyLocal = 0;
+            int onlyRemote = 0;
+            int conflicts = 0;
+            int copies = 0;
+            int removals = 0;
+            int same = 0;
+            int skipped = 0;
+            for (const SyncStep& step : steps) {
+                const SyncEntry* const here = findEntry(local.tree, step.rel);
+                const SyncEntry* const there = findEntry(remote.tree, step.rel);
+                switch (step.action) {
+                case SyncAction::Conflict:
+                    ++conflicts;
+                    break;
+                case SyncAction::Push:
+                case SyncAction::Pull:
+                case SyncAction::Adopt:
+                    ++copies;
+                    break;
+                case SyncAction::QuarantineLocal:
+                case SyncAction::DeleteLocal:
+                case SyncAction::TrashRemote:
+                case SyncAction::DeleteRemote:
+                    ++removals;
+                    break;
+                case SyncAction::Skipped:
+                case SyncAction::Forget:
+                    ++skipped;
+                    break;
+                case SyncAction::None:
+                    ++same;
+                    break;
+                }
+                // What the manual's table calls the file: it is this, not the action, that a reader
+                // recognises as "only here" or "only there".
+                if (here != nullptr && there == nullptr) {
+                    ++onlyLocal;
+                } else if (there != nullptr && here == nullptr) {
+                    ++onlyRemote;
+                }
+                if (items.size() >= kMostReportRowsForUi) {
+                    truncated = true;
+                    continue;
+                }
+                QVariantMap one;
+                one.insert(QStringLiteral("rel"), step.rel);
+                one.insert(QStringLiteral("action"), syncActionName(step.action));
+                one.insert(QStringLiteral("reason"), syncReasonName(step.reason));
+                one.insert(QStringLiteral("group"), syncGroupOf(step.action));
+                one.insert(QStringLiteral("hasLocal"), here != nullptr);
+                one.insert(QStringLiteral("hasRemote"), there != nullptr);
+                one.insert(QStringLiteral("localSize"), here != nullptr ? here->size : 0);
+                one.insert(QStringLiteral("remoteSize"), there != nullptr ? there->size : 0);
+                one.insert(QStringLiteral("localMtime"), here != nullptr ? here->mtime : 0);
+                one.insert(QStringLiteral("remoteMtime"), there != nullptr ? there->mtime : 0);
+                items.append(one);
+            }
+            counts.insert(QStringLiteral("onlyLocal"), onlyLocal);
+            counts.insert(QStringLiteral("onlyRemote"), onlyRemote);
+            counts.insert(QStringLiteral("conflicts"), conflicts);
+            counts.insert(QStringLiteral("copies"), copies);
+            counts.insert(QStringLiteral("removals"), removals);
+            counts.insert(QStringLiteral("same"), same);
+            counts.insert(QStringLiteral("skipped"), skipped);
+        }
+    }
+
+    out.insert(QStringLiteral("problem"), problem);
+    out.insert(QStringLiteral("counts"), counts);
+    out.insert(QStringLiteral("items"), items);
+    out.insert(QStringLiteral("truncated"), truncated);
+    QMetaObject::invokeMethod(
+        this,
+        [this, payload = out] {
+            m_preview = payload;
+            emit previewChanged();
+        },
+        Qt::QueuedConnection);
+}
+
+void FolderSyncService::compareOnWorker(const Job& job)
+{
+    SyncPair pair;
+    QString tool;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto found = std::find_if(m_config.pairs.begin(), m_config.pairs.end(),
+                                        [&job](const SyncPair& each) { return each.id == job.id; });
+        if (found == m_config.pairs.end()) {
+            return;
+        }
+        pair = *found;
+        tool = m_config.compareTool;
+    }
+    const auto report = [this](const QString& problem) {
+        QMetaObject::invokeMethod(
+            this, [this, problem] { emit compareProblem(problem); }, Qt::QueuedConnection);
+    };
+    if (tool.isEmpty()) {
+        report(tr("set the path of the comparison program first"));
+        return;
+    }
+
+    // The comparison program wants two files on this computer, so the phone's copy comes down beside
+    // the pair's own folder: same relative path flattened into a name, so two files with the same
+    // name in two folders do not overwrite each other.
+    const std::filesystem::path scratch = m_data / "folder-sync" / "compare" / pair.id.toStdString();
+    std::error_code error;
+    std::filesystem::create_directories(scratch, error);
+    if (error) {
+        report(tr("cannot make room for the phone's copy"));
+        return;
+    }
+    QString flat = job.rel;
+    flat.replace(u'/', u'_');
+    const QString copy = text(scratch / flat.toStdWString());
+    const QString remotePath = pair.remote + u'/' + job.rel;
+    const SyncTransport transport = makeAdbSyncTransport(m_adb, pair.serial);
+    const QString pulled = transport.pull(remotePath, copy, std::stop_token{});
+    if (!pulled.isEmpty()) {
+        report(pulled);
+        return;
+    }
+    const QString localPath = pair.local + u'/' + job.rel;
+    if (!QProcess::startDetached(tool, {localPath, copy})) {
+        report(tr("the comparison program did not start"));
+    }
 }
 
 }

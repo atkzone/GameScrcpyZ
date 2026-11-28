@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FolderSync.h"
+#include "FolderSyncPlan.h"
 #include "FolderSyncRun.h"
 
 #include <gs/adb/AdbClient.h>
@@ -43,6 +44,11 @@ class FolderSyncService : public QObject
     Q_PROPERTY(int queued READ queued NOTIFY runningChanged FINAL)
     Q_PROPERTY(QVariantMap lastReport READ lastReport NOTIFY reportChanged FINAL)
     Q_PROPERTY(QVariantMap tuning READ tuning NOTIFY tuningChanged FINAL)
+    // What a run would do, read from both sides without touching a file. Empty until a pair is
+    // previewed; the page shows it as the decision list.
+    Q_PROPERTY(QVariantMap preview READ preview NOTIFY previewChanged FINAL)
+    // The comparison program the user pointed at, or empty when none is set.
+    Q_PROPERTY(QString compareTool READ compareTool NOTIFY compareToolChanged FINAL)
 
 public:
     explicit FolderSyncService(QObject* parent = nullptr);
@@ -60,6 +66,8 @@ public:
     [[nodiscard]] int queued() const;
     [[nodiscard]] QVariantMap lastReport() const;
     [[nodiscard]] QVariantMap tuning() const;
+    [[nodiscard]] QVariantMap preview() const;
+    [[nodiscard]] QString compareTool() const;
 
     // Reads folder-sync.json again. Called once by the page and after any change from here.
     Q_INVOKABLE void reload();
@@ -91,17 +99,47 @@ public:
     // range rather than refused; the caller reads `tuning` back to show what was actually stored.
     Q_INVOKABLE QString setTuning(int keepReports, int lockRetries, int quarantineDays);
 
+    // Reads both folders and fills `preview` with the actions a run would take. Nothing is copied or
+    // removed: the preview is the "what would happen" screen, and the run that follows it carries the
+    // decisions made there.
+    Q_INVOKABLE QString previewPair(const QString& id);
+    // Runs a pair with the preview's decisions applied. `choices` is a list of maps with `rel` and
+    // `choice`; a row that is not there follows the plan.
+    Q_INVOKABLE QString syncChosen(const QString& id, const QVariantList& choices);
+    // Empty when the path was stored, otherwise why not. An empty path turns comparison off.
+    Q_INVOKABLE QString setCompareTool(const QString& path);
+    // Opens the comparison program on one previewed file: this computer's copy beside the phone's.
+    // Queued like a run, because fetching the phone's copy takes a round trip.
+    Q_INVOKABLE QString compareFile(const QString& pairId, const QString& rel);
+
 signals:
     void pairsChanged();
     void problemChanged();
     void runningChanged();
     void reportChanged();
     void tuningChanged();
+    void previewChanged();
+    void compareToolChanged();
+    // Why a comparison could not be opened; empty never arrives.
+    void compareProblem(const QString& problem);
 
 private:
+    // One piece of work for the single thread that touches a phone. A preview and a comparison use
+    // the same queue as a run so two of them can never talk to adb at once.
+    struct Job {
+        QString id;
+        QString rel;         // a comparison names the file it opens
+        SyncChoices choices; // a run that came from the preview carries the decisions made there
+        bool planOnly = false;
+    };
+
     void work(std::stop_token alive);
-    void runPair(const QString& id);
+    void runJob(const Job& job);
+    void runPair(const Job& job);
+    void previewPairOnWorker(const Job& job);
+    void compareOnWorker(const Job& job);
     void enqueue(const QStringList& ids);
+    void push(Job job);
     void storeConfig();
     [[nodiscard]] std::filesystem::path configFile() const;
     [[nodiscard]] std::filesystem::path stateFile(const QString& pairId) const;
@@ -113,14 +151,16 @@ private:
     mutable std::mutex m_mutex;
     FolderSyncConfig m_config;
     QString m_problem;
-    std::deque<QString> m_queue;
+    std::deque<Job> m_queue;
     std::condition_variable_any m_wake;
     QString m_runningId;
     std::stop_source m_stop;
     std::jthread m_worker;
 
-    // Only the main thread touches the report; the worker hands it over through the event loop.
+    // Only the main thread touches the report and the preview; the worker hands them over through
+    // the event loop.
     QVariantMap m_lastReport;
+    QVariantMap m_preview;
 
     static inline FolderSyncService* s_instance = nullptr;
 };

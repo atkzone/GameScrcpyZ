@@ -820,8 +820,12 @@ void AppSettings::capture(const QString& which)
     if (found == m_placed.end() || found->second.window == nullptr) {
         return;
     }
-    QWindow* window = found->second.window;
-    const Qt::WindowStates states = window->windowStates();
+    writePlacement(which, *found->second.window);
+}
+
+void AppSettings::writePlacement(const QString& which, QWindow& window)
+{
+    const Qt::WindowStates states = window.windowStates();
     if (states & (Qt::WindowMinimized | Qt::WindowFullScreen)) {
         return;
     }
@@ -830,7 +834,7 @@ void AppSettings::capture(const QString& which)
     if (states & Qt::WindowMaximized) {
         placement.maximized = true;
     } else {
-        const QRect geometry = window->geometry();
+        const QRect geometry = window.geometry();
         placement = {geometry.x(), geometry.y(), geometry.width(), geometry.height(), false};
     }
     m_file.update(next);
@@ -839,6 +843,18 @@ void AppSettings::capture(const QString& which)
 bool AppSettings::rememberedWindow(const QString& which) const
 {
     return windowSlot(m_file.document(), which).width > 0;
+}
+
+void AppSettings::rememberNow(const QString& which)
+{
+    const auto found = m_placed.find(which);
+    if (found == m_placed.end() || found->second.window == nullptr) {
+        return;
+    }
+    // Written through the window this one was placed with, not through the debounce: the caller is
+    // about to destroy it and the debounce may never run.
+    writePlacement(which, *found->second.window);
+    m_file.flush();
 }
 
 }

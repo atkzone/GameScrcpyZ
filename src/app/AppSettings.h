@@ -74,6 +74,9 @@ public:
     // Whether that window has a remembered place at all, so a caller can tell "restored" from
     // "centred because nothing was saved yet" and only arrange a fresh window.
     [[nodiscard]] bool rememberedWindow(const QString& which) const;
+    // Writes down where that window is right now. Called when a window closes, because the debounce
+    // that follows every move may not have fired yet and the window is about to be destroyed.
+    void rememberNow(const QString& which);
 
     [[nodiscard]] settings::DeviceSettings device(const std::string& id) const;
     [[nodiscard]] const std::map<std::string, settings::DeviceSettings, std::less<>>& devices() const;
@@ -143,6 +146,7 @@ private:
     void changeAppearance(const settings::Appearance& appearance);
     void change(const settings::Settings& next);
     void capture(const QString& which);
+    void writePlacement(const QString& which, QWindow& window);
     void reportBusy();
     [[nodiscard]] bool offersLanguage(const std::string& language) const;
 

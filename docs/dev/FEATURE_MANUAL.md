@@ -244,6 +244,29 @@ struct Binding {
 - 两者编进独立目标 `gs_screen_tests`（`gs_add_unit_test`，只依赖 `ScreenPower.cpp`，**不链 Qt**，比 `gs_app_tests` 快一个量级）；`gs_mirror_input_tests` 也补了 `ScreenPower.cpp`，否则 `MirrorInputItem` 会链接失败。
 - 仍需真机验收：自动熄屏是否首帧后生效、四档位手感、唤醒后锁屏提示。
 
+### 6.6 投屏窗口记住上次的位置与大小（P9a 修正）
+
+**症状**：设了"每台手机各记一个窗口位置"之后，重新投屏还是回到默认大小、位置也不对。
+
+**两层原因**，缺一层都修不好：
+
+1. **尺寸被 `fitToPicture()` 覆盖**。`VideoItem::contentRectChanged` 一有画面就触发
+   `fitToPicture()`，它按对比度算出 `0.85 × 屏幕` 的尺寸 `resize()`。恢复出来的几何在首帧那一刻就被
+   改掉了，随后 300 ms 防抖把**改后**的尺寸存回设置——下一次自然"没记住"。
+   修法：`MirrorWindow::setPlacementRestored(true)` 由 `DeviceManager::openMirror` 在
+   `placeWindow()` 之后调用；`fitToPicture()` 检测到标记就只记下 `m_aspect` 然后返回，
+   不 `resize`。手机转屏这种**真的比例变化**仍然照常自适应。
+2. **关窗时不一定来得及保存**。位置靠 `xChanged/yChanged/...` 的 300 ms 防抖写盘，而"关窗"往往
+   在同一轮事件里就把窗口 `deleteLater()` 了。修法：`AppSettings::rememberNow(which)` 直接按窗口
+   当前几何写盘并 `flush()`，由 `~MirrorWindow()` 调用——**所有**销毁路径（关窗、断连、退出、
+   网格拆出）都会经过析构，不依赖某一条关闭分支。
+
+**为什么不放在 `mirrorClosed()` 里**：那里有 5 条平行的拆窗分支（关窗、断连、重连、网格、退出），
+补一条就得补五条；析构只有一处。
+
+**验证**：`SettingsTests` 覆盖 `mirrorWindows` 的存取；真实观感需手动验——拖动/缩放后关掉，
+再投屏应回到同一位置与大小。
+
 ---
 
 ## 7. 模块 M3：文件管理强化
@@ -793,6 +816,51 @@ i18n 补全（`.ts` 未跑 lupdate，存量另有百余条欠账）、真机验�
 **这轮补了什么**：`gamescrcpy_zh_CN.ts` 新建 `FolderSyncService` context，5 条
 （`%1 requested pair(s) cannot run` / `nothing to sync` / `no phone` / `this phone has no sync pairs` /
 `every pair of this phone is switched off`）。全是同步页与胶囊按钮失败时的 toast 文案，之前一直显示英文。
+
+### 9.17 落地情况（P9a，预览 + 逐条决定 + Beyond Compare）
+
+**动机**：P7b 的页面只有"跑"，用户看不到这一轮到底会动哪些文件，冲突也只能事后从报告里读。
+SyncBackPro 的做法是**先出清单、清单上每行都能改主意、再执行**，本节把这个流程搬过来。
+
+**决策层（纯函数，`FolderSyncPlan.*`）**
+
+- `SyncChoice`：`Follow`（按方案）/ `Push`（复制到手机）/ `Pull`（复制到电脑）/
+  `DeleteBoth`（删两份）/ `Skip`（这次不动）。
+- `applySyncChoices(steps, choices, pair, local, remote)`：只改被点名的行。
+  **做不到的决定直接丢弃**——本地没有就不能 Push、手机没有就不能 Pull、单向组不能逆着方向复制、
+  路径不在方案里就凭空造不出一条。这样"预览开着一半、文件夹已经变了"不会让一次运行做出不存在的事。
+- `DeleteBoth` **展开成两条 step**（本地一条、手机一条），因为执行层本来就只会删单侧；报告因此
+  会出现同一路径的两行，正对应"两份都不在了"。删除动作仍按 pair 的 `deletePolicy` 决定是进隔离区
+  还是真删，用户不需要重新选一遍策略。
+- `SyncReason::Chosen` 标记"这是用户定的，不是方案推出来的"，报告和预览都能看出来。
+
+**读两边（`FolderSyncService::previewPair`）**：`planOnly` 的作业进同一条队列（和运行共用那条
+单线程，永远不会两个请求同时跟 adb 说话），扫两侧 + 三方对比后发 `preview` 信号，**一个文件都不动**。
+`preview` 里带 `counts`（仅电脑有 / 仅手机有 / 冲突 / 复制 / 删除 / 一致 / 跳过）与逐行
+`rel/action/reason/group/hasLocal/hasRemote/size/mtime`，页面不再需要认识 action 名。
+
+**执行（`syncChosen(id, choices)`）**：决定表随作业带进工作线程，在 `planFolderSync` 之后套一层
+`applySyncChoices` 再交给 `executeSyncPlan`——执行层零改动。
+
+**比较（`compareFile` + `setCompareTool`）**
+
+- 路径存在 `folder-sync.json` 的顶层 `compareTool`；空表示没设，预览里就不显示比较按钮。
+  写入前校验"文件存在且不超过 512 字符"；读取时**带换行的手写值直接丢弃**，因为它只会被送进
+  进程启动参数。
+- 比较也是一个作业：先把手机上那份 pull 到 `<data>/folder-sync/compare/<pairId>/`（相对路径里的
+  `/` 换成 `_`，同名不同目录不会互相盖掉），再 `QProcess::startDetached(tool, {本地路径, 取回副本})`。
+  取回失败或程序起不来走 `compareProblem` 信号，页面用 toast 说清楚，不静默。
+
+**UI**：`FolderSyncPreview.qml`（对话框）——顶部统计胶囊、逐行选择器（选项按 `hasLocal/hasRemote`
+裁掉无意义的）、每行一个比较按钮、"照这个方案执行"直接把决定表交给 `syncChosen`。
+选项页新增"用来比较文件的程序"一行：输入框 + 浏览（`QtQuick.Dialogs` 的 `FileDialog`）。
+
+**测试**：`FolderSyncPlanTests` 新增 4 例（决定不外溢、删两份拆两条且随策略、做不到的决定被丢弃、
+选项名往返）；`FolderSyncConfigTests` 新增 1 例（比较程序存读 + 换行值被丢弃）。
+
+**已知取舍**：`DeleteBoth` 在两边都有该文件时会写两条报告行；"只删一侧"没有单独提供，因为在三方
+对比模型里"本地没了"下一轮就会被当成删除传播，意义含糊——真要做需要一张"只此一次"的例外表，
+留到冲突策略那一轮一起设计。
 
 ---
 

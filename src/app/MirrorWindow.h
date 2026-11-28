@@ -121,6 +121,10 @@ public:
     [[nodiscard]] QSize pictureSize() const;
     [[nodiscard]] QSize pictureChrome() const noexcept;
     void setKeptOnClose(bool kept) noexcept { m_keptOnClose = kept; }
+    // The window is about to be shown at the place the user left it. The first picture then only
+    // records its aspect instead of resizing to fit, because fitting would throw that place away and
+    // the next visit would remember the fitted size rather than the chosen one.
+    void setPlacementRestored(bool restored) noexcept { m_placementRestored = restored; }
     void setTypingFollowsPhone(bool on);
     void setCompanionQr(const QVariantMap& qr);
     void setExtensionNotice(const QString& notice);
@@ -197,6 +201,7 @@ private:
     MirrorInputItem* m_pointer;
     QPointer<QQuickItem> m_overlay;
     qreal m_aspect = 0;
+    bool m_placementRestored = false;
     bool m_fullScreen = false;
     bool m_toolbarPinned = false;
     int m_pinnedBar = 0;

@@ -1,5 +1,6 @@
 #include "MirrorWindow.h"
 
+#include "AppSettings.h"
 #include "CompanionInput.h"
 #include "CompanionLink.h"
 #include "Commands.h"
@@ -108,6 +109,11 @@ MirrorWindow::MirrorWindow(const render::GraphicsDevice& graphics, std::shared_p
 
 MirrorWindow::~MirrorWindow()
 {
+    // Every way a mirror window goes away passes through here, including the ones that never reach a
+    // close event. The place is written while the window still has one.
+    if (AppSettings* settings = AppSettings::instance(); settings != nullptr && !m_serial.isEmpty()) {
+        settings->rememberNow(QStringLiteral("mirror:") + m_serial);
+    }
     QCoreApplication::instance()->removeNativeEventFilter(this);
     if (m_clipped) {
         platform::releaseCursorClip();
@@ -1340,6 +1346,11 @@ void MirrorWindow::fitToPicture()
         return;
     }
     m_aspect = aspect;
+    if (std::exchange(m_placementRestored, false)) {
+        // The window is where the user left it. Fitting the first picture would undo that, and the
+        // size would then be captured as if the user had chosen it.
+        return;
+    }
     const int top = reservedTop();
     const int right = reservedRight();
     const int bottom = reservedBottom();

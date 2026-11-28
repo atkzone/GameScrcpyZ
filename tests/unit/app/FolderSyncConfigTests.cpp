@@ -399,3 +399,30 @@ TEST_CASE("only day folders outside the window are named for removal")
               .isEmpty());
     CHECK(staleSyncTrashDays({}, 3, 1764260000).isEmpty());
 }
+
+TEST_CASE("the comparison program is remembered, and a nonsense path is dropped")
+{
+    FolderSyncConfig config;
+    config.pairs.push_back(samplePair());
+    config.compareTool = QStringLiteral("C:/Program Files/Beyond Compare 5/BCompare.exe");
+    const std::optional<FolderSyncConfig> back =
+        parseFolderSyncConfig(writeFolderSyncConfig(config), nullptr);
+    REQUIRE(back.has_value());
+    CHECK(back->compareTool == config.compareTool);
+
+    // No path at all writes no key, and reads back as "comparison is off".
+    FolderSyncConfig plain;
+    plain.pairs.push_back(samplePair());
+    const std::optional<FolderSyncConfig> empty = parseFolderSyncConfig(writeFolderSyncConfig(plain), nullptr);
+    REQUIRE(empty.has_value());
+    CHECK(empty->compareTool.isEmpty());
+
+    // A hand-written value with a newline in it would only be a mistake, so it is ignored rather
+    // than carried into a process launch.
+    QByteArray handWritten = writeFolderSyncConfig(plain);
+    handWritten.replace("\"tuning\"", "\"compareTool\": \"bad\\npath\", \"tuning\"");
+    const std::optional<FolderSyncConfig> cleaned =
+        parseFolderSyncConfig(handWritten, nullptr);
+    REQUIRE(cleaned.has_value());
+    CHECK(cleaned->compareTool.isEmpty());
+}

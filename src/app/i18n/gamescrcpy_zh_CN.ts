@@ -7692,6 +7692,42 @@
         <source>every pair of this phone is switched off</source>
         <translation>这台手机的同步组都关着</translation>
     </message>
+    <message>
+        <source>that pair is not in the list</source>
+        <translation>这一组不在列表里</translation>
+    </message>
+    <message>
+        <source>wait for the run that is already going</source>
+        <translation>等这一轮跑完再看</translation>
+    </message>
+    <message>
+        <source>that path is too long</source>
+        <translation>这个路径太长了</translation>
+    </message>
+    <message>
+        <source>there is no program at that path</source>
+        <translation>这个路径上没有程序</translation>
+    </message>
+    <message>
+        <source>no file is chosen</source>
+        <translation>没有选中文件</translation>
+    </message>
+    <message>
+        <source>set the path of the comparison program first</source>
+        <translation>先设置比较程序的路径</translation>
+    </message>
+    <message>
+        <source>cannot make room for the phone&apos;s copy</source>
+        <translation>腾不出地方放手机上的副本</translation>
+    </message>
+    <message>
+        <source>the comparison program did not start</source>
+        <translation>比较程序没能启动</translation>
+    </message>
+    <message>
+        <source>the local folder is missing</source>
+        <translation>电脑上这个文件夹不见了</translation>
+    </message>
 </context>
 <context>
     <name>FolderSyncPage</name>
@@ -7854,6 +7890,46 @@
     <message>
         <source>Done</source>
         <translation>完成</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>预览</translation>
+    </message>
+    <message>
+        <source>See what a run would do, file by file, before it does it</source>
+        <translation>先看清每个文件会被怎么处理，再决定跑不跑</translation>
+    </message>
+    <message>
+        <source>Program used to compare a file</source>
+        <translation>用来比较文件的程序</translation>
+    </message>
+    <message>
+        <source>Path to BCompare.exe</source>
+        <translation>BCompare.exe 的路径</translation>
+    </message>
+    <message>
+        <source>Browse</source>
+        <translation>浏览</translation>
+    </message>
+    <message>
+        <source>Beyond Compare and anything else that takes two file paths will do. The phone&apos;s copy is fetched for the comparison, so the two can be read side by side.</source>
+        <translation>Beyond Compare 或任何接受两个文件路径的程序都可以。比较时会先把手机上的那份取回来，两个版本可以并排看。</translation>
+    </message>
+    <message>
+        <source>Choose the comparison program</source>
+        <translation>选择比较程序</translation>
+    </message>
+    <message>
+        <source>Programs (*.exe)</source>
+        <translation>程序 (*.exe)</translation>
+    </message>
+    <message>
+        <source>Comparison is off</source>
+        <translation>已关闭比较功能</translation>
+    </message>
+    <message>
+        <source>The comparison program is set</source>
+        <translation>比较程序已设置</translation>
     </message>
 </context>
 <context>
@@ -24264,6 +24340,97 @@
     <message>
         <source>Color %1</source>
         <translation>颜色 %1</translation>
+    </message>
+</context>
+<context>
+    <name>FolderSyncPreview</name>
+    <message>
+        <source>Preview</source>
+        <translation>预览</translation>
+    </message>
+    <message>
+        <source>Run this plan</source>
+        <translation>照这个方案执行</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Copy to the phone</source>
+        <translation>复制到手机</translation>
+    </message>
+    <message>
+        <source>Copy here</source>
+        <translation>复制到电脑</translation>
+    </message>
+    <message>
+        <source>Delete both copies</source>
+        <translation>删除两份</translation>
+    </message>
+    <message>
+        <source>Leave it alone</source>
+        <translation>先不动它</translation>
+    </message>
+    <message>
+        <source>Follow the plan</source>
+        <translation>按方案处理</translation>
+    </message>
+    <message>
+        <source>Both changed</source>
+        <translation>两边都改过</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>Skipped</source>
+        <translation>跳过</translation>
+    </message>
+    <message>
+        <source>Same</source>
+        <translation>一致</translation>
+    </message>
+    <message>
+        <source>Reading both folders…</source>
+        <translation>正在读两边的文件夹…</translation>
+    </message>
+    <message>
+        <source>Nothing can be planned</source>
+        <translation>没法做出方案</translation>
+    </message>
+    <message>
+        <source>Only here</source>
+        <translation>仅电脑有</translation>
+    </message>
+    <message>
+        <source>Only on the phone</source>
+        <translation>仅手机有</translation>
+    </message>
+    <message>
+        <source>Conflicts</source>
+        <translation>冲突</translation>
+    </message>
+    <message>
+        <source>not here</source>
+        <translation>电脑上没有</translation>
+    </message>
+    <message>
+        <source>not on the phone</source>
+        <translation>手机上也没有</translation>
+    </message>
+    <message>
+        <source>Compare both copies</source>
+        <translation>比较两个版本</translation>
+    </message>
+    <message>
+        <source>Only the first rows are listed; the rest follows the plan.</source>
+        <translation>只列出前一部分，其余按方案处理。</translation>
     </message>
 </context>
 </TS>

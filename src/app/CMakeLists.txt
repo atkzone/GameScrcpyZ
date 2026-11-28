@@ -50,6 +50,7 @@ qt_add_qml_module(GameScrcpy
         qml/FolderSetting.qml
         qml/FolderSyncDialog.qml
         qml/FolderSyncPage.qml
+        qml/FolderSyncPreview.qml
         qml/Gallery.qml
         qml/GridOverlay.qml
         qml/GridHintLayer.qml

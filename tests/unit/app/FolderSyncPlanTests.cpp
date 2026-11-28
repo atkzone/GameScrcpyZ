@@ -494,3 +494,104 @@ TEST_CASE("the counts say what the report will show")
           QStringLiteral("remote-changed-local-deleted"));
     CHECK(syncReasonName(static_cast<SyncReason>(200)) == QStringLiteral("deletes-kept"));
 }
+
+TEST_CASE("a decision on the preview leaks into no other row")
+{
+    const SyncPair pair = pairOf();
+    const SyncTree local{{QStringLiteral("only-here.png"), file(10, 100)},
+                         {QStringLiteral("clash.png"), file(20, 200)}};
+    const SyncTree remote{{QStringLiteral("only-there.png"), file(10, 100)},
+                          {QStringLiteral("clash.png"), file(30, 300)}};
+    const std::vector<SyncStep> planned = planFolderSync(pair, {}, {}, local, remote);
+    REQUIRE(planned.size() == 3);
+
+    SyncChoices choices;
+    choices[QStringLiteral("only-here.png")] = SyncChoice::Skip;
+    choices[QStringLiteral("clash.png")] = SyncChoice::Push;
+    const std::vector<SyncStep> decided = applySyncChoices(planned, choices, pair, local, remote);
+    REQUIRE(decided.size() == planned.size());
+
+    const SyncStep* skipped = stepFor(decided, QStringLiteral("only-here.png"));
+    REQUIRE(skipped != nullptr);
+    CHECK(skipped->action == SyncAction::Skipped);
+    CHECK(skipped->reason == SyncReason::Chosen);
+
+    const SyncStep* pushed = stepFor(decided, QStringLiteral("clash.png"));
+    REQUIRE(pushed != nullptr);
+    CHECK(pushed->action == SyncAction::Push);
+    CHECK(pushed->reason == SyncReason::Chosen);
+
+    // The row nobody decided about keeps the plan's own answer and reason.
+    const SyncStep* untouched = stepFor(decided, QStringLiteral("only-there.png"));
+    REQUIRE(untouched != nullptr);
+    CHECK(untouched->action == SyncAction::Pull);
+    CHECK(untouched->reason == SyncReason::NewRemote);
+}
+
+TEST_CASE("deleting both copies writes one step per side that has the file")
+{
+    const SyncPair pair = pairOf();
+    const SyncTree local{{QStringLiteral("both.png"), file(10, 100)},
+                         {QStringLiteral("here.png"), file(10, 100)}};
+    const SyncTree remote{{QStringLiteral("both.png"), file(10, 100)},
+                          {QStringLiteral("there.png"), file(10, 100)}};
+    const std::vector<SyncStep> planned = planFolderSync(pair, {}, {}, local, remote);
+
+    SyncChoices choices;
+    choices[QStringLiteral("both.png")] = SyncChoice::DeleteBoth;
+    choices[QStringLiteral("here.png")] = SyncChoice::DeleteBoth;
+    choices[QStringLiteral("there.png")] = SyncChoice::DeleteBoth;
+    const std::vector<SyncStep> decided = applySyncChoices(planned, choices, pair, local, remote);
+
+    // both.png: one step for each copy. here.png and there.png: only the side that holds them.
+    CHECK(countAction(decided, SyncAction::QuarantineLocal) == 2);
+    CHECK(countAction(decided, SyncAction::TrashRemote) == 2);
+    CHECK(decided.size() == 4);
+    for (const SyncStep& step : decided) {
+        CHECK(step.reason == SyncReason::Chosen);
+    }
+
+    // The policy still decides how a deletion travels: true propagation removes instead of moving.
+    const SyncPair strict = pairOf(SyncDirection::TwoWay, SyncDeletePolicy::Propagate);
+    const std::vector<SyncStep> removed = applySyncChoices(planned, choices, strict, local, remote);
+    CHECK(countAction(removed, SyncAction::DeleteLocal) == 2);
+    CHECK(countAction(removed, SyncAction::DeleteRemote) == 2);
+}
+
+TEST_CASE("a decision the folders cannot carry out leaves the plan alone")
+{
+    const SyncPair down = pairOf(SyncDirection::Down);
+    const SyncTree local{{QStringLiteral("here.png"), file(10, 100)}};
+    const SyncTree remote{{QStringLiteral("there.png"), file(10, 100)}};
+    const std::vector<SyncStep> planned = planFolderSync(down, {}, {}, local, remote);
+
+    // Nothing on the phone to pull, nothing this pair is allowed to push, nothing to remove on the
+    // side that decided against copying.
+    SyncChoices choices;
+    choices[QStringLiteral("here.png")] = SyncChoice::Push;
+    choices[QStringLiteral("there.png")] = SyncChoice::Pull;
+    choices[QStringLiteral("missing.png")] = SyncChoice::DeleteBoth;
+    const std::vector<SyncStep> decided = applySyncChoices(planned, choices, down, local, remote);
+
+    const SyncStep* here = stepFor(decided, QStringLiteral("here.png"));
+    REQUIRE(here != nullptr);
+    CHECK(here->action == SyncAction::Skipped); // the plan's own reading: one-way down skips it
+
+    const SyncStep* there = stepFor(decided, QStringLiteral("there.png"));
+    REQUIRE(there != nullptr);
+    CHECK(there->action == SyncAction::Pull); // already what the plan said, and allowed
+
+    // A path that is not in the plan never appears out of nowhere.
+    CHECK(stepFor(decided, QStringLiteral("missing.png")) == nullptr);
+}
+
+TEST_CASE("choice names survive a round trip through the settings file")
+{
+    for (const SyncChoice choice : {SyncChoice::Follow, SyncChoice::Push, SyncChoice::Pull,
+                                    SyncChoice::DeleteBoth, SyncChoice::Skip}) {
+        const std::optional<SyncChoice> back = parseSyncChoice(syncChoiceName(choice));
+        REQUIRE(back.has_value());
+        CHECK(*back == choice);
+    }
+    CHECK_FALSE(parseSyncChoice(QStringLiteral("delete-everything")).has_value());
+}

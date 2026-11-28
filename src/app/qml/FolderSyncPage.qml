@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import GameScrcpy.Theme
 import GameScrcpy.Controls
@@ -67,8 +68,17 @@ Item {
         toastBox.open()
     }
 
-    function requestSelected() {
-        const ids = page.selectedIds()
+    function applyCompareTool(path) {
+        const problem = FolderSync.setCompareTool(path)
+        if (problem !== "")
+            page.toast(problem, "warn")
+        else if (path.trim() === "")
+            page.toast(qsTr("Comparison is off"), "info")
+        else
+            page.toast(qsTr("The comparison program is set"), "ok")
+    }
+
+    function requestSelected() {        const ids = page.selectedIds()
         if (ids.length === 0) {
             page.toast(qsTr("Tick at least one folder pair first"), "warn")
             return
@@ -134,6 +144,12 @@ Item {
             if (id !== "")
                 page.detailId = id
             page.refreshHistory()
+        }
+
+        // A comparison that could not be opened says so here rather than in a preview dialog the
+        // user may already have closed.
+        function onCompareProblem(problem) {
+            page.toast(problem, "warn")
         }
     }
 
@@ -489,6 +505,8 @@ Item {
                         }
 
                         delegate: RowLayout {
+                            id: reportLine
+
                             required property var modelData
 
                             width: ListView.view.width
@@ -497,7 +515,7 @@ Item {
                             Text {
                                 Layout.fillWidth: true
                                 textFormat: Text.PlainText
-                                text: modelData.rel
+                                text: reportLine.modelData.rel
                                 color: Theme.colors.textPrimary
                                 font.pixelSize: Theme.type.caption.size
                                 elide: Text.ElideMiddle
@@ -505,16 +523,17 @@ Item {
 
                             Text {
                                 textFormat: Text.PlainText
-                                text: modelData.action
+                                text: reportLine.modelData.action
                                 color: Theme.colors.textTertiary
                                 font.pixelSize: Theme.type.micro.size
                             }
 
                             Text {
                                 textFormat: Text.PlainText
-                                text: modelData.detail !== "" ? modelData.outcome + " — " + modelData.detail
-                                                              : modelData.outcome
-                                color: page.outcomeTone(modelData.outcome)
+                                text: reportLine.modelData.detail !== ""
+                                      ? reportLine.modelData.outcome + " — " + reportLine.modelData.detail
+                                      : reportLine.modelData.outcome
+                                color: page.outcomeTone(reportLine.modelData.outcome)
                                 font.pixelSize: Theme.type.micro.size
                                 elide: Text.ElideRight
                                 Layout.maximumWidth: reportList.width / 2
@@ -525,6 +544,15 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Theme.space.sm
+
+                        Button {
+                            objectName: "syncPreviewButton"
+                            text: qsTr("Preview")
+                            iconName: "doc-page"
+                            enabled: page.indexOf(page.detailId) >= 0 && !FolderSync.running
+                            toolTip: qsTr("See what a run would do, file by file, before it does it")
+                            onClicked: previewDialog.openFor(page.detailId)
+                        }
 
                         Button {
                             objectName: "syncPairButton"
@@ -669,7 +697,59 @@ Item {
                 font.pixelSize: Theme.type.micro.size
                 wrapMode: Text.WordWrap
             }
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("Program used to compare a file")
+                color: Theme.colors.textSecondary
+                font.pixelSize: Theme.type.caption.size
+            }
+
+            RowLayout {
+                width: parent.width
+                spacing: Theme.space.sm
+
+                TextField {
+                    id: compareField
+
+                    objectName: "syncCompareTool"
+                    Layout.fillWidth: true
+                    text: FolderSync.compareTool
+                    placeholderText: qsTr("Path to BCompare.exe")
+                    Accessible.name: qsTr("Program used to compare a file")
+                    onEditingFinished: page.applyCompareTool(text)
+                }
+
+                Button {
+                    objectName: "syncCompareBrowse"
+                    text: qsTr("Browse")
+                    iconName: "folder-open"
+                    onClicked: compareDialog.open()
+                }
+            }
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("Beyond Compare and anything else that takes two file paths will do. "
+                           + "The phone's copy is fetched for the comparison, so the two can be "
+                           + "read side by side.")
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.micro.size
+                wrapMode: Text.WordWrap
+            }
         }
+    }
+
+    FileDialog {
+        id: compareDialog
+
+        title: qsTr("Choose the comparison program")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [qsTr("Programs (*.exe)")]
+        onAccepted: page.applyCompareTool(compareDialog.selectedFile.toString()
+                                          .replace(/^file:\/\/\//, ""))
     }
 
     FolderSyncDialog {
@@ -680,6 +760,14 @@ Item {
                 page.toast(qsTr("Pair added"), "ok")
             else
                 page.toast(message, "warn")
+        }
+    }
+
+    FolderSyncPreview {
+        id: previewDialog
+
+        onToastRequested: function (message, tone) {
+            page.toast(message, tone)
         }
     }
 

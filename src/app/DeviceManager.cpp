@@ -3158,6 +3158,9 @@ void DeviceManager::openMirror(Row& row)
         const QString placeKey = QStringLiteral("mirror:") + serial;
         const bool remembered = m_settings.rememberedWindow(placeKey);
         const bool maximized = m_settings.placeWindow(row.mirror, placeKey);
+        // Told once the saved geometry is on the window: the first picture then only records its
+        // aspect instead of fitting, which would throw the place the user left it in away.
+        row.mirror->setPlacementRestored(remembered);
         if (maximized) {
             row.mirror->showMaximized();
         } else {
