@@ -1271,5 +1271,11 @@ python tools/gen_icons.py --check              # 图标已生成
 - 测试：`--self-test` 9 例全绿（4 条读全、全已知、未登记被报、C++ context/source 被报、转义匹配、
   变量来源跳过）；真实仓库 **5 条 → 0 条**
 - 静态门禁：`check_source_rules.py` 0 违规（新 .py 也在它的 EVERYWHERE 扫描范围内）
-- 未做：真机验收、`all_qmllint`、编译；P8c 遗留的四项功能缺口不变
+- 构建（本轮首次真编译）：`CMakePresets.json` 的 `msvc-base` 补 `/EHsc`——`CMAKE_CXX_FLAGS_INIT`
+  会把 MSVC 默认 flags 整串替换掉，Debug 的 `/RTC1` 于是没有异常展开语义，`<chrono>` 报
+  `C4530`，叠加 `/WX` 直接把 `src/platform` 编挂。`core-only` 实测 **416 目标全过**，
+  `ctest` **179 个 / 178 过**（3 个需真机 skip；唯一红是 `gs_blueprint_tests` 的 BP-014
+  性能断言——Debug `/Od` 下 131.8 ms > 100 ms，与改动无关，release/ci 才绿）
+- 未做：真机验收、`all_qmllint`（需 Qt）；P8c 遗留的四项功能缺口不变；Android 包因沙箱
+  拦 `~/.gradle` 与 `android/*/build` 写入未出
 - 是否已提交：是（本次提交）
