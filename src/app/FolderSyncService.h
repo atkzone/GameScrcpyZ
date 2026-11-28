@@ -83,6 +83,10 @@ public:
     // What a run does with a file both sides changed. Stored with the pair; an unknown spelling falls
     // back to keeping both copies, which is the reading that cannot lose a version.
     Q_INVOKABLE void setPairConflictPolicy(const QString& id, const QString& policy);
+    // The patterns that never travel, as typed: one per line, or separated by commas or semicolons.
+    // Empty when the pair now carries them, otherwise why not -- and `pairs` then shows what was
+    // actually stored, which is what the field is redrawn from.
+    Q_INVOKABLE QString setPairExclude(const QString& id, const QString& text);
 
     // Empty when the pair was queued, otherwise why nothing will run. The page shows that line,
     // because "I clicked Sync and nothing happened" is the worst possible answer.

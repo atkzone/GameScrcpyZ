@@ -8073,6 +8073,22 @@
         <source>Newer wins</source>
         <translation>以较新的为准</translation>
     </message>
+    <message>
+        <source>Never sync</source>
+        <translation>从不同步</translation>
+    </message>
+    <message>
+        <source>*.tmp, Thumbs.db</source>
+        <translation>*.tmp, Thumbs.db</translation>
+    </message>
+    <message>
+        <source>Names or patterns that stay where they are</source>
+        <translation>留在原地的名字或通配符</translation>
+    </message>
+    <message>
+        <source>Separate them with commas. *.tmp catches the file wherever it sits, Cache/ skips a whole folder.</source>
+        <translation>用逗号分隔。*.tmp 会匹配任意位置的同名文件，Cache/ 会跳过整个文件夹。</translation>
+    </message>
 </context>
 <context>
     <name>GamepadPassthrough</name>

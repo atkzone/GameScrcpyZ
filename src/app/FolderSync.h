@@ -94,6 +94,19 @@ struct SyncPair {
 // Include first, then exclude; an empty include list means everything. Ignored paths never pass.
 [[nodiscard]] bool syncPathWanted(const QString& rel, const QStringList& include,
                                   const QStringList& exclude);
+
+// A pattern longer than this is a pasted file name, not a rule; a pair carrying more than the limit
+// is one somebody emptied an ignore file into.
+inline constexpr qsizetype kMostSyncPattern = 260;
+inline constexpr int kMostSyncFilters = 40;
+
+// The filter field of the details pane, as the list a pair stores. One pattern per line, or several
+// on a line separated by commas or semicolons. Trimmed, no empties, no repeats, nothing longer than
+// kMostSyncPattern, at most kMostSyncFilters. Nothing is refused outright: the field is then redrawn
+// from what was stored, so what the user sees is what the next run will use.
+[[nodiscard]] QStringList parseSyncFilterList(const QString& text);
+// The same list back in the field, one per line.
+[[nodiscard]] QString syncFilterListText(const QStringList& patterns);
 // The sync folder's own bookkeeping never travels, and neither does its run lock.
 [[nodiscard]] bool syncPathIgnored(const QString& rel);
 

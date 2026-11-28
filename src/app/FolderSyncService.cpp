@@ -226,6 +226,7 @@ QVariantList FolderSyncService::pairs() const
         one.insert(QStringLiteral("preserveAttributes"), pair.preserveAttributes);
         one.insert(QStringLiteral("deletePolicy"), syncDeletePolicyName(pair.deletePolicy));
         one.insert(QStringLiteral("conflicts"), syncConflictPolicyName(pair.conflictPolicy));
+        one.insert(QStringLiteral("exclude"), syncFilterListText(pair.exclude));
         one.insert(QStringLiteral("lastRunAt"), static_cast<qint64>(pair.lastRunAt));
         out.append(one);
     }
@@ -537,6 +538,45 @@ void FolderSyncService::setPairConflictPolicy(const QString& id, const QString& 
     if (stale) {
         (void)previewPair(id);
     }
+}
+
+QString FolderSyncService::setPairExclude(const QString& id, const QString& text)
+{
+    const QStringList patterns = parseSyncFilterList(text);
+    bool known = false;
+    bool changed = false;
+    {
+        std::lock_guard lock(m_mutex);
+        for (SyncPair& pair : m_config.pairs) {
+            if (pair.id != id) {
+                continue;
+            }
+            known = true;
+            if (pair.exclude != patterns) {
+                pair.exclude = patterns;
+                changed = true;
+            }
+        }
+    }
+    if (!known) {
+        return tr("that pair is not in the list");
+    }
+    if (!changed) {
+        return {};
+    }
+    storeConfig();
+    emit pairsChanged();
+    // The preview lists what the filters let through, so it describes a run that will no longer
+    // happen. Reading the folders again is cheaper than showing a plan nobody will run.
+    bool stale = false;
+    {
+        std::lock_guard lock(m_mutex);
+        stale = m_preview.value(QStringLiteral("pairId")).toString() == id;
+    }
+    if (stale) {
+        (void)previewPair(id);
+    }
+    return {};
 }
 
 void FolderSyncService::storeConfig()

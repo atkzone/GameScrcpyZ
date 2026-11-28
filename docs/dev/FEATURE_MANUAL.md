@@ -1987,3 +1987,70 @@ C 有配对但没在投屏（不可用），外加一个不存在的序列号（
 
 translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警告；`gs_app_tests`
 1317 用例全绿。
+
+## 2026-11-29（第十轮）· 同步的排除规则终于能在界面上填
+
+`SyncPair` 从同步引擎第一天起就有 `include` / `exclude`，`syncPathWanted()` 也一直被 `FolderSyncScan`
+和 `FolderSyncPlan` 认真调用，配置文件里连 `"filters": { "include": [...], "exclude": [...] }` 都读写
+得好好的——**唯独没有任何地方能让用户改它**。想排除 `*.tmp` 只能手改 `folder-sync.json`。这轮把入口
+补上，没有新增过滤能力，只是把已有的接到界面上。
+
+### 1. 输入是"人写的一行"，存储是"程序用的列表"
+
+两者之间需要一层规整，抽成纯函数：
+
+```cpp
+// FolderSync.h
+[[nodiscard]] QStringList parseSyncFilterList(const QString& text);  // 逗号/分号/换行分隔
+[[nodiscard]] QString syncFilterListText(const QStringList& patterns); // 回到字段时一行一个
+```
+
+三条边界：
+
+- **空格不是分隔符**。`My Folder/**` 是合法的一条规则，按空格切会把文件夹名切成两半。
+- **不拒绝，只丢弃**。空的、重复的、比 `kMostSyncPattern`（260）还长的、超过 `kMostSyncFilters`
+  （40）条之后的，全部丢掉——但**字段紧接着按存下来的内容重画**。丢掉的东西不会还留在输入框里
+  假装生效，这是这一轮的整个要点。
+- **配置文件走同一把尺子**。`cleanSyncPatterns()` 在匿名命名空间里，手改的 JSON 也过一遍：
+  以前只 `trimmed()` 就去重缺失，现在 cap、去重、去空都对。手写文件里重复十遍 `*.tmp` 不会变成
+  十遍匹配。
+
+### 2. 服务层是 `QString`，不是 `void`
+
+```cpp
+Q_INVOKABLE QString setPairExclude(const QString& id, const QString& text);
+```
+
+返回空串表示存下了，否则是给用户看的原因（配对已经不在了）。和 `setTuning()` 一个形状：
+QML 拿到非空就弹 toast。`pairs()` 里多一个 `"exclude"` 字段（`syncFilterListText()` 的形式），
+字段的显示值从这里来，所以"存了什么"只有一个来源。
+
+改完规则会**让开着的预演失效并重新算**——预演列的就是过滤后剩下的行，规则一变它就描述了一轮不会
+发生的运行。这一点和 `setPairConflictPolicy()` 一样，直接复用那段判断。
+
+### 3. 输入框的绑定怎么回来
+
+`TextField.text` 一被键盘改写，绑定就断了。所以 `onEditingFinished` 里提交、弹提示，然后
+
+```qml
+excludeField.text = Qt.binding(() => page.pairField(page.detailId, "exclude", ""))
+```
+
+把绑定接回去。这是在 `Select` 里已经用过的老办法（`directionSelect` / `conflictSelect`），
+不用另发明。
+
+### 测试
+
+`FolderSyncConfigTests` 新增两条：
+
+- **输入规整**：逗号/分号/换行都算分隔；带空格的文件夹名不被切开；空字段与全是分隔符的字段都是
+  空列表；重复的只留一个；超长的一条被丢；45 条只留前 40 条；`syncFilterListText()` 一行一个、
+  空列表给空串。
+- **存进去再读出来**：`samplePair()` 自带的 `exclude` 经过 `writeFolderSyncConfig()` →
+  `parseFolderSyncConfig()` 原样回来（整条 `SyncPair` 相等）；把写出的 JSON 手工改成"带前后空格 +
+  重复 + 超长 + 空串"，读回来仍是两条干净规则。
+
+### 门禁
+
+translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警告；`gs_app_tests`
+1319 用例全绿。

@@ -491,6 +491,50 @@ Item {
                         }
                     }
 
+                    // What never travels. The patterns are stored where the scan reads them from, so
+                    // the preview and the run agree; after a commit the field is redrawn from what was
+                    // stored, which is how a dropped or repeated pattern becomes visible.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.space.sm
+                        visible: page.indexOf(page.detailId) >= 0
+
+                        Text {
+                            Layout.minimumWidth: 0
+                            textFormat: Text.PlainText
+                            text: qsTr("Never sync")
+                            color: Theme.colors.textTertiary
+                            font.pixelSize: Theme.type.micro.size
+                            elide: Text.ElideRight
+                        }
+
+                        TextField {
+                            id: excludeField
+
+                            objectName: "syncPairExclude"
+                            Layout.fillWidth: true
+                            dense: true
+                            selectByMouse: true
+                            placeholderText: qsTr("*.tmp, Thumbs.db")
+                            text: page.pairField(page.detailId, "exclude", "")
+                            onEditingFinished: {
+                                const problem = FolderSync.setPairExclude(page.detailId, excludeField.text)
+                                if (problem !== "")
+                                    page.toast(problem, "warn")
+                                excludeField.text = Qt.binding(
+                                    () => page.pairField(page.detailId, "exclude", ""))
+                            }
+
+                            // The template has no toolTip property, so this is the control itself.
+                            Tooltip {
+                                text: qsTr("Names or patterns that stay where they are")
+                                detail: qsTr("Separate them with commas. *.tmp catches the file "
+                                             + "wherever it sits, Cache/ skips a whole folder.")
+                                visible: excludeField.hovered && !excludeField.activeFocus
+                            }
+                        }
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Theme.space.sm

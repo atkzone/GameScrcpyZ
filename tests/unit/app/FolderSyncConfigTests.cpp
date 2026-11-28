@@ -449,3 +449,58 @@ TEST_CASE("the conflict policy of a pair is stored with it")
     REQUIRE(fallback->pairs.size() == 1);
     CHECK(fallback->pairs.front().conflictPolicy == SyncConflictPolicy::KeepBoth);
 }
+
+TEST_CASE("the filter field is read into the patterns a run will use")
+{
+    // One per line, or several on a line: both are what people paste from a note.
+    CHECK(parseSyncFilterList(QStringLiteral("*.tmp, Thumbs.db"))
+          == QStringList{QStringLiteral("*.tmp"), QStringLiteral("Thumbs.db")});
+    CHECK(parseSyncFilterList(QStringLiteral("*.tmp;Thumbs.db\nCache/"))
+          == QStringList{QStringLiteral("*.tmp"), QStringLiteral("Thumbs.db"), QStringLiteral("Cache/")});
+    // Space is not a separator: a folder may well have one in its name.
+    CHECK(parseSyncFilterList(QStringLiteral("My Folder/**"))
+          == QStringList{QStringLiteral("My Folder/**")});
+
+    // Nothing is refused, but nothing is kept twice either, and an empty field means no filters.
+    CHECK(parseSyncFilterList(QString()).isEmpty());
+    CHECK(parseSyncFilterList(QStringLiteral(" , ; \n")).isEmpty());
+    CHECK(parseSyncFilterList(QStringLiteral("*.tmp,*.tmp, *.tmp"))
+          == QStringList{QStringLiteral("*.tmp")});
+    CHECK(parseSyncFilterList(QStringLiteral("  Cache/  ")) == QStringList{QStringLiteral("Cache/")});
+
+    // A pattern longer than a file name, and more patterns than anyone would mean, are capped rather
+    // than stored as typed.
+    CHECK(parseSyncFilterList(QString(kMostSyncPattern + 1, u'a')).isEmpty());
+    QStringList many;
+    for (int index = 0; index < kMostSyncFilters + 5; ++index) {
+        many.append(QStringLiteral("f%1.tmp").arg(index));
+    }
+    CHECK(parseSyncFilterList(many.join(QChar(u','))) == many.mid(0, kMostSyncFilters));
+
+    // The field shows what was stored, one per line, so a dropped pattern is visible.
+    CHECK(syncFilterListText({QStringLiteral("*.tmp"), QStringLiteral("Cache/")})
+          == QStringLiteral("*.tmp\nCache/"));
+    CHECK(syncFilterListText({}).isEmpty());
+}
+
+TEST_CASE("the patterns that never travel are stored with the pair, and cleaned on the way in")
+{
+    FolderSyncConfig config;
+    config.pairs.push_back(samplePair());
+
+    const std::optional<FolderSyncConfig> back = parseFolderSyncConfig(writeFolderSyncConfig(config), nullptr);
+    REQUIRE(back.has_value());
+    REQUIRE(back->pairs.size() == 1);
+    CHECK(back->pairs.front().exclude == QStringList{QStringLiteral(".thumbnails/**"), QStringLiteral("*.tmp")});
+    CHECK(back->pairs.front() == config.pairs.front());
+
+    // A hand-edited file may carry anything; the caps and the trimming hold there too.
+    const QByteArray json = writeFolderSyncConfig(config);
+    QByteArray edited = json;
+    edited.replace(".thumbnails/**", "  .thumbnails/**   ");
+    edited.replace("\"*.tmp\"", "\"*.tmp\", \"*.tmp\", \"" + QByteArray(kMostSyncPattern + 1, 'a') + "\", \"\"");
+    const std::optional<FolderSyncConfig> cleaned = parseFolderSyncConfig(edited, nullptr);
+    REQUIRE(cleaned.has_value());
+    REQUIRE(cleaned->pairs.size() == 1);
+    CHECK(cleaned->pairs.front().exclude == QStringList{QStringLiteral(".thumbnails/**"), QStringLiteral("*.tmp")});
+}

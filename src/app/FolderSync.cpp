@@ -262,6 +262,47 @@ bool syncPathWanted(const QString& rel, const QStringList& include, const QStrin
     return true;
 }
 
+namespace {
+
+// Trims, drops empties and repeats, and holds the list at what a pair may store. Both the field the
+// user types in and a hand-edited file go through this, so the run behaves the same either way.
+QStringList cleanSyncPatterns(const QStringList& patterns)
+{
+    QStringList kept;
+    for (const QString& raw : patterns) {
+        const QString pattern = raw.trimmed();
+        if (pattern.isEmpty() || pattern.size() > kMostSyncPattern ||
+            kept.size() >= kMostSyncFilters || kept.contains(pattern)) {
+            continue;
+        }
+        kept.append(pattern);
+    }
+    return kept;
+}
+
+}
+
+QStringList parseSyncFilterList(const QString& text)
+{
+    QStringList pieces;
+    QString current;
+    for (const QChar character : text) {
+        if (character == u'\n' || character == u'\r' || character == u',' || character == u';') {
+            pieces.append(current);
+            current.clear();
+            continue;
+        }
+        current.append(character);
+    }
+    pieces.append(current);
+    return cleanSyncPatterns(pieces);
+}
+
+QString syncFilterListText(const QStringList& patterns)
+{
+    return patterns.join(u'\n');
+}
+
 FolderSyncConfig parseFolderSyncConfig(const QByteArray& json, QString* problem)
 {
     const auto fail = [problem](const QString& why) {
@@ -337,20 +378,18 @@ FolderSyncConfig parseFolderSyncConfig(const QByteArray& json, QString* problem)
         pair.lastRunAt = static_cast<std::int64_t>(stored.value(QStringLiteral("lastRunAt")).toDouble(0));
 
         const QJsonObject filters = stored.value(QStringLiteral("filters")).toObject();
-        QStringList include;
-        for (const QJsonValue& each : filters.value(QStringLiteral("include")).toArray()) {
-            const QString pattern = each.toString().trimmed();
-            if (!pattern.isEmpty()) {
-                include.append(pattern);
+        const auto readPatterns = [](const QJsonValue& value) {
+            QStringList patterns;
+            for (const QJsonValue& each : value.toArray()) {
+                if (each.isString()) {
+                    patterns.append(each.toString());
+                }
             }
-        }
+            return cleanSyncPatterns(patterns);
+        };
+        QStringList include = readPatterns(filters.value(QStringLiteral("include")));
         pair.include = include.isEmpty() ? QStringList{QStringLiteral("**")} : include;
-        for (const QJsonValue& each : filters.value(QStringLiteral("exclude")).toArray()) {
-            const QString pattern = each.toString().trimmed();
-            if (!pattern.isEmpty()) {
-                pair.exclude.append(pattern);
-            }
-        }
+        pair.exclude = readPatterns(filters.value(QStringLiteral("exclude")));
         config.pairs.push_back(std::move(pair));
     }
     config.tuning = readTuning(root.value(QStringLiteral("tuning")).toObject());
