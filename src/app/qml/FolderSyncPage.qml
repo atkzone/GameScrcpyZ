@@ -43,6 +43,7 @@ Item {
     // of each list is the default, so an unknown value from a hand-edited file lands on it.
     readonly property var directionNames: ["two-way", "up", "down"]
     readonly property var conflictNames: ["keep-both", "local-wins", "remote-wins", "newer-wins"]
+    readonly property var deleteNames: ["quarantine", "propagate", "keep"]
 
     function directionLabel(name) {
         switch (name) {
@@ -65,6 +66,17 @@ Item {
             return qsTr("Newer wins")
         default:
             return qsTr("Keep both")
+        }
+    }
+
+    function deleteLabel(name) {
+        switch (name) {
+        case "propagate":
+            return qsTr("Delete it on both sides")
+        case "keep":
+            return qsTr("Only report the deletion")
+        default:
+            return qsTr("Move it to the trash")
         }
     }
 
@@ -483,6 +495,66 @@ Item {
                                 conflictSelect.currentIndex = Qt.binding(() => page.indexIn(
                                     page.conflictNames,
                                     page.pairField(page.detailId, "conflicts", "keep-both")))
+                            }
+                        }
+
+                        Item {
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    // What a run does when one side removed something, and whether a copy carries the
+                    // other side's clock and permissions. Both are stored with the pair, so the
+                    // preview and the run read the same answer.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.space.sm
+                        visible: page.indexOf(page.detailId) >= 0
+
+                        Text {
+                            Layout.minimumWidth: 0
+                            textFormat: Text.PlainText
+                            text: qsTr("Removed there")
+                            color: Theme.colors.textTertiary
+                            font.pixelSize: Theme.type.micro.size
+                            elide: Text.ElideRight
+                        }
+
+                        Select {
+                            id: deleteSelect
+
+                            objectName: "syncPairDeletePolicy"
+                            Layout.preferredWidth: Theme.size.control * 8
+                            model: page.deleteNames.map(name => page.deleteLabel(name))
+                            currentIndex: page.indexIn(page.deleteNames,
+                                                       page.pairField(page.detailId, "deletePolicy",
+                                                                      "quarantine"))
+                            onActivated: index => {
+                                FolderSync.setPairDeletePolicy(page.detailId, page.deleteNames[index])
+                                deleteSelect.currentIndex = Qt.binding(() => page.indexIn(
+                                    page.deleteNames,
+                                    page.pairField(page.detailId, "deletePolicy", "quarantine")))
+                            }
+
+                            Tooltip {
+                                text: qsTr("What happens when a file is gone on one side")
+                                detail: qsTr("Moving it to the trash keeps a copy in the sync "
+                                             + "folder, so a mistaken deletion can still be undone.")
+                                visible: deleteSelect.hovered && !deleteSelect.activeFocus
+                            }
+                        }
+
+                        Checkbox {
+                            id: attributesCheck
+
+                            objectName: "syncPairPreserveAttributes"
+                            Layout.minimumWidth: 0
+                            text: qsTr("Keep times and permissions")
+                            checked: page.pairField(page.detailId, "preserveAttributes", true)
+                            onToggled: {
+                                FolderSync.setPairPreserveAttributes(page.detailId, attributesCheck.checked)
+                                attributesCheck.checked = Qt.binding(() => page.pairField(
+                                    page.detailId, "preserveAttributes", true))
                             }
                         }
 

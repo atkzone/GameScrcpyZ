@@ -530,7 +530,10 @@ public:
 
 - `direction`: `two-way` | `up` | `down`
 - `deletePolicy`: `quarantine`（默认，进隔离区）| `propagate`（直接删对面）| `keep`（不传播删除，只报告）
+- `preserveAttributes`: 副本是否沿用对面的修改时间与权限；手机时钟不准、或同步目录放在会被 NAS 改写的盘上时关掉
 - `id`：创建时生成，本地唯一，不复用
+
+以上四项都能在配对详情里改（`deletePolicy` 与 `preserveAttributes` 见第十一轮），手改文件仍然有效，两边读同一把尺子。
 
 `%APPDATA%\GameScrcpy\folder-sync\<pairId>.state.json`：
 
@@ -2054,3 +2057,99 @@ excludeField.text = Qt.binding(() => page.pairField(page.detailId, "exclude", ""
 
 translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警告；`gs_app_tests`
 1319 用例全绿。
+
+## 2026-11-29（第十一轮）· 同步"对面删了怎么办"上界面
+
+上一轮补的是 `include` / `exclude`，收尾时顺手把 `SyncPair` 剩下的两个字段也查了一遍，结果同样是
+"引擎在用、配置在读写在写、界面上没有入口"：
+
+| 字段 | 谁在用 | 界面上原来 |
+|---|---|---|
+| `deletePolicy` | `FolderSyncPlan.cpp` 决定删除行去哪（309、346、352） | 无 |
+| `preserveAttributes` | `FolderSyncRun.cpp` 六处决定副本怎么写（405…505） | 无 |
+
+`deletePolicy` 的默认值 `quarantine` 是三者里最安全的一个，所以放着不管也不会丢文件；但"想让删除直接
+同步过去"或者"只想看报告不动文件"这两种正当需求，只能靠手改 `folder-sync.json`。
+
+### 1. 两个开关对预演的影响不一样，别一起处理
+
+`deletePolicy` 改的是**计划里的行**：`Quarantine` 产出「把对面那份移进回收区」，`Keep` 干脆不产出删除行。
+所以改完必须让开着的预演重算，否则列表列的是这个配对不会再做的动作。
+
+`preserveAttributes` 改的是**行执行时怎么写**（要不要 `touch -t` / `chmod`），计划里一行都不会变。
+这时重扫本地和手机是纯浪费——两个文件夹都得再列一遍。
+
+差别写进代码就是一个 `rebuildPreviewIfOpen()` 用与不用：
+
+```cpp
+void FolderSyncService::setPairDeletePolicy(const QString& id, const QString& policy)
+{
+    ...
+    storeConfig();
+    emit pairsChanged();
+    rebuildPreviewIfOpen(id);   // 删除行变了
+}
+
+void FolderSyncService::setPairPreserveAttributes(const QString& id, bool on)
+{
+    ...
+    storeConfig();
+    emit pairsChanged();
+    // 不用重建：它决定副本怎么写，不决定计划有哪些行。
+}
+```
+
+### 2. 顺手把重复了三遍的"预演作废"收成一处
+
+`setPairConflictPolicy`、`setPairExclude` 里各抄了一份
+
+```cpp
+bool stale = false;
+{ std::lock_guard lock(m_mutex); stale = m_preview.value(...).toString() == id; }
+if (stale) { (void)previewPair(id); }
+```
+
+第三遍要再抄的时候，就该抽出来：`rebuildPreviewIfOpen(pairId)`（私有）。它只做一件事——开着的预演
+属于这个配对就重算，属于别的配对就什么都不做。判据只有一份，将来再加一个"影响计划"的字段时，
+调用点只有一行。
+
+### 3. 勾选框用 `toggled`，不用 `clicked`
+
+`Checkbox` 是 `T.CheckBox`，它的 `toggled` 也会被键盘空格和 `Accessible.onToggleAction` 触发，
+`clicked` 不会。写 `onClicked` 的后果是鼠标能用、键盘和读屏不能用——这类 bug 自己测不出来。
+
+存完同样要把绑定接回去（和上一轮 `TextField` 一样的坑）：
+
+```qml
+checked: page.pairField(page.detailId, "preserveAttributes", true)
+onToggled: {
+    FolderSync.setPairPreserveAttributes(page.detailId, attributesCheck.checked)
+    attributesCheck.checked = Qt.binding(() => page.pairField(
+        page.detailId, "preserveAttributes", true))
+}
+```
+
+不改 `checked` 的绑定的后果更隐蔽：勾一下，存进去了，但再点另一次点击时 `checked` 已经是"被键盘改过
+的死值"，界面与配置从这一刻起各说各话。
+
+### 4. 又一次被 `qmllint` 抓住
+
+第一版把 `deleteNames` 的声明写漏了（只加了 `deleteLabel()` 函数），C++ 编得过、AOT 也过，只有
+`all_qmllint` 报四条 `Member "deleteNames" not found on type "Item"`。这就是为什么改 QML 后必须跑
+`--target all_qmllint`：`var` 属性缺失在 AOT 里是运行时 lookup，在 lint 里才是编译期错误。
+
+### 测试
+
+`FolderSyncConfigTests` 新增一条，16 个断言：
+
+- 三种 `deletePolicy` × `preserveAttributes = false` 各走一遍 `writeFolderSyncConfig()` →
+  `parseFolderSyncConfig()`，整条 `SyncPair` 相等（不是只比这两个字段）——这样将来加字段忘了序列化，
+  这条也会红；
+- 旧文件（`preserveAttributes` 还没有的年代）读回来是 `true`，即"保持原来的行为"；
+- 手改成 `"deletePolicy": "remove"` 这种没人认识的拼写，读回来是 `quarantine`，不会被当成
+  "propagate" 而把对面删掉。
+
+### 门禁
+
+translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警告；`gs_app_tests`
+1320 用例全绿。

@@ -83,6 +83,13 @@ public:
     // What a run does with a file both sides changed. Stored with the pair; an unknown spelling falls
     // back to keeping both copies, which is the reading that cannot lose a version.
     Q_INVOKABLE void setPairConflictPolicy(const QString& id, const QString& policy);
+    // What a run does when one side removed something: move the other copy into the sync folder's
+    // trash (the default), remove it there too, or only report it. An unknown spelling falls back to
+    // quarantine, the reading that cannot lose a file.
+    Q_INVOKABLE void setPairDeletePolicy(const QString& id, const QString& policy);
+    // Whether a copy carries the other side's modification time and permissions. Turning it off is
+    // what people want on a phone whose clock is wrong, or for a folder a NAS rewrites behind us.
+    Q_INVOKABLE void setPairPreserveAttributes(const QString& id, bool on);
     // The patterns that never travel, as typed: one per line, or separated by commas or semicolons.
     // Empty when the pair now carries them, otherwise why not -- and `pairs` then shows what was
     // actually stored, which is what the field is redrawn from.
@@ -150,6 +157,10 @@ private:
     void compareOnWorker(const Job& job);
     void enqueue(const QStringList& ids);
     void push(Job job);
+    // A preview left open was built from the pair as it was; once something it reads changes, reading
+    // the folders again is cheaper than showing a plan nobody will run. Does nothing when the open
+    // preview belongs to another pair.
+    void rebuildPreviewIfOpen(const QString& pairId);
     void storeConfig();
     [[nodiscard]] std::filesystem::path configFile() const;
     [[nodiscard]] std::filesystem::path stateFile(const QString& pairId) const;

@@ -528,15 +528,60 @@ void FolderSyncService::setPairConflictPolicy(const QString& id, const QString& 
     }
     storeConfig();
     emit pairsChanged();
-    // A preview left open was built from the old policy, so it no longer describes the run that
-    // would follow it. Reading the folders again is cheaper than showing a plan nobody will run.
+    rebuildPreviewIfOpen(id);
+}
+
+void FolderSyncService::setPairDeletePolicy(const QString& id, const QString& policy)
+{
+    const SyncDeletePolicy parsed = parseSyncDeletePolicy(policy);
+    bool changed = false;
+    {
+        std::lock_guard lock(m_mutex);
+        for (SyncPair& pair : m_config.pairs) {
+            if (pair.id == id && pair.deletePolicy != parsed) {
+                pair.deletePolicy = parsed;
+                changed = true;
+            }
+        }
+    }
+    if (!changed) {
+        return;
+    }
+    storeConfig();
+    emit pairsChanged();
+    // A deletion is a row in the plan, so the open preview now shows removals this pair will not do.
+    rebuildPreviewIfOpen(id);
+}
+
+void FolderSyncService::setPairPreserveAttributes(const QString& id, bool on)
+{
+    bool changed = false;
+    {
+        std::lock_guard lock(m_mutex);
+        for (SyncPair& pair : m_config.pairs) {
+            if (pair.id == id && pair.preserveAttributes != on) {
+                pair.preserveAttributes = on;
+                changed = true;
+            }
+        }
+    }
+    if (!changed) {
+        return;
+    }
+    storeConfig();
+    emit pairsChanged();
+    // No preview to rebuild: this decides how a copy is written, not which rows the plan has.
+}
+
+void FolderSyncService::rebuildPreviewIfOpen(const QString& pairId)
+{
     bool stale = false;
     {
         std::lock_guard lock(m_mutex);
-        stale = m_preview.value(QStringLiteral("pairId")).toString() == id;
+        stale = m_preview.value(QStringLiteral("pairId")).toString() == pairId;
     }
     if (stale) {
-        (void)previewPair(id);
+        (void)previewPair(pairId);
     }
 }
 
@@ -567,15 +612,8 @@ QString FolderSyncService::setPairExclude(const QString& id, const QString& text
     storeConfig();
     emit pairsChanged();
     // The preview lists what the filters let through, so it describes a run that will no longer
-    // happen. Reading the folders again is cheaper than showing a plan nobody will run.
-    bool stale = false;
-    {
-        std::lock_guard lock(m_mutex);
-        stale = m_preview.value(QStringLiteral("pairId")).toString() == id;
-    }
-    if (stale) {
-        (void)previewPair(id);
-    }
+    // happen.
+    rebuildPreviewIfOpen(id);
     return {};
 }
 

@@ -504,3 +504,37 @@ TEST_CASE("the patterns that never travel are stored with the pair, and cleaned 
     REQUIRE(cleaned->pairs.size() == 1);
     CHECK(cleaned->pairs.front().exclude == QStringList{QStringLiteral(".thumbnails/**"), QStringLiteral("*.tmp")});
 }
+
+TEST_CASE("every deletion policy and the attribute switch survive a round trip")
+{
+    // Both are now reachable from the details pane, so a value the user picked has to be the value
+    // the next run reads -- otherwise turning "delete on both sides" off would look like it took.
+    for (const SyncDeletePolicy policy : {SyncDeletePolicy::Quarantine, SyncDeletePolicy::Propagate,
+                                          SyncDeletePolicy::Keep}) {
+        SyncPair pair = samplePair();
+        pair.deletePolicy = policy;
+        pair.preserveAttributes = false;
+
+        const FolderSyncConfig config{{pair}};
+        const FolderSyncConfig back = parseFolderSyncConfig(writeFolderSyncConfig(config), nullptr);
+        REQUIRE(back.pairs.size() == 1);
+        CHECK(back.pairs.front().deletePolicy == policy);
+        CHECK_FALSE(back.pairs.front().preserveAttributes);
+        CHECK(back.pairs.front() == pair);
+    }
+
+    // An old file that predates the switch keeps carrying attributes, which is what it always did.
+    const QByteArray legacy = R"({
+        "format": "gamescrcpy.folder-sync", "version": 1,
+        "pairs": [{"id": "a", "serial": "S", "local": "D:/x", "remote": "/sdcard/x"}]
+    })";
+    REQUIRE(parseFolderSyncConfig(legacy, nullptr).pairs.size() == 1);
+    CHECK(parseFolderSyncConfig(legacy, nullptr).pairs.front().preserveAttributes);
+
+    // A hand-edited spelling nobody knows is read as the safe one rather than as "delete everywhere".
+    QByteArray odd = writeFolderSyncConfig(FolderSyncConfig{{samplePair()}});
+    odd.replace("\"quarantine\"", "\"remove\"");
+    const FolderSyncConfig unknown = parseFolderSyncConfig(odd, nullptr);
+    REQUIRE(unknown.pairs.size() == 1);
+    CHECK(unknown.pairs.front().deletePolicy == SyncDeletePolicy::Quarantine);
+}

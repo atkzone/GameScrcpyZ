@@ -8089,6 +8089,34 @@
         <source>Separate them with commas. *.tmp catches the file wherever it sits, Cache/ skips a whole folder.</source>
         <translation>用逗号分隔。*.tmp 会匹配任意位置的同名文件，Cache/ 会跳过整个文件夹。</translation>
     </message>
+    <message>
+        <source>Removed there</source>
+        <translation>对面删了</translation>
+    </message>
+    <message>
+        <source>Move it to the trash</source>
+        <translation>移入回收区</translation>
+    </message>
+    <message>
+        <source>Delete it on both sides</source>
+        <translation>两边一起删掉</translation>
+    </message>
+    <message>
+        <source>Only report the deletion</source>
+        <translation>只报告，不删除</translation>
+    </message>
+    <message>
+        <source>What happens when a file is gone on one side</source>
+        <translation>一侧的文件不见了时会怎么做</translation>
+    </message>
+    <message>
+        <source>Moving it to the trash keeps a copy in the sync folder, so a mistaken deletion can still be undone.</source>
+        <translation>移入回收区会把副本留在同步文件夹里，误删之后仍然可以找回。</translation>
+    </message>
+    <message>
+        <source>Keep times and permissions</source>
+        <translation>保留时间与权限</translation>
+    </message>
 </context>
 <context>
     <name>GamepadPassthrough</name>
