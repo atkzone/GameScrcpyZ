@@ -1550,6 +1550,36 @@
         <source>Drop to install on %1</source>
         <translation>松开即可安装到 %1</translation>
     </message>
+    <message>
+        <source>Opening %1 on a tablet-sized display</source>
+        <translation>正在平板尺寸的显示器上打开 %1</translation>
+    </message>
+    <message>
+        <source>Launch on a tablet-sized display</source>
+        <translation>在平板尺寸的显示器上启动</translation>
+    </message>
+    <message>
+        <source>A wide display, so an app draws its tablet layout</source>
+        <translation>更宽的显示器，应用会画出平板布局</translation>
+    </message>
+    <message>
+        <source>Cast each…</source>
+        <translation>批量投屏…</translation>
+    </message>
+    <message>
+        <source>One window each, phone-sized</source>
+        <translation>每个一个窗口，手机尺寸</translation>
+    </message>
+    <message>
+        <source>One window each, tablet-sized</source>
+        <translation>每个一个窗口，平板尺寸</translation>
+    </message>
+    <message numerus="yes">
+        <source>Opening %n app(s), one window each</source>
+        <translation>
+            <numerusform>正在打开 %n 个应用，每个一个窗口</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>BatchBar</name>
@@ -7669,6 +7699,10 @@
         <source>Both sides are kept in step. A file deleted on one side is moved into .gamescrcpy-sync inside the folder rather than lost.</source>
         <translation>两边保持一致。某一边删掉的文件会挪进文件夹里的 .gamescrcpy-sync，而不是直接消失。</translation>
     </message>
+    <message>
+        <source>Change…</source>
+        <translation>更改…</translation>
+    </message>
 </context>
 <context>
     <name>FolderSyncService</name>
@@ -7930,6 +7964,50 @@
     <message>
         <source>The comparison program is set</source>
         <translation>比较程序已设置</translation>
+    </message>
+    <message>
+        <source>No program chosen</source>
+        <translation>未选择程序</translation>
+    </message>
+    <message>
+        <source>Change…</source>
+        <translation>更改…</translation>
+    </message>
+    <message>
+        <source>Direction</source>
+        <translation>方向</translation>
+    </message>
+    <message>
+        <source>Both ways</source>
+        <translation>双向</translation>
+    </message>
+    <message>
+        <source>Up only</source>
+        <translation>只上传</translation>
+    </message>
+    <message>
+        <source>Down only</source>
+        <translation>只下载</translation>
+    </message>
+    <message>
+        <source>Both changed</source>
+        <translation>两边都改过</translation>
+    </message>
+    <message>
+        <source>Keep both</source>
+        <translation>都保留</translation>
+    </message>
+    <message>
+        <source>This computer wins</source>
+        <translation>以电脑为准</translation>
+    </message>
+    <message>
+        <source>The phone wins</source>
+        <translation>以手机为准</translation>
+    </message>
+    <message>
+        <source>Newer wins</source>
+        <translation>以较新的为准</translation>
     </message>
 </context>
 <context>
@@ -11823,6 +11901,42 @@
     <message>
         <source>Syncing this phone&apos;s folder pairs</source>
         <translation>正在同步这台手机的文件夹组</translation>
+    </message>
+    <message>
+        <source>Drop to ask: install the APK, or copy it</source>
+        <translation>松开后询问：安装这个 APK，还是只复制它</translation>
+    </message>
+    <message>
+        <source>Drop to copy to %1</source>
+        <translation>松开复制到 %1</translation>
+    </message>
+    <message>
+        <source>Drop to ask about the APK, and copy the other files to %1</source>
+        <translation>松开后会询问 APK 怎么处理，其余文件复制到 %1</translation>
+    </message>
+    <message>
+        <source>This drop has an app to install</source>
+        <translation>这次拖入包含要安装的应用</translation>
+    </message>
+    <message>
+        <source>Install it</source>
+        <translation>安装</translation>
+    </message>
+    <message>
+        <source>Copy it instead</source>
+        <translation>只复制</translation>
+    </message>
+    <message>
+        <source>One APK was dropped. Install it on the phone, or copy it to %1 like any other file?</source>
+        <translation>拖入了一个 APK。要安装到手机上，还是像普通文件一样复制到 %1？</translation>
+    </message>
+    <message>
+        <source>%1 APKs were dropped. Install them on the phone, or copy them to %2 like any other file?</source>
+        <translation>拖入了 %1 个 APK。要安装到手机上，还是像普通文件一样复制到 %2？</translation>
+    </message>
+    <message>
+        <source>The other %1 item(s) are copied either way.</source>
+        <translation>另外 %1 项无论如何都会复制。</translation>
     </message>
 </context>
 <context>
@@ -19291,6 +19405,18 @@
         <source>Compatible with OpenAI covers OpenAI, DeepSeek, Qwen, Kimi, a local Ollama and many more through the Chat Completions protocol; OpenAI Responses is OpenAI&apos;s newer protocol; Anthropic is Claude. Each keeps its own address, model and API key. Extensions can add more services, which bring their own models.</source>
         <translation>“兼容 OpenAI”经 Chat Completions 协议接 OpenAI、DeepSeek、通义千问、Kimi、本机的 Ollama 等很多服务；“OpenAI Responses”是 OpenAI 较新的协议；Anthropic 就是 Claude。每种各自记住地址、模型和 API 密钥。扩展还可以添加更多服务，各自带有自己的模型。</translation>
     </message>
+    <message>
+        <source>Folder for dropped files</source>
+        <translation>拖入文件的落点</translation>
+    </message>
+    <message>
+        <source>Files dragged onto a mirror window are copied here. Empty uses Download/gamescrcpy.</source>
+        <translation>拖到投屏窗口上的文件会复制到这里。留空则使用 Download/gamescrcpy。</translation>
+    </message>
+    <message>
+        <source>drop drag folder destination download upload apk</source>
+        <translation>拖放 拖拽 文件夹 落点 下载 上传 apk</translation>
+    </message>
 </context>
 <context>
     <name>SettingsCatalog</name>
@@ -19818,6 +19944,10 @@
         <translation>
             <numerusform>%n 项单独设置</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Dropped files</source>
+        <translation>拖入的文件</translation>
     </message>
 </context>
 <context>
@@ -24431,6 +24561,104 @@
     <message>
         <source>Only the first rows are listed; the rest follows the plan.</source>
         <translation>只列出前一部分，其余按方案处理。</translation>
+    </message>
+    <message>
+        <source>Conflict</source>
+        <translation>冲突</translation>
+    </message>
+    <message>
+        <source>Delete here</source>
+        <translation>删除本地</translation>
+    </message>
+    <message>
+        <source>Delete on the phone</source>
+        <translation>删除手机上的</translation>
+    </message>
+    <message>
+        <source>Forgotten</source>
+        <translation>已不再记录</translation>
+    </message>
+    <message>
+        <source>Same on both</source>
+        <translation>两边一致</translation>
+    </message>
+    <message>
+        <source>Copy %1</source>
+        <translation>复制 %1</translation>
+    </message>
+    <message>
+        <source>Delete %1</source>
+        <translation>删除 %1</translation>
+    </message>
+    <message>
+        <source>Conflicts %1</source>
+        <translation>冲突 %1</translation>
+    </message>
+    <message>
+        <source>Same %1</source>
+        <translation>一致 %1</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>动作</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <source>Bytes</source>
+        <translation>大小(字节)</translation>
+    </message>
+    <message>
+        <source>Modified</source>
+        <translation>修改时间</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>类型</translation>
+    </message>
+    <message>
+        <source>Click an action to decide about that file alone. Nothing is copied or removed until Run this plan.</source>
+        <translation>点击动作可以只对这一个文件做决定。在按下执行之前，不会复制或删除任何东西。</translation>
+    </message>
+</context>
+<context>
+    <name>DropFolderSetting</name>
+    <message>
+        <source>Change…</source>
+        <translation>更改…</translation>
+    </message>
+</context>
+<context>
+    <name>PhoneFolderPicker</name>
+    <message>
+        <source>Choose a folder on the phone</source>
+        <translation>选择手机上的文件夹</translation>
+    </message>
+    <message>
+        <source>Use this folder</source>
+        <translation>使用这个文件夹</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Connect the phone first</source>
+        <translation>请先连接手机</translation>
+    </message>
+    <message>
+        <source>One folder up</source>
+        <translation>上一层文件夹</translation>
+    </message>
+    <message>
+        <source>This folder cannot be read</source>
+        <translation>这个文件夹读不出来</translation>
+    </message>
+    <message>
+        <source>No folder inside this one. Use it, or go up.</source>
+        <translation>这里没有子文件夹。可以直接用这个，或者往上一层。</translation>
     </message>
 </context>
 </TS>

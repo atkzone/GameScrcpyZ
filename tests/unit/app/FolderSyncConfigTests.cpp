@@ -156,6 +156,7 @@ TEST_CASE("a missing optional key falls back to the documented default")
     CHECK(pair.name == QStringLiteral("x")); // named after the folder when no name is given
     CHECK(pair.direction == SyncDirection::TwoWay);
     CHECK(pair.deletePolicy == SyncDeletePolicy::Quarantine);
+    CHECK(pair.conflictPolicy == SyncConflictPolicy::KeepBoth);
     CHECK(pair.enabled);
     CHECK(pair.preserveAttributes);
     CHECK(pair.include == QStringList{QStringLiteral("**")});
@@ -425,4 +426,26 @@ TEST_CASE("the comparison program is remembered, and a nonsense path is dropped"
         parseFolderSyncConfig(handWritten, nullptr);
     REQUIRE(cleaned.has_value());
     CHECK(cleaned->compareTool.isEmpty());
+}
+
+TEST_CASE("the conflict policy of a pair is stored with it")
+{
+    FolderSyncConfig config;
+    config.pairs.push_back(samplePair());
+    config.pairs.back().conflictPolicy = SyncConflictPolicy::NewerWins;
+
+    const std::optional<FolderSyncConfig> back = parseFolderSyncConfig(writeFolderSyncConfig(config), nullptr);
+    REQUIRE(back.has_value());
+    REQUIRE(back->pairs.size() == 1);
+    CHECK(back->pairs.front().conflictPolicy == SyncConflictPolicy::NewerWins);
+    CHECK(back->pairs.front() == config.pairs.front());
+
+    // A hand-written name nobody knows must not be read as "overwrite something": keeping both is the
+    // only reading that cannot lose a version.
+    QByteArray handWritten = writeFolderSyncConfig(config);
+    handWritten.replace("\"newer-wins\"", "\"newest-wins\"");
+    const std::optional<FolderSyncConfig> fallback = parseFolderSyncConfig(handWritten, nullptr);
+    REQUIRE(fallback.has_value());
+    REQUIRE(fallback->pairs.size() == 1);
+    CHECK(fallback->pairs.front().conflictPolicy == SyncConflictPolicy::KeepBoth);
 }

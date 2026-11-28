@@ -42,6 +42,10 @@ enum class SyncReason : std::uint8_t {
     OneWayUp,
     OneWayDown,
     DeletesKept,
+    // Both sides changed, but the pair's conflict policy chose a side instead of keeping both. The
+    // reason is kept apart from BothChanged so a report can still say a conflict was there.
+    ConflictLocalWon,
+    ConflictRemoteWon,
     // The user picked this row's action on the preview screen; the plan's own reading of the file
     // is no longer what the row says.
     Chosen,
@@ -82,6 +86,10 @@ inline constexpr std::int64_t kSyncMtimeSlack = 2;
 
 [[nodiscard]] QString syncActionName(SyncAction action);
 [[nodiscard]] QString syncReasonName(SyncReason reason);
+
+// The extension column of the comparison list: what follows the last dot of the file's own name,
+// lower case, without the dot. A folder, a dotfile and a name ending in a dot have none.
+[[nodiscard]] QString syncExtensionOf(const QString& rel);
 
 // `a.png` + `remote` + 1764260000 -> `a.png.sync-conflict-remote-20261127-221530.png`. The suffix
 // goes before the extension so a picture still opens as a picture. Times are UTC, so two computers

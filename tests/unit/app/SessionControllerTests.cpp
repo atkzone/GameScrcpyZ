@@ -265,3 +265,34 @@ TEST_CASE("a double tap asks the phone to flip its own screen, and a phone witho
     CHECK(plain.device().received<protocol::ToggleScreen>().empty());
     CHECK(plain.device().received<protocol::SetDisplayPower>().empty());
 }
+
+TEST_CASE("a window per app asks for an independent display, and a tablet one asks for a size the app reads as a tablet")
+{
+    const Application application;
+    Rig rig;
+    rig.controller().showAppDisplay(QStringLiteral("com.example.browser"));
+    rig.controller().start(session::TransportChoice::AdbTunnel, wantedSettings());
+
+    REQUIRE(rig.device().waitForReceived<protocol::ConfigureVideo>(1, 20s));
+    const std::vector<protocol::ConfigureVideo> videos = rig.device().received<protocol::ConfigureVideo>();
+    REQUIRE(videos.size() == 1);
+    CHECK(videos.front().source == protocol::VideoSource::VirtualDisplay);
+    // No size given: the server takes the phone's own, which is what a window per app always did.
+    CHECK(videos.front().virtualWidth == 0);
+    CHECK(videos.front().virtualHeight == 0);
+    CHECK(videos.front().virtualDensity == 0);
+    CHECK(rig.stop());
+
+    Rig tablet;
+    tablet.controller().showAppDisplay(QStringLiteral("com.example.browser"), QSize(1280, 800), 160);
+    tablet.controller().start(session::TransportChoice::AdbTunnel, wantedSettings());
+
+    REQUIRE(tablet.device().waitForReceived<protocol::ConfigureVideo>(1, 20s));
+    const std::vector<protocol::ConfigureVideo> large = tablet.device().received<protocol::ConfigureVideo>();
+    REQUIRE(large.size() == 1);
+    CHECK(large.front().source == protocol::VideoSource::VirtualDisplay);
+    CHECK(large.front().virtualWidth == 1280);
+    CHECK(large.front().virtualHeight == 800);
+    CHECK(large.front().virtualDensity == 160);
+    CHECK(tablet.stop());
+}

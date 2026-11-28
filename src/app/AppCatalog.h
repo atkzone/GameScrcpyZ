@@ -140,7 +140,8 @@ public:
         std::function<AppAvailability(const QString& serial)> availability;
         std::function<bool(const QString& serial, std::uint32_t requestId)> list;
         std::function<bool(const QString& serial, std::uint32_t requestId, const QString& package, int sizePx)> icon;
-        std::function<void(const QString& serial, const QString& package, const QString& label, bool independent)>
+        std::function<void(const QString& serial, const QString& package, const QString& label, bool independent,
+                           bool tablet)>
             launch;
     };
 
@@ -178,6 +179,8 @@ public:
     [[nodiscard]] bool selecting() const noexcept { return m_selecting; }
     void setSelecting(bool selecting);
     [[nodiscard]] int checkedCount() const noexcept { return m_model.checkedCount(); }
+    // The packages the selection mode has ticked, in the order they will be cast.
+    [[nodiscard]] Q_INVOKABLE QStringList checkedPackages() const { return m_model.checkedPackages(); }
     [[nodiscard]] QVariantMap eligible() const;
     [[nodiscard]] bool busy() const noexcept { return !m_running.empty(); }
     [[nodiscard]] QString activity() const;
@@ -185,7 +188,7 @@ public:
     Q_INVOKABLE void open(const QString& serial);
     Q_INVOKABLE void close();
     Q_INVOKABLE void reload();
-    Q_INVOKABLE void launch(const QString& package, bool independent);
+    Q_INVOKABLE void launch(const QString& package, bool independent, bool tablet = false);
     Q_INVOKABLE void copyPackage(const QString& package) const;
     Q_INVOKABLE void toggleChecked(const QString& package);
     Q_INVOKABLE void checkAll();

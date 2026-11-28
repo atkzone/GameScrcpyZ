@@ -138,6 +138,35 @@ QString syncDeletePolicyName(SyncDeletePolicy policy)
     return QStringLiteral("quarantine");
 }
 
+SyncConflictPolicy parseSyncConflictPolicy(const QString& text)
+{
+    if (text == QLatin1String("local-wins")) {
+        return SyncConflictPolicy::LocalWins;
+    }
+    if (text == QLatin1String("remote-wins")) {
+        return SyncConflictPolicy::RemoteWins;
+    }
+    if (text == QLatin1String("newer-wins")) {
+        return SyncConflictPolicy::NewerWins;
+    }
+    return SyncConflictPolicy::KeepBoth;
+}
+
+QString syncConflictPolicyName(SyncConflictPolicy policy)
+{
+    switch (policy) {
+    case SyncConflictPolicy::LocalWins:
+        return QStringLiteral("local-wins");
+    case SyncConflictPolicy::RemoteWins:
+        return QStringLiteral("remote-wins");
+    case SyncConflictPolicy::NewerWins:
+        return QStringLiteral("newer-wins");
+    case SyncConflictPolicy::KeepBoth:
+        break;
+    }
+    return QStringLiteral("keep-both");
+}
+
 std::optional<QString> cleanSyncRemoteRoot(const QString& path)
 {
     const QString root = QStringLiteral("/sdcard");
@@ -301,6 +330,8 @@ FolderSyncConfig parseFolderSyncConfig(const QByteArray& json, QString* problem)
         }
         pair.direction = parseSyncDirection(stored.value(QStringLiteral("direction")).toString());
         pair.deletePolicy = parseSyncDeletePolicy(stored.value(QStringLiteral("deletePolicy")).toString());
+        pair.conflictPolicy =
+            parseSyncConflictPolicy(stored.value(QStringLiteral("conflicts")).toString());
         pair.enabled = stored.value(QStringLiteral("enabled")).toBool(true);
         pair.preserveAttributes = stored.value(QStringLiteral("preserveAttributes")).toBool(true);
         pair.lastRunAt = static_cast<std::int64_t>(stored.value(QStringLiteral("lastRunAt")).toDouble(0));
@@ -351,6 +382,7 @@ QByteArray writeFolderSyncConfig(const FolderSyncConfig& config)
         out.insert(QStringLiteral("enabled"), pair.enabled);
         out.insert(QStringLiteral("preserveAttributes"), pair.preserveAttributes);
         out.insert(QStringLiteral("deletePolicy"), syncDeletePolicyName(pair.deletePolicy));
+        out.insert(QStringLiteral("conflicts"), syncConflictPolicyName(pair.conflictPolicy));
         out.insert(QStringLiteral("filters"), filters);
         if (pair.lastRunAt > 0) {
             out.insert(QStringLiteral("lastRunAt"), static_cast<double>(pair.lastRunAt));

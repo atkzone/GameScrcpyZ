@@ -148,16 +148,25 @@ Dialog {
             font.pixelSize: Theme.type.caption.size
         }
 
-        TextField {
-            objectName: "syncRemoteFolder"
+        Row {
             width: parent.width
-            text: dialog.remoteFolder
-            placeholderText: "/sdcard/DCIM"
-            selectByMouse: true
-            Accessible.name: qsTr("Folder on the phone")
-            onTextEdited: {
-                dialog.remoteFolder = text
-                dialog.problem = ""
+            spacing: Theme.space.sm
+
+            TextField {
+                objectName: "syncRemoteFolder"
+                width: parent.width - chooseRemote.width - parent.spacing
+                readOnly: true
+                text: dialog.remoteFolder
+                placeholderText: qsTr("Choose a folder")
+                Accessible.name: qsTr("Folder on the phone")
+            }
+
+            Button {
+                id: chooseRemote
+
+                objectName: "syncChooseRemote"
+                text: qsTr("Change…")
+                onClicked: remotePicker.start(dialog.serial, dialog.remoteFolder)
             }
         }
 
@@ -205,6 +214,15 @@ Dialog {
             if (path.startsWith("file:///"))
                 path = path.slice(8)
             dialog.localFolder = decodeURIComponent(path)
+            dialog.problem = ""
+        }
+    }
+
+    PhoneFolderPicker {
+        id: remotePicker
+
+        onFolderChosen: folder => {
+            dialog.remoteFolder = folder
             dialog.problem = ""
         }
     }

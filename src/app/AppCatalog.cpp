@@ -436,15 +436,15 @@ void AppCatalog::reload()
     refresh();
 }
 
-void AppCatalog::launch(const QString& package, bool independent)
+void AppCatalog::launch(const QString& package, bool independent, bool tablet)
 {
     const AppItem* app = m_model.find(package);
     if (app == nullptr || !app->enabled || !ready() || (independent && !m_availability.independent)) {
         return;
     }
     qInfo("starting %s (%s)%s", qUtf8Printable(app->label), qUtf8Printable(package),
-          independent ? " on an independent display" : "");
-    m_source.launch(m_serial, package, app->label, independent);
+          !independent ? "" : tablet ? " on a tablet-sized independent display" : " on an independent display");
+    m_source.launch(m_serial, package, app->label, independent, independent && tablet);
 }
 
 void AppCatalog::copyPackage(const QString& package) const

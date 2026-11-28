@@ -2095,6 +2095,8 @@ Item {
 
         property int apks: 0
         property int others: 0
+        property var dropped: []
+        readonly property string targetFolder: DeviceManager.dropFolderOf(overlay.serial)
 
         objectName: "fileDrop"
         anchors.fill: parent
@@ -2120,7 +2122,13 @@ Item {
         }
         onDropped: drop => {
             drop.accept(Qt.CopyAction)
-            DeviceManager.dropOnMirror(overlay.serial, drop.urls)
+            // An APK can go either way -- copied like any other file, or installed on the phone --
+            // and guessing for the user is the one thing a drop of an installer must not do.
+            fileDrop.dropped = drop.urls
+            if (fileDrop.apks > 0)
+                dropApk.open()
+            else
+                DeviceManager.dropOnMirror(overlay.serial, drop.urls, true)
         }
 
         Rectangle {
@@ -2148,15 +2156,59 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
-                    text: fileDrop.others === 0 ? qsTr("Drop to install on the phone")
-                          : fileDrop.apks === 0 ? qsTr("Drop to copy to the phone's Download folder")
-                                                : qsTr("Drop to install the APKs and copy the other files to Download")
+                    text: fileDrop.others === 0 ? qsTr("Drop to ask: install the APK, or copy it")
+                          : fileDrop.apks === 0 ? qsTr("Drop to copy to %1").arg(fileDrop.targetFolder)
+                                                : qsTr("Drop to ask about the APK, and copy the other files to %1")
+                                                      .arg(fileDrop.targetFolder)
                     color: Theme.colors.textPrimary
                     font.pixelSize: Theme.type.subtitle.size
                     font.weight: Theme.type.subtitle.weight
                 }
             }
         }
+    }
+
+    // An APK can be copied like any other file or installed on the phone; the drop asks which, since
+    // installing is what most people mean and copying is the only way to hand someone else's app on.
+    Dialog {
+        id: dropApk
+
+        objectName: "dropApkChoice"
+        title: qsTr("This drop has an app to install")
+        acceptText: qsTr("Install it")
+        rejectText: qsTr("Cancel")
+        alternativeText: qsTr("Copy it instead")
+
+        Column {
+            width: parent.width
+            spacing: Theme.space.md
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: fileDrop.apks === 1
+                      ? qsTr("One APK was dropped. Install it on the phone, or copy it to %1 like any other file?")
+                            .arg(fileDrop.targetFolder)
+                      : qsTr("%1 APKs were dropped. Install them on the phone, or copy them to %2 like any other file?")
+                            .arg(fileDrop.apks).arg(fileDrop.targetFolder)
+                color: Theme.colors.textSecondary
+                font.pixelSize: Theme.type.body.size
+            }
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                visible: fileDrop.others > 0
+                text: qsTr("The other %1 item(s) are copied either way.").arg(fileDrop.others)
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.micro.size
+            }
+        }
+
+        onAccepted: DeviceManager.dropOnMirror(overlay.serial, fileDrop.dropped, true)
+        onAlternativeChosen: DeviceManager.dropOnMirror(overlay.serial, fileDrop.dropped, false)
     }
 
     Rectangle {

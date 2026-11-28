@@ -77,6 +77,9 @@ public:
     Q_INVOKABLE void removePair(const QString& id);
     Q_INVOKABLE void setPairEnabled(const QString& id, bool enabled);
     Q_INVOKABLE void setPairDirection(const QString& id, const QString& direction);
+    // What a run does with a file both sides changed. Stored with the pair; an unknown spelling falls
+    // back to keeping both copies, which is the reading that cannot lose a version.
+    Q_INVOKABLE void setPairConflictPolicy(const QString& id, const QString& policy);
 
     // Empty when the pair was queued, otherwise why nothing will run. The page shows that line,
     // because "I clicked Sync and nothing happened" is the worst possible answer.

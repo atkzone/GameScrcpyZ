@@ -30,6 +30,49 @@ Item {
         return -1
     }
 
+    // One field of the pair the details pane is showing, with the value a broken row would have.
+    function pairField(id, key, fallback) {
+        const index = page.indexOf(id)
+        if (index < 0)
+            return fallback
+        const value = page.rows[index][key]
+        return value !== undefined ? value : fallback
+    }
+
+    // The stored names are the ones in folder-sync.json; these are the ones a person reads. Index 0
+    // of each list is the default, so an unknown value from a hand-edited file lands on it.
+    readonly property var directionNames: ["two-way", "up", "down"]
+    readonly property var conflictNames: ["keep-both", "local-wins", "remote-wins", "newer-wins"]
+
+    function directionLabel(name) {
+        switch (name) {
+        case "up":
+            return qsTr("Up only")
+        case "down":
+            return qsTr("Down only")
+        default:
+            return qsTr("Both ways")
+        }
+    }
+
+    function conflictLabel(name) {
+        switch (name) {
+        case "local-wins":
+            return qsTr("This computer wins")
+        case "remote-wins":
+            return qsTr("The phone wins")
+        case "newer-wins":
+            return qsTr("Newer wins")
+        default:
+            return qsTr("Keep both")
+        }
+    }
+
+    function indexIn(list, name) {
+        const found = list.indexOf(name)
+        return found >= 0 ? found : 0
+    }
+
     function refreshHistory() {
         page.history = page.detailId === "" ? [] : FolderSync.reportHistory(page.detailId)
     }
@@ -321,7 +364,8 @@ Item {
                                     Layout.fillWidth: true
                                     textFormat: Text.PlainText
                                     text: rowItem.modelData.enabled
-                                          ? rowItem.modelData.serial + " · " + rowItem.modelData.direction
+                                          ? rowItem.modelData.serial + " · "
+                                            + page.directionLabel(rowItem.modelData.direction)
                                           : qsTr("Switched off")
                                     color: Theme.colors.textTertiary
                                     font.pixelSize: Theme.type.caption.size
@@ -383,6 +427,68 @@ Item {
                         color: Theme.colors.textSecondary
                         font.pixelSize: Theme.type.caption.size
                         elide: Text.ElideMiddle
+                    }
+
+                    // How far this pair is allowed to bend. Both are stored as soon as they are
+                    // picked, so a pair can be re-pointed without removing and adding it again.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.space.sm
+                        visible: page.indexOf(page.detailId) >= 0
+
+                        Text {
+                            Layout.minimumWidth: 0
+                            textFormat: Text.PlainText
+                            text: qsTr("Direction")
+                            color: Theme.colors.textTertiary
+                            font.pixelSize: Theme.type.micro.size
+                            elide: Text.ElideRight
+                        }
+
+                        Select {
+                            id: directionSelect
+
+                            objectName: "syncPairDirection"
+                            Layout.preferredWidth: Theme.size.control * 5
+                            model: page.directionNames.map(name => page.directionLabel(name))
+                            currentIndex: page.indexIn(page.directionNames,
+                                                       page.pairField(page.detailId, "direction", "two-way"))
+                            onActivated: index => {
+                                FolderSync.setPairDirection(page.detailId, page.directionNames[index])
+                                directionSelect.currentIndex = Qt.binding(() => page.indexIn(
+                                    page.directionNames,
+                                    page.pairField(page.detailId, "direction", "two-way")))
+                            }
+                        }
+
+                        Text {
+                            Layout.minimumWidth: 0
+                            textFormat: Text.PlainText
+                            text: qsTr("Both changed")
+                            color: Theme.colors.textTertiary
+                            font.pixelSize: Theme.type.micro.size
+                            elide: Text.ElideRight
+                        }
+
+                        Select {
+                            id: conflictSelect
+
+                            objectName: "syncPairConflicts"
+                            Layout.preferredWidth: Theme.size.control * 6
+                            model: page.conflictNames.map(name => page.conflictLabel(name))
+                            currentIndex: page.indexIn(page.conflictNames,
+                                                       page.pairField(page.detailId, "conflicts", "keep-both"))
+                            onActivated: index => {
+                                FolderSync.setPairConflictPolicy(page.detailId, page.conflictNames[index])
+                                conflictSelect.currentIndex = Qt.binding(() => page.indexIn(
+                                    page.conflictNames,
+                                    page.pairField(page.detailId, "conflicts", "keep-both")))
+                            }
+                        }
+
+                        Item {
+                            Layout.fillWidth: true
+                        }
                     }
 
                     RowLayout {
@@ -715,15 +821,17 @@ Item {
 
                     objectName: "syncCompareTool"
                     Layout.fillWidth: true
+                    // Read-only on purpose: a path is picked, never typed. A mistyped program path is
+                    // only discovered when a comparison refuses to start, long after it was saved.
+                    readOnly: true
                     text: FolderSync.compareTool
-                    placeholderText: qsTr("Path to BCompare.exe")
+                    placeholderText: qsTr("No program chosen")
                     Accessible.name: qsTr("Program used to compare a file")
-                    onEditingFinished: page.applyCompareTool(text)
                 }
 
                 Button {
                     objectName: "syncCompareBrowse"
-                    text: qsTr("Browse")
+                    text: qsTr("Change…")
                     iconName: "folder-open"
                     onClicked: compareDialog.open()
                 }

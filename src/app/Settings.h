@@ -553,6 +553,28 @@ struct Capture {
     friend bool operator==(const Capture&, const Capture&) = default;
 };
 
+// Where a file dropped on a mirror window lands on the phone. Kept out of the per-device scope on
+// purpose: one phone may want its downloads in a different folder, so the lookup goes through the
+// effective settings for that phone rather than a single global value.
+struct Files {
+    static constexpr std::size_t kMaxDropFolderLength = 256;
+
+    std::string dropFolder;
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.text("dropFolder", m.dropFolder, kMaxDropFolderLength,
+               {.title = GS_TRANSLATE_NOOP("Settings", "Folder for dropped files"),
+                .description = GS_TRANSLATE_NOOP("Settings", "Files dragged onto a mirror window are copied here. "
+                                                             "Empty uses Download/gamescrcpy."),
+                .keywords = GS_TRANSLATE_NOOP("Settings", "drop drag folder destination download upload apk"),
+                .scope = Scope::Device});
+    }
+
+    friend bool operator==(const Files&, const Files&) = default;
+};
+
 struct Companion {
     bool cursor = false;
     bool ime = true;
@@ -1016,6 +1038,7 @@ struct Settings {
     Keymap keymap;
     Touch touch;
     Picture picture;
+    Files files;
     Capture capture;
     Companion companion;
     WindowPlacement hubWindow;
@@ -1050,6 +1073,7 @@ struct Settings {
         v.object("keymap", m.keymap, Page::Input);
         v.object("touch", m.touch, Page::Input);
         v.object("picture", m.picture, Page::Input);
+        v.object("files", m.files, Page::Video);
         v.object("capture", m.capture, Page::Video);
         v.object("companion", m.companion, Page::Input);
         v.object("hubWindow", m.hubWindow);

@@ -595,3 +595,162 @@ TEST_CASE("choice names survive a round trip through the settings file")
     }
     CHECK_FALSE(parseSyncChoice(QStringLiteral("delete-everything")).has_value());
 }
+
+TEST_CASE("the type column is the file's own extension, and a folder or a dotfile has none")
+{
+    CHECK(syncExtensionOf(QStringLiteral("holiday.png")) == QStringLiteral("png"));
+    CHECK(syncExtensionOf(QStringLiteral("Holiday.JPG")) == QStringLiteral("jpg"));
+    CHECK(syncExtensionOf(QStringLiteral("backup.tar.gz")) == QStringLiteral("gz"));
+    CHECK(syncExtensionOf(QStringLiteral("photos/2026/a.pdf")) == QStringLiteral("pdf"));
+    // A name that only looks like it has one: a folder, a dotfile, a trailing dot.
+    CHECK(syncExtensionOf(QStringLiteral("photos")).isEmpty());
+    CHECK(syncExtensionOf(QStringLiteral("photos.2026/holiday")).isEmpty());
+    CHECK(syncExtensionOf(QStringLiteral(".gitignore")).isEmpty());
+    CHECK(syncExtensionOf(QStringLiteral("notes.")).isEmpty());
+    CHECK(syncExtensionOf(QString()).isEmpty());
+}
+
+TEST_CASE("a pair that keeps both copies leaves a conflict a conflict")
+{
+    const SyncPair pair = pairOf();
+    REQUIRE(pair.conflictPolicy == SyncConflictPolicy::KeepBoth);
+    const SyncTree baseLocal{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree baseRemote{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree local{{QStringLiteral("a.png"), file(20, 200)}};
+    const SyncTree remote{{QStringLiteral("a.png"), file(30, 300)}};
+
+    const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, local, remote);
+    const SyncStep* const step = stepFor(steps, QStringLiteral("a.png"));
+    REQUIRE(step != nullptr);
+    CHECK(step->action == SyncAction::Conflict);
+    CHECK(step->reason == SyncReason::BothChanged);
+}
+
+TEST_CASE("a winning policy turns a conflict into one copy, in the direction it names")
+{
+    const SyncTree baseLocal{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree baseRemote{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree local{{QStringLiteral("a.png"), file(20, 200)}};
+    const SyncTree remote{{QStringLiteral("a.png"), file(30, 300)}};
+
+    SyncPair pair = pairOf();
+    pair.conflictPolicy = SyncConflictPolicy::LocalWins;
+    const std::vector<SyncStep> mineSteps = planFolderSync(pair, baseLocal, baseRemote, local, remote);
+    const SyncStep* const mine = stepFor(mineSteps, QStringLiteral("a.png"));
+    REQUIRE(mine != nullptr);
+    CHECK(mine->action == SyncAction::Push);
+    CHECK(mine->reason == SyncReason::ConflictLocalWon);
+
+    pair.conflictPolicy = SyncConflictPolicy::RemoteWins;
+    const std::vector<SyncStep> theirsSteps = planFolderSync(pair, baseLocal, baseRemote, local, remote);
+    const SyncStep* const theirs = stepFor(theirsSteps, QStringLiteral("a.png"));
+    REQUIRE(theirs != nullptr);
+    CHECK(theirs->action == SyncAction::Pull);
+    CHECK(theirs->reason == SyncReason::ConflictRemoteWon);
+}
+
+TEST_CASE("a winning policy also settles two files that are new on both sides")
+{
+    const SyncTree local{{QStringLiteral("a.png"), file(20, 200)}};
+    const SyncTree remote{{QStringLiteral("a.png"), file(30, 300)}};
+
+    SyncPair pair = pairOf();
+    pair.conflictPolicy = SyncConflictPolicy::RemoteWins;
+    const std::vector<SyncStep> steps = planFolderSync(pair, {}, {}, local, remote);
+    const SyncStep* const step = stepFor(steps, QStringLiteral("a.png"));
+    REQUIRE(step != nullptr);
+    CHECK(step->action == SyncAction::Pull);
+    CHECK(step->reason == SyncReason::ConflictRemoteWon);
+}
+
+TEST_CASE("newer wins picks the later copy and leaves a tie alone")
+{
+    const SyncTree baseLocal{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree baseRemote{{QStringLiteral("a.png"), file(10, 100)}};
+
+    SyncPair pair = pairOf();
+    pair.conflictPolicy = SyncConflictPolicy::NewerWins;
+
+    const SyncTree olderHere{{QStringLiteral("a.png"), file(20, 200)}};
+    const SyncTree newerThere{{QStringLiteral("a.png"), file(30, 300)}};
+    const std::vector<SyncStep> pulledSteps = planFolderSync(pair, baseLocal, baseRemote, olderHere, newerThere);
+    const SyncStep* const pulled = stepFor(pulledSteps, QStringLiteral("a.png"));
+    REQUIRE(pulled != nullptr);
+    CHECK(pulled->action == SyncAction::Pull);
+    CHECK(pulled->reason == SyncReason::ConflictRemoteWon);
+
+    const SyncTree newerHere{{QStringLiteral("a.png"), file(30, 300)}};
+    const SyncTree olderThere{{QStringLiteral("a.png"), file(20, 200)}};
+    const std::vector<SyncStep> pushedSteps = planFolderSync(pair, baseLocal, baseRemote, newerHere, olderThere);
+    const SyncStep* const pushed = stepFor(pushedSteps, QStringLiteral("a.png"));
+    REQUIRE(pushed != nullptr);
+    CHECK(pushed->action == SyncAction::Push);
+    CHECK(pushed->reason == SyncReason::ConflictLocalWon);
+
+    // adb only reports whole seconds, so a tie cannot be broken honestly: both copies are kept.
+    const SyncTree same{{QStringLiteral("a.png"), file(25, 250)}};
+    const std::vector<SyncStep> tiedSteps = planFolderSync(pair, baseLocal, baseRemote, same, same);
+    const SyncStep* const tied = stepFor(tiedSteps, QStringLiteral("a.png"));
+    REQUIRE(tied != nullptr);
+    CHECK(tied->action == SyncAction::Conflict);
+
+    // One second apart is a tie too: that is the slack the whole comparison already allows.
+    const SyncTree almost{{QStringLiteral("a.png"), file(25, 251)}};
+    const std::vector<SyncStep> closeSteps = planFolderSync(pair, baseLocal, baseRemote, same, almost);
+    const SyncStep* const close = stepFor(closeSteps, QStringLiteral("a.png"));
+    REQUIRE(close != nullptr);
+    CHECK(close->action == SyncAction::Conflict);
+}
+
+TEST_CASE("a one-way pair is not bent by its conflict policy")
+{
+    SyncPair down = pairOf(SyncDirection::Down);
+    down.conflictPolicy = SyncConflictPolicy::LocalWins;
+    const SyncTree baseLocal{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree baseRemote{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree local{{QStringLiteral("a.png"), file(20, 200)}};
+    const SyncTree remote{{QStringLiteral("a.png"), file(30, 300)}};
+
+    const std::vector<SyncStep> downSteps = planFolderSync(down, baseLocal, baseRemote, local, remote);
+    const SyncStep* const step = stepFor(downSteps, QStringLiteral("a.png"));
+    REQUIRE(step != nullptr);
+    CHECK(step->action == SyncAction::Skipped);
+    CHECK(step->reason == SyncReason::OneWayDown);
+
+    SyncPair up = pairOf(SyncDirection::Up);
+    up.conflictPolicy = SyncConflictPolicy::RemoteWins;
+    const std::vector<SyncStep> upSteps = planFolderSync(up, baseLocal, baseRemote, local, remote);
+    const SyncStep* const other = stepFor(upSteps, QStringLiteral("a.png"));
+    REQUIRE(other != nullptr);
+    CHECK(other->action == SyncAction::Skipped);
+    CHECK(other->reason == SyncReason::OneWayUp);
+}
+
+TEST_CASE("a folder against a file stays a conflict whatever the policy says")
+{
+    // Overwriting either way would destroy a whole tree, so no policy may pick a side here.
+    const SyncTree local{{QStringLiteral("holiday"), folder()}};
+    const SyncTree remote{{QStringLiteral("holiday"), file(30, 300)}};
+
+    for (const SyncConflictPolicy policy :
+         {SyncConflictPolicy::LocalWins, SyncConflictPolicy::RemoteWins, SyncConflictPolicy::NewerWins}) {
+        SyncPair pair = pairOf();
+        pair.conflictPolicy = policy;
+        const std::vector<SyncStep> steps = planFolderSync(pair, {}, {}, local, remote);
+        const SyncStep* const step = stepFor(steps, QStringLiteral("holiday"));
+        REQUIRE(step != nullptr);
+        CHECK(step->action == SyncAction::Conflict);
+        CHECK(step->reason == SyncReason::BothNew);
+    }
+}
+
+TEST_CASE("conflict policy names survive a round trip and an unknown name keeps both")
+{
+    for (const SyncConflictPolicy policy : {SyncConflictPolicy::KeepBoth, SyncConflictPolicy::LocalWins,
+                                            SyncConflictPolicy::RemoteWins,
+                                            SyncConflictPolicy::NewerWins}) {
+        CHECK(parseSyncConflictPolicy(syncConflictPolicyName(policy)) == policy);
+    }
+    CHECK(parseSyncConflictPolicy(QStringLiteral("newest-wins")) == SyncConflictPolicy::KeepBoth);
+    CHECK(parseSyncConflictPolicy(QString()) == SyncConflictPolicy::KeepBoth);
+}

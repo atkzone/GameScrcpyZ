@@ -48,6 +48,7 @@ qt_add_qml_module(GameScrcpy
         qml/FilesWorkspace.qml
         qml/FilePrompts.qml
         qml/FolderSetting.qml
+        qml/DropFolderSetting.qml
         qml/FolderSyncDialog.qml
         qml/FolderSyncPage.qml
         qml/FolderSyncPreview.qml
@@ -99,6 +100,7 @@ qt_add_qml_module(GameScrcpy
         qml/NewComponentDialog.qml
         qml/NewProfileDialog.qml
         qml/NumberSetting.qml
+        qml/PhoneFolderPicker.qml
         qml/PictureSourceSetting.qml
         qml/PlaceholderPage.qml
         qml/ProblemList.qml

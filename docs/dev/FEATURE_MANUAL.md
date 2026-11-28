@@ -1511,3 +1511,151 @@ python tools/gen_icons.py --check              # 图标已生成
 - 已知限制：手机侧回收站里的同名目录（删整个文件夹时）会让 `mv` 把空目录嵌一层
   （`trash/<日期>/<目录>/<目录>`）；文件不会丢，只是目录层级多一层，本轮未处理。
 - 未做：冲突处理策略（用户要求后续参考 SyncBackPro 的操作逻辑再加，本轮不做）
+
+## 2026-11-28（第四轮）· 同步列表改成两栏对比、拖入落点可配、APK 拖入问一次、平板尺寸投屏
+
+### 1. 同步预览改成"两栏对比列表"
+
+原先是一行一条 `rel + 状态胶囊 + 下拉框`，看不出"本地有什么、手机有什么"。现在照参考图
+（`同步文件对比列表.png`）改成文件管理器式的两栏表：
+
+| 本地 | 大小(字节) | 修改时间 | 动作 | 手机 | 大小(字节) | 修改时间 | 类型 |
+|---|---|---|---|---|---|---|---|
+| 只有本地的那份高亮 | 3,291,871 | 2026-11-27 21:10 | → 复制到手机 | （空） | | | .prt |
+| 两边都有且不同 | 5,006,181 | 2026-11-27 17:20 | ⚠ 冲突 | 5,006,181 | 2026-11-16 03:.. | .7z |
+| 只有手机上的 | （空） | | | ← 复制到电脑 | 50,624 | 2026-11-27 20:58 | .pdf |
+
+- 颜色沿用"复制=绿、冲突=黄、删除=红、一致=灰"，与表格底色一致（`successSubtle` /
+  `warningSubtle` / `dangerSubtle`），文字用对应的 `*Text` 令牌，深色主题下照样可读。
+- 动作列里放图标（→ / ← / ⚠ / 🗑 / ✓）+ 文案，**点击整格弹菜单**逐条改主意
+  （Follow / 复制到手机 / 复制到电脑 / 删除两份 / 这次先不动），已改过的行底色换成 `accentSubtle`。
+- 类型列由 `syncExtensionOf()` 算（最后一段扩展名、小写；目录、`.gitignore`、结尾带点的名字没有）；
+  目录行名字前有文件夹图标。
+- 表头分三段：左半"本地路径"、中间"动作"、右半"手机路径"，一眼知道哪边是这边。
+- 顶部四个胶囊：复制 / 删除 / 冲突 / 一致 的计数（原来的六个合并了，"仅本地/仅手机"其实在列表里
+  就能看出来）。
+
+服务层只多了两个字段（`directory`、`ext`），`QVariantMap` 结构不变，QML 侧不认识动作名的问题
+仍然由 `syncGroupOf()` 在 C++ 里解决。
+
+### 2. 拖到投屏窗口的文件去哪：可配，默认 `Download/gamescrcpy`
+
+- 新增设置项 `files.dropFolder`（**按手机**可覆盖）。留空 = `/sdcard/Download/gamescrcpy`。
+- 落盘前先 `adb shell mkdir -p`，所以第一次往一个还不存在的文件夹里拖也不会失败。
+- 设置里是"拖入的文件"卡片：只读输入框 + `更改…`，点开是**手机文件夹浏览器**
+  （`PhoneFolderPicker.qml`：上一层、子文件夹列表、当前路径），选完写回设置。
+- 手机文件夹列举走 `QThreadPool` + `Qt::QueuedConnection` 回投（`DeviceManager::listPhoneFolders`
+  → `phoneFoldersListed`），`adb shell ls` 不占 GUI 线程。
+
+### 3. 拖入 APK 会问一次：安装，还是只复制
+
+以前拖入 APK 一律直接安装。现在松开后弹一个对话框：
+
+- **安装**（默认，回车）：走原安装流程；
+- **只复制**：APK 当普通文件推到落点文件夹（"把别人的安装包放进手机"这种用法）；
+- 同一次拖入里的非 APK 文件不管选哪个都照样复制。
+
+拖放提示文案也改了，会显示当前落点（`Drop to copy to /sdcard/Download/gamescrcpy`）。
+
+### 4. 多应用分别投屏 + 平板尺寸
+
+- 一个应用一个窗口的能力早就有（每个窗口一条独立会话，`ConfigureVideo.source = 1`，
+  服务端建虚拟显示器、`StartApp.onVideoDisplay = 1`），这次补齐"同时开多个"的可用性：
+  同一个包只在**同样的显示尺寸**下复用窗口（`Row.appTablet`），换尺寸会另开一个，
+  所以同一应用可以同时有"手机尺寸"和"平板尺寸"两个窗口。
+- 新增 **平板尺寸** 选项（应用列表右键菜单 / 工具条"更多操作"菜单）：
+  `1280×800 @ 160 dpi`，即 1280×800 dp，超过 600 dp 的 tablet 阈值，浏览器之类会画平板布局
+  （标签栏与工具栏占屏更小）。这条只是给 `ConfigureVideo` 填 `virtualWidth/Height/Density`，
+  协议与 Android 端零改动。
+
+### 5. 规则：所有路径设置都用选择器
+
+以前有些路径是手输的（比较程序、同步组远端文件夹）。手输错一个字符，错误要等到很后面
+（复制开始、比较器启动不了）才暴露。现在统一成：
+
+- Windows 侧路径 → `FolderDialog` / `FileDialog`（录像位置、比较程序）；
+- 手机侧路径 → `PhoneFolderPicker`（拖入落点、同步组远端文件夹）；
+- 输入框一律 `readOnly`，只显示当前值。
+
+这条已写进开发手册（`GameScrcpyZ-开发环境与踩坑手册.md` 第 37 条）。
+
+### 测试与门禁
+
+- `FolderSyncPlanTests`：新增"类型列是文件自己的扩展名"（大小写、多段、目录、dotfile、结尾点）。
+- `SettingsTests`：新增"拖入落点是设置、空值不落盘、按手机可覆盖、类型错误被记诊断"。
+- `SessionControllerTests`：新增"每个应用一个窗口要独立显示器；平板尺寸带 1280×800@160，
+  不带尺寸时三个字段仍是 0（服务端取手机自己的尺寸）"。
+- `AppCatalogTests`：启动参数多一个 `tablet`，断言 `tablet` 单独为真不会绕开独立显示器。
+- 译文：新增 42 条（`PhoneFolderPicker`、`DropFolderSetting` 两个新 context + 各页新增文案）。
+
+## 2026-11-28（第五轮）· 冲突处理策略（SyncBackPro 式）、同步组的方向可选
+
+用户要求"冲突处理参考 SyncBackPro 的操作逻辑"。SyncBackPro 的做法是：每个作业先定一条
+"两边都改过时听谁的"的规矩，跑的时候按规矩走，而不是把冲突堆给人逐条点。
+
+### 1. 策略是**计划层**的，不是运行层的
+
+`SyncConflictPolicy` 放在 `SyncPair` 上，`planFolderSync()` 在出计划时就把冲突改写成
+`Push` / `Pull`：
+
+```cpp
+enum class SyncConflictPolicy : std::uint8_t {
+    KeepBoth,   // 保持原行为：两份都留，手机那份改名
+    LocalWins,  // 电脑的覆盖手机的
+    RemoteWins, // 手机的覆盖电脑的
+    NewerWins,  // 改得晚的赢；分不出来就还是冲突
+};
+```
+
+这样做的三个好处：
+
+- 运行层（`FolderSyncRun.cpp`）**零改动**：它本来就只会"上传 / 下载 / 搬走 / 删"，
+  策略只是让计划吐出不同的 action；
+- 预览页照原样显示结果（绿的是要复制），用户看到的就是真要发生的事；
+- 报告能说清来由：新增 `SyncReason::ConflictLocalWon` / `ConflictRemoteWon`
+  （`"conflict-local-won"` / `"conflict-remote-won"`），而不是让 action 说"上传"、
+  reason 说"两边都改过"，读者自己去猜为什么。
+
+### 2. 三条边界，都是"宁可不做"
+
+1. **方向优先于策略**：策略在 `pair.direction` 检查**之前**应用，所以"只下载"的组即使
+   选了"以电脑为准"，冲突仍然变成 `Skipped / OneWayDown`。承诺"电脑赢"不能把单向组
+   变成上传组。
+2. **目录 vs 文件不参与**：`here->directory == there->directory` 才应用策略。一边是文件夹、
+   一边是同名文件时，"覆盖"会毁掉一整棵树，这种行永远留作冲突。
+3. **`NewerWins` 的平局不猜**：adb 只报整秒，差距 `<= mtimeSlack`（2 秒）算分不出高下，
+   继续保留两份。这是唯一不会丢版本的读法。
+
+### 3. 顺手补上"方向"下拉
+
+`setPairDirection()` 早就存在，但**从来没有 UI 入口**（只有 `addPair` 的默认值双向）。
+这次把两个下拉放在同步页详情面板同一行：
+
+- `Direction`：双向 / 只上传 / 只下载 → `setPairDirection`；
+- `Both changed`（两边都改过时）：都保留 / 以电脑为准 / 以手机为准 / 以较新的为准
+  → 新增的 `setPairConflictPolicy`。
+
+两个都在 `onActivated` 里立刻落盘，并用 `Qt.binding` 恢复 `currentIndex` 的绑定（用户交互会
+打断绑定，这是这个仓库里 `Select` 的既有写法）。
+
+`setPairConflictPolicy` 还会在**预览对话框开着**时重新跑一次 `previewPair()`：旧预览是按旧
+策略算的，留着它等于给人看一份不会执行的计划。
+
+### 4. 配置字段
+
+`folder-sync.json` 的每组多一个 `"conflicts"`，取值 `keep-both`（默认）/ `local-wins` /
+`remote-wins` / `newer-wins`。未知拼写一律回落到 `keep-both` —— 手改文件写错一个词，
+不该变成"覆盖某一侧"。
+
+### 测试与门禁
+
+- `FolderSyncPlanTests` 新增 7 个用例：默认仍是冲突；`local-wins`→Push、
+  `remote-wins`→Pull（含"两边都是新文件"这条路径）；`newer-wins` 的两种胜出与两种平局
+  （同一秒、差 1 秒）；单向组不被策略掰弯（Up/Down 各一条）；目录对文件在三种策略下
+  都仍是冲突；策略名的往返与未知名回落。
+- `FolderSyncConfigTests`：`conflicts` 存读往返 + 手改未知值回落；"缺省键回落默认值"里
+  补了一条 `conflictPolicy == KeepBoth`。
+- 修一个我自己写出来的坑：测试里 `stepFor(planFolderSync(...), rel)` 把指针指进了
+  **临时 vector**，语句结束就悬垂，assert 读到的是野值（`CHECK(221 == 4)`）。改成先
+  具名保存 `const std::vector<SyncStep> steps = ...` 再取指针。
+- 译文：新增 9 条（方向/冲突策略的标签与选项）。

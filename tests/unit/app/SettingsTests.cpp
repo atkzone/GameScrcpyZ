@@ -992,3 +992,40 @@ TEST_CASE("bytes that are no UTF-8 do not stop the settings from being written")
     CHECK(json.find("10.0.0.2:5555") != std::string::npos);
     CHECK(load<Settings>(json).usable);
 }
+
+TEST_CASE("the folder dropped files land in is a setting, empty means Download/gamescrcpy, and it can differ per phone")
+{
+    // Empty by default: the drop code falls back to Download/gamescrcpy, so an untouched install
+    // writes no key at all.
+    CHECK(Settings{}.files.dropFolder.empty());
+    CHECK(save(Settings{}).find("dropFolder") == std::string::npos);
+
+    Settings settings;
+    settings.files.dropFolder = "/sdcard/Movies/gamescrcpy";
+    const Loaded<Settings> loaded = load<Settings>(save(settings));
+    CHECK(loaded.diagnostics.empty());
+    CHECK(loaded.document.files.dropFolder == settings.files.dropFolder);
+    CHECK(loaded.document == settings);
+
+    // It is a setting a person can change, and it is scoped: one phone may keep its drops elsewhere.
+    const std::optional<Value> stored = valueOf(settings, "files.dropFolder");
+    REQUIRE(stored.has_value());
+    CHECK(std::get<std::string>(*stored) == settings.files.dropFolder);
+    const Entry* entry = findSetting("files.dropFolder");
+    REQUIRE(entry != nullptr);
+    CHECK(entry->kind == Kind::Text);
+    CHECK(entry->facets.scope == Scope::Device);
+    CHECK(entry->maxLength == Files::kMaxDropFolderLength);
+
+    Settings assigned;
+    CHECK(assign(assigned, "files.dropFolder", Value(std::string("/sdcard/DCIM"))));
+    CHECK(assigned.files.dropFolder == "/sdcard/DCIM");
+
+    // A newline would end up inside an `adb shell` command, so the file refuses it like any other
+    // text that does not survive a round trip.
+    const Loaded<Settings> broken = load<Settings>(
+        R"({"format": "gamescrcpy.settings", "version": 1, "files": {"dropFolder": 7}})");
+    CHECK(broken.usable);
+    CHECK(broken.document.files.dropFolder.empty());
+    CHECK(reports(broken, Problem::WrongType, "$.files.dropFolder"));
+}

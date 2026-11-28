@@ -68,11 +68,12 @@ struct FakePhone {
                         icons.emplace_back(requestId, package);
                         return true;
                     },
-                .launch =
-                    [this](const QString& serial, const QString& package, const QString& label, bool independent) {
-                        launches.append(QStringLiteral("%1 %2 %3 %4")
-                                            .arg(serial, package, label, independent ? u"independent" : u"phone"));
-                    }};
+                .launch = [this](const QString& serial, const QString& package, const QString& label, bool independent,
+                                 bool tablet) {
+                    launches.append(QStringLiteral("%1 %2 %3 %4")
+                                        .arg(serial, package, label,
+                                             tablet ? u"tablet" : independent ? u"independent" : u"phone"));
+                }};
     }
 };
 
@@ -359,13 +360,19 @@ TEST_CASE("launching names the app, and an independent display only where the ph
 
     catalog.launch(QStringLiteral("com.game"), false);
     catalog.launch(QStringLiteral("com.game"), true);
+    // Tablet mode is the same independent display with a size the app reads as a tablet; asking for
+    // it on the phone itself is not a thing, so `tablet` alone never reaches the source.
+    catalog.launch(QStringLiteral("com.game"), true, true);
+    catalog.launch(QStringLiteral("com.game"), false, true);
     catalog.launch(QStringLiteral("com.unknown"), false);
     phone.availability.independent = false;
     catalog.availabilityChanged(QStringLiteral("A"));
     CHECK_FALSE(catalog.independentDisplays());
     catalog.launch(QStringLiteral("com.game"), true);
     CHECK(phone.launches == QStringList{QStringLiteral("A com.game Game phone"),
-                                        QStringLiteral("A com.game Game independent")});
+                                        QStringLiteral("A com.game Game independent"),
+                                        QStringLiteral("A com.game Game tablet"),
+                                        QStringLiteral("A com.game Game phone")});
 }
 
 TEST_CASE("the catalog's filter and query reach the grid")

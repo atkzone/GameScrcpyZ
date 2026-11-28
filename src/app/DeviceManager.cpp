@@ -84,6 +84,7 @@
 #include <QScreen>
 #include <QStandardPaths>
 #include <QSysInfo>
+#include <QThreadPool>
 #include <QUrl>
 
 #include <algorithm>
@@ -113,6 +114,11 @@ constexpr int kKeySleep = 223;
 constexpr quint64 kTaskGestureSlots = 255;
 constexpr int kTaskGestureShift = 56;
 constexpr std::uint32_t kScreenshotRequests = 0x80000000U;
+// A display an app on the phone reads as a tablet: 1280x800 pixels at 160 dpi is 1280x800 dp, well
+// past the 600 dp smallest width that switches most apps to their tablet layout.
+constexpr int kTabletDisplayWidth = 1280;
+constexpr int kTabletDisplayHeight = 800;
+constexpr int kTabletDisplayDensity = 160;
 constexpr std::size_t kMostScreenshotWaits = 16;
 constexpr int kTileGap = 8;
 
@@ -8221,7 +8227,8 @@ bool DeviceManager::requestAppIcon(const QString& serial, std::uint32_t requestI
            controller->requestAppIcon(requestId, package, sizePx);
 }
 
-void DeviceManager::launchApp(const QString& serial, const QString& package, const QString& label, bool independent)
+void DeviceManager::launchApp(const QString& serial, const QString& package, const QString& label, bool independent,
+                              bool tablet)
 {
     const int index = indexOf(serial);
     if (index < 0 || package.isEmpty()) {
@@ -8240,16 +8247,16 @@ void DeviceManager::launchApp(const QString& serial, const QString& package, con
     if (!hasCapability(phone, protocol::Welcome::kIndependentDisplay)) {
         return;
     }
-    const auto running = std::ranges::find_if(m_rows, [&serial, &package](const Row& row) {
-        return row.host == serial && row.appPackage == package && active(row.session.phase) &&
-               row.session.phase != session::SessionPhase::Stopping;
+    const auto running = std::ranges::find_if(m_rows, [&serial, &package, tablet](const Row& row) {
+        return row.host == serial && row.appPackage == package && row.appTablet == tablet &&
+               active(row.session.phase) && row.session.phase != session::SessionPhase::Stopping;
     });
     if (running != m_rows.end()) {
         const QString key = running->serial;
         showWindow(key);
         return;
     }
-    openAppDisplay(phone, package, label);
+    openAppDisplay(phone, package, label, tablet);
 }
 
 void DeviceManager::installApk(const QStringList& serials, const QString& apkPath)
@@ -8351,13 +8358,14 @@ void DeviceManager::connectApps(const QString& serial, SessionController* contro
             [this](std::uint32_t requestId, const QImage& image) { finishScreenshot(requestId, image); });
 }
 
-void DeviceManager::openAppDisplay(const Row& phone, const QString& package, const QString& label)
+void DeviceManager::openAppDisplay(const Row& phone, const QString& package, const QString& label, bool tablet)
 {
     Row row;
     row.serial = QStringLiteral("%1#%2").arg(phone.serial).arg(++m_appDisplays);
     row.host = phone.serial;
     row.appPackage = package;
     row.appLabel = label.isEmpty() ? package : label;
+    row.appTablet = tablet;
     row.listed = false;
     row.state = adb::DeviceState::Device;
     row.model = phone.model;
@@ -8373,13 +8381,17 @@ void DeviceManager::openAppDisplay(const Row& phone, const QString& package, con
     const session::TransportChoice transport = row.transport;
     const std::string deviceId = row.deviceId.toStdString();
     auto* controller = new SessionController(m_adb, row.host, m_package, m_graphics, this);
-    controller->showAppDisplay(package);
+    // 1280x800 at 160 dpi is 1280x800 dp: wider than any phone's smallest width, so an app that has
+    // a tablet layout draws it (a browser keeps its tabs in one row and its toolbar short).
+    controller->showAppDisplay(package, tablet ? QSize(kTabletDisplayWidth, kTabletDisplayHeight) : QSize{},
+                               tablet ? kTabletDisplayDensity : 0);
     controller->forceTouchBackend(m_touchBackend);
     if (phone.transported) {
         controller->setHostFactory(transportHost(*phone.transported));
     }
     row.controller = controller;
-    qInfo("opening %s of %s on an independent display", qUtf8Printable(package), qUtf8Printable(row.host));
+    qInfo("opening %s of %s on %s independent display", qUtf8Printable(package), qUtf8Printable(row.host),
+          tablet ? "a tablet-sized" : "an");
     const int at = static_cast<int>(m_rows.size());
     beginInsertRows({}, at, at);
     m_rows.push_back(std::move(row));
@@ -8473,7 +8485,7 @@ void DeviceManager::pushFiles(const QStringList& serials, const QStringList& loc
     }
 }
 
-void DeviceManager::dropOnMirror(const QString& serial, const QList<QUrl>& urls)
+void DeviceManager::dropOnMirror(const QString& serial, const QList<QUrl>& urls, bool installApks)
 {
     const int index = indexOf(serial);
     if (index < 0) {
@@ -8493,19 +8505,34 @@ void DeviceManager::dropOnMirror(const QString& serial, const QList<QUrl>& urls)
                                           .icon = QStringLiteral("triangle-alert")});
         return;
     }
-    qInfo("%lld APK(s) and %lld other item(s) dropped on %s", static_cast<long long>(plan.apks.size()),
-          static_cast<long long>(plan.files.size()), qUtf8Printable(phone));
-    for (const QString& apk : plan.apks) {
-        showDropNotice(serial, m_drops[serial].startInstall(QFileInfo(apk).fileName()));
-        installApk(QStringList{phone}, apk);
+    qInfo("%lld APK(s) and %lld other item(s) dropped on %s, installing %d", static_cast<long long>(plan.apks.size()),
+          static_cast<long long>(plan.files.size()), qUtf8Printable(phone), installApks ? 1 : 0);
+    if (installApks) {
+        for (const QString& apk : plan.apks) {
+            showDropNotice(serial, m_drops[serial].startInstall(QFileInfo(apk).fileName()));
+            installApk(QStringList{phone}, apk);
+        }
     }
-    if (plan.files.isEmpty()) {
+    // A dropped APK the user chose to keep is just a file, so both lists are copied the same way.
+    const QStringList toCopy = installApks ? plan.files : plan.files + plan.apks;
+    if (toCopy.isEmpty()) {
+        return;
+    }
+    const QString folder = dropFolderOf(phone);
+    // The folder is made first: a drop into a fresh folder is the common case, and a push into a
+    // folder that does not exist yet fails with a message about the phone's storage instead of
+    // quietly creating it the way a person expects from "drag it over there".
+    const std::string wanted = folder.toStdString();
+    if (const adb::AdbResult<void> made = m_adb.makeFolders(phone.toStdString(), {&wanted, 1}); !made) {
+        showDropNotice(serial, DropNotice{.toast = tr("Could not make %1 on the phone: %2")
+                                                     .arg(folder, QString::fromStdString(made.error().message)),
+                                          .icon = QStringLiteral("triangle-alert")});
         return;
     }
     QList<qint64> ids;
     QStringList names;
-    for (const QString& path : plan.files) {
-        ids.append(m_transfers->push(phone, path, QStringLiteral("/sdcard/Download"), QStringLiteral("mirror")));
+    for (const QString& path : toCopy) {
+        ids.append(m_transfers->push(phone, path, folder, QStringLiteral("mirror")));
         names.append(QFileInfo(path).fileName());
     }
     showDropNotice(serial, m_drops[serial].startPush(ids, names));
@@ -8514,6 +8541,77 @@ void DeviceManager::dropOnMirror(const QString& serial, const QList<QUrl>& urls)
             dropTransferUpdated(transferVariant(*job));
         }
     }
+}
+
+QString DeviceManager::dropFolderOf(const QString& serial) const
+{
+    const int index = indexOf(serial);
+    const QString id = index >= 0 ? m_rows[static_cast<std::size_t>(index)].deviceId : serial;
+    const QString wanted =
+        QString::fromStdString(m_settings.effective(id.toStdString()).files.dropFolder).trimmed();
+    return wanted.isEmpty() ? QStringLiteral("/sdcard/Download/gamescrcpy") : wanted;
+}
+
+QString DeviceManager::folderPhoneFor(const QString& deviceId) const
+{
+    if (!deviceId.isEmpty()) {
+        const int index = phoneIndexOf(deviceId);
+        if (index >= 0 && filesOnline(m_rows[static_cast<std::size_t>(index)])) {
+            const Row& row = m_rows[static_cast<std::size_t>(index)];
+            return row.host.isEmpty() ? row.serial : row.host;
+        }
+    }
+    for (const Row& row : m_rows) {
+        if (row.host.isEmpty() && filesOnline(row)) {
+            return row.serial;
+        }
+    }
+    return {};
+}
+
+int DeviceManager::listPhoneFolders(const QString& serial, const QString& path)
+{
+    const int ticket = ++m_folderRequests;
+    const int index = indexOf(serial);
+    if (index < 0 || !filesOnline(m_rows[static_cast<std::size_t>(index)])) {
+        QMetaObject::invokeMethod(
+            this,
+            [this, ticket, path] {
+                emit phoneFoldersListed(ticket, path, {},
+                                        tr("No phone is connected that can be browsed"));
+            },
+            Qt::QueuedConnection);
+        return ticket;
+    }
+    const QString phone = serial;
+    QThreadPool::globalInstance()->start([this, ticket, phone, path] {
+        QString problem;
+        QVariantList folders;
+        const adb::AdbResult<std::vector<adb::RemoteEntry>> listed =
+            m_adb.list(phone.toStdString(), path.toStdString());
+        if (!listed) {
+            problem = QString::fromStdString(listed.error().message).trimmed();
+        } else {
+            for (const adb::RemoteEntry& entry : *listed) {
+                if (!entry.directory) {
+                    continue;
+                }
+                const QString name = QString::fromStdString(entry.name);
+                if (name == QLatin1String(".") || name == QLatin1String("..")) {
+                    continue;
+                }
+                folders.append(QVariantMap{{QStringLiteral("name"), name},
+                                           {QStringLiteral("path"), path + u'/' + name}});
+            }
+        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, ticket, path, folders, problem] {
+                emit phoneFoldersListed(ticket, path, folders, problem);
+            },
+            Qt::QueuedConnection);
+    });
+    return ticket;
 }
 
 void DeviceManager::showDropNotice(const QString& serial, const DropNotice& notice)

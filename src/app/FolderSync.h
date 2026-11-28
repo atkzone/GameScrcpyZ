@@ -24,11 +24,24 @@ enum class SyncDeletePolicy : std::uint8_t {
     Keep,       // deletions are only reported, nothing is removed
 };
 
-// Unknown spellings fall back to the safe reading: both ways, quarantine.
+// What a run does with a file both sides changed. `KeepBoth` is what every pair did before this
+// setting existed: both copies stay, the phone's one is renamed as `*.sync-conflict-remote-*`. The
+// three "wins" policies are the SyncBackPro-style answer: decide once, per pair, instead of looking
+// at every conflicting row.
+enum class SyncConflictPolicy : std::uint8_t {
+    KeepBoth,   // leave both, the phone's copy renamed
+    LocalWins,  // this computer's copy overwrites the phone's
+    RemoteWins, // the phone's copy overwrites this computer's
+    NewerWins,  // whichever copy was modified last wins; a tie stays a conflict
+};
+
+// Unknown spellings fall back to the safe reading: both ways, quarantine, keep both.
 [[nodiscard]] SyncDirection parseSyncDirection(const QString& text);
 [[nodiscard]] SyncDeletePolicy parseSyncDeletePolicy(const QString& text);
+[[nodiscard]] SyncConflictPolicy parseSyncConflictPolicy(const QString& text);
 [[nodiscard]] QString syncDirectionName(SyncDirection direction);
 [[nodiscard]] QString syncDeletePolicyName(SyncDeletePolicy policy);
+[[nodiscard]] QString syncConflictPolicyName(SyncConflictPolicy policy);
 
 // One file or folder as either side lists it. `mtime` counts seconds since the epoch because that is
 // all adb reports; `mode` is POSIX permissions in decimal, 420 being 0644.
@@ -66,6 +79,8 @@ struct SyncPair {
     bool enabled = true;
     bool preserveAttributes = true;
     SyncDeletePolicy deletePolicy = SyncDeletePolicy::Quarantine;
+    // Decided once for the pair; a single row can still be overridden on the preview screen.
+    SyncConflictPolicy conflictPolicy = SyncConflictPolicy::KeepBoth;
     QStringList include = {QStringLiteral("**")};
     QStringList exclude;
     std::int64_t lastRunAt = 0;

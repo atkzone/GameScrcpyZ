@@ -98,6 +98,10 @@ QString syncReasonName(SyncReason reason)
         return QStringLiteral("one-way-down");
     case SyncReason::Chosen:
         return QStringLiteral("chosen");
+    case SyncReason::ConflictLocalWon:
+        return QStringLiteral("conflict-local-won");
+    case SyncReason::ConflictRemoteWon:
+        return QStringLiteral("conflict-remote-won");
     case SyncReason::DeletesKept:
         break;
     }
@@ -139,6 +143,18 @@ std::optional<SyncChoice> parseSyncChoice(const QString& text)
         return SyncChoice::Skip;
     }
     return std::nullopt;
+}
+
+QString syncExtensionOf(const QString& rel)
+{
+    const qsizetype slash = rel.lastIndexOf(u'/');
+    const QString name = slash >= 0 ? rel.mid(slash + 1) : rel;
+    // `.gitignore` is a name, not an extension, and `notes.` has nothing after the dot.
+    const qsizetype dot = name.lastIndexOf(u'.');
+    if (dot <= 0 || dot == name.size() - 1) {
+        return {};
+    }
+    return name.mid(dot + 1).toLower();
 }
 
 QString syncConflictName(const QString& rel, const QString& from, std::int64_t when)
@@ -241,6 +257,39 @@ std::vector<SyncStep> planFolderSync(const SyncPair& pair, const SyncTree& basel
         } else {
             step.action = SyncAction::Forget;
             step.reason = SyncReason::DeletedBoth;
+        }
+
+        // The pair's conflict policy, applied before the direction check so a one-way pair still has
+        // the last word: promising "this computer wins" must not make an upload-only pair download.
+        // A row where one side holds a folder and the other a file is left as a conflict: those are
+        // not two versions of one file, and "overwrite" would destroy a whole tree either way.
+        if (step.action == SyncAction::Conflict && here != nullptr && there != nullptr &&
+            here->directory == there->directory) {
+            switch (pair.conflictPolicy) {
+            case SyncConflictPolicy::KeepBoth:
+                break;
+            case SyncConflictPolicy::LocalWins:
+                step.action = SyncAction::Push;
+                step.reason = SyncReason::ConflictLocalWon;
+                break;
+            case SyncConflictPolicy::RemoteWins:
+                step.action = SyncAction::Pull;
+                step.reason = SyncReason::ConflictRemoteWon;
+                break;
+            case SyncConflictPolicy::NewerWins: {
+                // adb rounds mtimes to the whole second, so a gap no larger than the slack is a tie.
+                // A tie keeps both copies, which is the reading that cannot lose a version.
+                const std::int64_t gap = here->mtime - there->mtime;
+                if (gap > options.mtimeSlack) {
+                    step.action = SyncAction::Push;
+                    step.reason = SyncReason::ConflictLocalWon;
+                } else if (gap < -options.mtimeSlack) {
+                    step.action = SyncAction::Pull;
+                    step.reason = SyncReason::ConflictRemoteWon;
+                }
+                break;
+            }
+            }
         }
 
         if (pair.direction == SyncDirection::Up &&

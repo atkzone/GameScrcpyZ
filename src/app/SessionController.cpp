@@ -930,6 +930,12 @@ void SessionController::start(session::TransportChoice transport, const settings
     video.bitrate = controlOnly ? kControlOnlyBitrate : static_cast<std::uint32_t>(settings.video.bitrateKbps) * 1000U;
     if (showsAppDisplay()) {
         video.source = protocol::VideoSource::VirtualDisplay;
+        // Zero stays zero: the server then takes the phone's own size and density, which is what a
+        // window per app has always done. Tablet mode is the same display with a size and density
+        // the app reads as a tablet.
+        video.virtualWidth = static_cast<std::uint16_t>(std::max(0, m_appDisplaySize.width()));
+        video.virtualHeight = static_cast<std::uint16_t>(std::max(0, m_appDisplaySize.height()));
+        video.virtualDensity = static_cast<std::uint16_t>(std::max(0, m_appDisplayDensity));
     }
     options.video = video;
     if (!showsAppDisplay()) {
@@ -981,9 +987,11 @@ void SessionController::stop()
     }
 }
 
-void SessionController::showAppDisplay(const QString& package)
+void SessionController::showAppDisplay(const QString& package, QSize size, int density)
 {
     m_appPackage = package;
+    m_appDisplaySize = size;
+    m_appDisplayDensity = density;
 }
 
 bool SessionController::requestAppList(std::uint32_t requestId)

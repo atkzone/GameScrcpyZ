@@ -58,7 +58,11 @@ public:
     void setHostFactory(HostFactory factory) { m_hostFactory = std::move(factory); }
     void start(session::TransportChoice transport, const settings::Settings& settings);
     void stop();
-    void showAppDisplay(const QString& package);
+    // An independent display of `size` pixels at `density` dpi. A size of zero means "the phone's
+    // own size and density", which is what a window per app used before tablet mode existed; a
+    // 1280x800 display at 160 dpi reads as a tablet to the app on it, so a browser draws the same
+    // cramped title bar it would on a tablet.
+    void showAppDisplay(const QString& package, QSize size = {}, int density = 0);
     [[nodiscard]] bool showsAppDisplay() const noexcept { return !m_appPackage.isEmpty(); }
     void forceTouchBackend(std::optional<TouchBackend> backend) noexcept { m_forcedTouch = backend; }
     void setPictureSource(settings::PictureSource source) noexcept { m_pictureSource = source; }
@@ -189,6 +193,8 @@ private:
     protocol::OrientationMode m_orientation = protocol::OrientationMode::Follow;
     bool m_statusReports = false;
     QString m_appPackage;
+    QSize m_appDisplaySize;
+    int m_appDisplayDensity = 0;
     bool m_launchPending = false;
     bool m_bulkReady = false;
     void releaseSession();

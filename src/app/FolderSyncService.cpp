@@ -225,6 +225,7 @@ QVariantList FolderSyncService::pairs() const
         one.insert(QStringLiteral("enabled"), pair.enabled);
         one.insert(QStringLiteral("preserveAttributes"), pair.preserveAttributes);
         one.insert(QStringLiteral("deletePolicy"), syncDeletePolicyName(pair.deletePolicy));
+        one.insert(QStringLiteral("conflicts"), syncConflictPolicyName(pair.conflictPolicy));
         one.insert(QStringLiteral("lastRunAt"), static_cast<qint64>(pair.lastRunAt));
         out.append(one);
     }
@@ -498,6 +499,36 @@ void FolderSyncService::setPairDirection(const QString& id, const QString& direc
     }
     storeConfig();
     emit pairsChanged();
+}
+
+void FolderSyncService::setPairConflictPolicy(const QString& id, const QString& policy)
+{
+    const SyncConflictPolicy parsed = parseSyncConflictPolicy(policy);
+    bool changed = false;
+    {
+        std::lock_guard lock(m_mutex);
+        for (SyncPair& pair : m_config.pairs) {
+            if (pair.id == id && pair.conflictPolicy != parsed) {
+                pair.conflictPolicy = parsed;
+                changed = true;
+            }
+        }
+    }
+    if (!changed) {
+        return;
+    }
+    storeConfig();
+    emit pairsChanged();
+    // A preview left open was built from the old policy, so it no longer describes the run that
+    // would follow it. Reading the folders again is cheaper than showing a plan nobody will run.
+    bool stale = false;
+    {
+        std::lock_guard lock(m_mutex);
+        stale = m_preview.value(QStringLiteral("pairId")).toString() == id;
+    }
+    if (stale) {
+        (void)previewPair(id);
+    }
 }
 
 void FolderSyncService::storeConfig()
@@ -1012,6 +1043,11 @@ void FolderSyncService::previewPairOnWorker(const Job& job)
                 one.insert(QStringLiteral("remoteSize"), there != nullptr ? there->size : 0);
                 one.insert(QStringLiteral("localMtime"), here != nullptr ? here->mtime : 0);
                 one.insert(QStringLiteral("remoteMtime"), there != nullptr ? there->mtime : 0);
+                // The two-column list the user compares by: a folder is drawn as one, and the
+                // extension is a column of its own rather than something to read off the name.
+                one.insert(QStringLiteral("directory"),
+                           here != nullptr ? here->directory : (there != nullptr && there->directory));
+                one.insert(QStringLiteral("ext"), syncExtensionOf(step.rel));
                 items.append(one);
             }
             counts.insert(QStringLiteral("onlyLocal"), onlyLocal);

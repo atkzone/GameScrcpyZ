@@ -256,10 +256,20 @@ public:
     [[nodiscard]] AppAvailability appAvailability(const QString& serial) const;
     bool requestApps(const QString& serial, std::uint32_t requestId);
     bool requestAppIcon(const QString& serial, std::uint32_t requestId, const QString& package, int sizePx);
-    void launchApp(const QString& serial, const QString& package, const QString& label, bool independent);
+    void launchApp(const QString& serial, const QString& package, const QString& label, bool independent,
+                   bool tablet = false);
     Q_INVOKABLE void pushFiles(const QStringList& serials, const QStringList& localPaths,
                                const QString& remoteDir = QStringLiteral("/sdcard/Download"));
-    Q_INVOKABLE void dropOnMirror(const QString& serial, const QList<QUrl>& urls);
+    // `installApks` is what the drop prompt answers: a list of APKs can either be copied like any
+    // other file or installed. Everything else in the drop always lands in the pair's drop folder.
+    Q_INVOKABLE void dropOnMirror(const QString& serial, const QList<QUrl>& urls, bool installApks = true);
+    [[nodiscard]] Q_INVOKABLE QString dropFolderOf(const QString& serial) const;
+    // Folders inside `path`, for the picker that keeps a typed path from being wrong. Answered
+    // through foldersListed(): a listing is a shell call and must not hold up the window.
+    Q_INVOKABLE int listPhoneFolders(const QString& serial, const QString& path);
+    // The phone a settings row should browse: the one the row is scoped to, or the first connected
+    // one when the setting is global. Empty when no phone can be browsed.
+    [[nodiscard]] Q_INVOKABLE QString folderPhoneFor(const QString& deviceId) const;
     Q_INVOKABLE void installApk(const QStringList& serials, const QString& apkPath);
 
     Q_INVOKABLE void retryAdb();
@@ -386,6 +396,10 @@ signals:
     void filterBudgetExceeded(const QString& serial, const QString& filter, double frameMs);
     void appCommandRequested(const QString& command, const QString& serial);
     void installUpdated(const QVariantMap& job);
+    // The answer to listPhoneFolders(): `folders` holds {name, path} for the folders inside
+    // `path`, and `problem` is set instead when the phone could not be asked.
+    void phoneFoldersListed(int requestId, const QString& path, const QVariantList& folders,
+                            const QString& problem);
     void logicReported(const QString& serial, const gs::app::LogicReport& report);
     void machineStateChanged(const QString& serial, const QString& folder, const QVariantMap& state);
     void logicDebugHits(const QString& serial, const QString& folder, const QVariantList& hits);
@@ -539,6 +553,8 @@ private:
         QString host;
         QString appPackage;
         QString appLabel;
+        // The app window runs on a tablet-sized display rather than one the size of the phone.
+        bool appTablet = false;
         std::unique_ptr<ScriptRuntime> logic;
         std::vector<std::pair<QPointer<ScriptRuntime>, quint64>> clipboardReads;
         struct PendingSave {
@@ -702,7 +718,7 @@ private:
     quint64 installOn(const QString& serial, const QString& apkPath);
     quint64 startAppAction(const QString& serial, PackageAction action, const QString& package);
     void finishScreenshot(std::uint32_t requestId, const QImage& image);
-    void openAppDisplay(const Row& phone, const QString& package, const QString& label);
+    void openAppDisplay(const Row& phone, const QString& package, const QString& label, bool tablet = false);
     void appDisplayChanged(const QString& key, const session::SessionState& state);
     void appDisplayRefused(const QString& key, protocol::ErrorCode code);
     void endAppDisplay(const QString& key);
@@ -862,6 +878,7 @@ private:
     std::unique_ptr<adb::DeviceTracker> m_tracker;
     AppCatalog* m_catalog = nullptr;
     int m_appDisplays = 0;
+    int m_folderRequests = 0;
     AppActions* m_appActions = nullptr;
     QPointer<QWindow> m_visionWindow;
     QPointer<VisionWorkbench> m_vision;

@@ -490,6 +490,17 @@ Item {
                         path: "capture.folder"
                     }
                 }
+
+                SettingCard {
+                    title: qsTr("Dropped files")
+                    iconName: "folder-open"
+                    tone: "azure"
+
+                    DropFolderSetting {
+                        objectName: "dropFolder"
+                        path: "files.dropFolder"
+                    }
+                }
             }
 
             Section {

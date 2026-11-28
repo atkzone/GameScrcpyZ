@@ -760,7 +760,8 @@ std::optional<SyncReport> parseSyncReport(const QByteArray& json, QString* probl
                                           SyncReason::DeletedRemote, SyncReason::DeletedBoth,
                                           SyncReason::RemoteChangedLocalDeleted,
                                           SyncReason::LocalChangedRemoteDeleted, SyncReason::OneWayUp,
-                                          SyncReason::OneWayDown, SyncReason::DeletesKept}) {
+                                          SyncReason::OneWayDown, SyncReason::DeletesKept,
+                                          SyncReason::ConflictLocalWon, SyncReason::ConflictRemoteWon}) {
                 if (syncReasonName(each) == name) {
                     return each;
                 }

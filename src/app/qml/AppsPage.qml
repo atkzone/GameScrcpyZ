@@ -24,16 +24,28 @@ Item {
         AppCatalog.current = packageName
     }
 
-    function launch(independent: bool) {
+    function launch(independent, tablet) {
+        const onTablet = tablet === true
         if (!canLaunch || (independent && !AppCatalog.independentDisplays))
             return
-        AppCatalog.launch(selected, independent)
-        notice.show(independent ? qsTr("Opening %1 on an independent display").arg(selectedLabel)
-                                : qsTr("Starting %1 on the phone").arg(selectedLabel), "info")
+        AppCatalog.launch(selected, independent, onTablet)
+        notice.show(!independent ? qsTr("Starting %1 on the phone").arg(selectedLabel)
+                     : onTablet ? qsTr("Opening %1 on a tablet-sized display").arg(selectedLabel)
+                                : qsTr("Opening %1 on an independent display").arg(selectedLabel), "info")
     }
 
-    function act(action: string, batch: bool) {
-        const plan = AppCatalog.plan(action, batch)
+    // One window per selected app, all at once: several apps can be watched side by side, each on a
+    // display of its own, so switching between them on the phone is not needed.
+    function castChecked(tablet) {
+        const packages = AppCatalog.checkedPackages()
+        if (packages.length === 0)
+            return
+        for (let i = 0; i < packages.length; ++i)
+            AppCatalog.launch(packages[i], true, tablet === true)
+        notice.show(qsTr("Opening %n app(s), one window each", "", packages.length), "info")
+    }
+
+    function act(action: string, batch: bool) {        const plan = AppCatalog.plan(action, batch)
         if ((plan.count ?? 0) === 0)
             return
         if (plan.confirm === true) {
@@ -219,6 +231,14 @@ Item {
                         enabled: page.canLaunch && AppCatalog.independentDisplays
                         onTriggered: page.launch(true)
                     }
+                    MenuItem {
+                        objectName: "launchTablet"
+                        iconName: "layout-grid"
+                        text: qsTr("Launch on a tablet-sized display")
+                        description: qsTr("A wide display, so an app draws its tablet layout")
+                        enabled: page.canLaunch && AppCatalog.independentDisplays
+                        onTriggered: page.launch(true, true)
+                    }
                     MenuSeparator {
                     }
                     MenuItem {
@@ -353,6 +373,18 @@ Item {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.space.sm
+
+            Button {
+                id: castButton
+
+                objectName: "batchCast"
+                anchors.verticalCenter: parent.verticalCenter
+                small: true
+                iconName: "monitor-smartphone"
+                text: qsTr("Cast each…")
+                enabled: AppCatalog.ready && AppCatalog.independentDisplays && AppCatalog.checkedCount > 0
+                onClicked: castMenu.popup(castButton, castButton.width - castMenu.width, castButton.height)
+            }
 
             Button {
                 objectName: "batchForceStop"
@@ -598,9 +630,30 @@ Item {
         wrapMode: Text.Wrap
     }
 
+    // Casting several apps at once: each gets its own window, and the size decides whether the app
+    // draws a phone layout or a tablet one.
+    Menu {
+        id: castMenu
+
+        objectName: "castMenu"
+
+        MenuItem {
+            objectName: "castEachPhone"
+            iconName: "monitor-smartphone"
+            text: qsTr("One window each, phone-sized")
+            onTriggered: page.castChecked(false)
+        }
+        MenuItem {
+            objectName: "castEachTablet"
+            iconName: "layout-grid"
+            text: qsTr("One window each, tablet-sized")
+            description: qsTr("A wide display, so an app draws its tablet layout")
+            onTriggered: page.castChecked(true)
+        }
+    }
+
     Menu {
         id: appMenu
-
         objectName: "appMenu"
 
         MenuItem {
@@ -616,6 +669,14 @@ Item {
             text: qsTr("Launch on an independent display")
             enabled: page.canLaunch && AppCatalog.independentDisplays
             onTriggered: page.launch(true)
+        }
+        MenuItem {
+            objectName: "appMenuTablet"
+            iconName: "layout-grid"
+            text: qsTr("Launch on a tablet-sized display")
+            description: qsTr("A wide display, so an app draws its tablet layout")
+            enabled: page.canLaunch && AppCatalog.independentDisplays
+            onTriggered: page.launch(true, true)
         }
         MenuSeparator {
         }

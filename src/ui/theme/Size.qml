@@ -91,6 +91,8 @@ QtObject {
     final readonly property int stepWidth: 104
     final readonly property int stepLine: 2
     final readonly property int dialogWidth: 420
+    // Wide enough for the two-column comparison list: two names, two sizes, two times, one action.
+    final readonly property int compareWidth: 940
     final readonly property int sheetWidth: 560
     final readonly property int panelPaddingV: 28
     final readonly property int panelPaddingH: 36

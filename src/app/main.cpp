@@ -650,8 +650,8 @@ int main(int argc, char* argv[])
          },
          .icon = [&devices](const QString& serial, std::uint32_t requestId, const QString& package,
                             int sizePx) { return devices.requestAppIcon(serial, requestId, package, sizePx); },
-         .launch = [&devices](const QString& serial, const QString& package, const QString& label,
-                              bool independent) { devices.launchApp(serial, package, label, independent); }});
+         .launch = [&devices](const QString& serial, const QString& package, const QString& label, bool independent,
+                              bool tablet) { devices.launchApp(serial, package, label, independent, tablet); }});
     devices.setAppCatalog(&appCatalog);
     const auto detachCatalog = qScopeGuard([&devices] { devices.setAppCatalog(nullptr); });
     gs::app::WirelessController wireless(adb, settings);
