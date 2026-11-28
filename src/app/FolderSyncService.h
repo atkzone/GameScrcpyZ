@@ -27,7 +27,10 @@ namespace gs::app {
 // The sync page and the capsule button talk to this. It owns the pairs, the queue and the one thread
 // that touches a phone: two runs at once would fight over the same adb channel and slow each other
 // down, so requests wait their turn and the user sees which one is running.
-class FolderSyncService final : public QObject
+//
+// Not `final`: a singleton that can be default-constructed is created by the engine through
+// QQmlPrivate::QQmlElement<T>, which derives from it. `final` there fails to compile with C3246.
+class FolderSyncService : public QObject
 {
     Q_OBJECT
     QML_NAMED_ELEMENT(FolderSync)
@@ -47,7 +50,6 @@ public:
     FolderSyncService(const FolderSyncService&) = delete;
     FolderSyncService& operator=(const FolderSyncService&) = delete;
 
-    static FolderSyncService* create(QQmlEngine* qmlEngine, QJSEngine* jsEngine);
     static FolderSyncService* instance() noexcept { return s_instance; }
 
     [[nodiscard]] QVariantList pairs() const;

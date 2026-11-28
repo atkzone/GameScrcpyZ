@@ -154,8 +154,9 @@ bool applyLocalAttributes(const std::filesystem::path& path, const SyncEntry& en
     }
     const auto when = std::chrono::system_clock::from_time_t(0) + std::chrono::seconds(entry.mtime);
     std::error_code stampError;
-    std::filesystem::last_write_time(path, std::chrono::clock_cast<std::filesystem::file_time_type>(when),
-                                     stampError);
+    // clock_cast takes the destination *clock*, not its time_point type; file_time_type is
+    // time_point<file_clock>, which is what last_write_time wants back.
+    std::filesystem::last_write_time(path, std::chrono::clock_cast<std::chrono::file_clock>(when), stampError);
     if (stampError) {
         if (problem != nullptr) {
             *problem = QStringLiteral("cannot set modified time: %1").arg(QString::fromStdString(stampError.message()));

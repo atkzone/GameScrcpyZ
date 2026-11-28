@@ -207,8 +207,10 @@ TEST_CASE("a pane left without tabs starts at the root")
     const FilePanesState& state = memory.devices.at(QStringLiteral("A")).panes;
     CHECK(state.panes[0].tabs.size() == 1);
     CHECK(state.panes[0].tabs.front().path == kRoot);
-    CHECK(state.panes[1].tabs.size() == 1);
-    CHECK(state.panes[1].tabs.front().path == kRoot);
+    // The second pane stays empty: it is only drawn once the split is on, and inventing a tab there
+    // would make a phone that was never split look like it was ("each pane keeps its own tabs").
+    CHECK(state.panes[1].tabs.empty());
+    CHECK(!state.split);
 }
 
 TEST_CASE("tabs survive a write and a read")
@@ -224,7 +226,11 @@ TEST_CASE("tabs survive a write and a read")
     state.focus = 1;
 
     const FilePanesState read = gs::app::parseFilePanes(gs::app::writeFilePanes(state, kRoot), kRoot);
-    CHECK(read == state);
+    // Tab ids are not stored: reading hands them out again in tab order. So the round trip has to
+    // land on clean(state), not on state with its hand-written (empty) ids.
+    FilePanesState expected = state;
+    gs::app::cleanFilePanes(expected, kRoot);
+    CHECK(read == expected);
 }
 
 TEST_CASE("the second pane is left out until it is used")

@@ -154,17 +154,6 @@ FolderSyncService::~FolderSyncService()
     }
 }
 
-FolderSyncService* FolderSyncService::create(QQmlEngine*, QJSEngine*)
-{
-    if (s_instance == nullptr) {
-        // Owned by the application: the queue lives as long as the window does, and the page may be
-        // closed and opened again without losing a run in progress.
-        s_instance = new FolderSyncService();
-        QJSEngine::setObjectOwnership(s_instance, QJSEngine::CppOwnership);
-    }
-    return s_instance;
-}
-
 std::filesystem::path FolderSyncService::configFile() const
 {
     return m_data / L"folder-sync.json";
@@ -595,6 +584,9 @@ void FolderSyncService::runPair(const QString& id)
     SyncRunResult result;
     SyncTrashSweep swept;
     QString problem;
+    // Something that went wrong after the files were moved: the run itself worked, but the record of
+    // it did not reach the disk. Kept apart from `problem` so it cannot hide a failure from the plan.
+    QString recordProblem;
 
     const std::filesystem::path localRoot(pair.local.toStdWString());
     std::error_code error;
@@ -654,7 +646,6 @@ void FolderSyncService::runPair(const QString& id)
                 const QString quoted = QString::fromStdString(adb::shellQuote(trashRoot.toStdString()));
                 const QString probe = transport.shell(QStringLiteral("test -d %1 || exit 3").arg(quoted));
                 if (probe.isEmpty()) {
-                    const QString serial = pair.serial;
                     swept = sweepRemoteSyncTrash(trashRoot, tuning.quarantineDays, startedAt,
                                                  [this, serial](const QString& folder) {
                                                      return listRemoteFolder(m_adb, serial, folder);
@@ -667,8 +658,7 @@ void FolderSyncService::runPair(const QString& id)
 
             // The baseline records what both sides hold now, not what they held before: the next run
             // compares against the agreement, and only the kind of action says which side wrote it.
-            const std::int64_t now = QDateTime::currentSecsSinceEpoch();
-            for (const SyncRunItem& item : result.items) {
+            const std::int64_t now = QDateTime::currentSecsSinceEpoch();            for (const SyncRunItem& item : result.items) {
                 if (item.outcome != SyncOutcome::Done) {
                     continue;
                 }
@@ -701,7 +691,12 @@ void FolderSyncService::runPair(const QString& id)
                 }
                 recordSynced(baseline, item.action, item.rel, nowLocal, nowRemote, now);
             }
-            saveFolderSyncState(stateFile(pair.id), baseline);
+            if (!saveFolderSyncState(stateFile(pair.id), baseline)) {
+                // The files are where they should be; what both sides now hold is not written down,
+                // so the next run treats everything as new instead of starting from the agreement.
+                recordProblem = QStringLiteral("the run finished, but the record of it could not be saved; "
+                                               "the next run will compare every file again");
+            }
         }
     }
 
@@ -715,11 +710,21 @@ void FolderSyncService::runPair(const QString& id)
     SyncReport report = makeSyncReport(pair, startedAt, result, QDateTime::currentSecsSinceEpoch());
     report.trashedDays = swept.removed;
     report.trashProblem = swept.problem;
-    saveSyncReport(logFolder(), report);
+    const auto addNote = [&report](const QString& note) {
+        if (!note.isEmpty()) {
+            report.problem = report.problem.isEmpty() ? note : report.problem + QStringLiteral("; ") + note;
+        }
+    };
+    addNote(recordProblem);
+    if (!saveSyncReport(logFolder(), report)) {
+        // Still in memory, so the page shows this run; only the history loses it.
+        addNote(QStringLiteral("this run is not in the history, because its report could not be written"));
+    }
     // Housekeeping happens off the main thread, after the report is safe on disk: the run the user
-    // just watched must never be the one that gets pruned away.
-    pruneSyncReports(logFolder(), pair.id, tuning.keepReports);
-    pruneSyncTrash(localRoot, tuning.quarantineDays, startedAt);
+    // just watched must never be the one that gets pruned away. How much was pruned is not worth a
+    // line: the report already says what the run did.
+    (void)pruneSyncReports(logFolder(), pair.id, tuning.keepReports);
+    (void)pruneSyncTrash(localRoot, tuning.quarantineDays, startedAt);
 
     {
         std::lock_guard lock(m_mutex);

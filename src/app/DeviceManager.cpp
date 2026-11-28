@@ -3856,7 +3856,30 @@ bool DeviceManager::keymapBindsMouse(const QString& serial, Qt::MouseButton butt
     if (m_input == nullptr || !m_input->engaged() || m_input->target() != serial) {
         return false;
     }
-    return m_input->keycodeOf(button).has_value();
+    // The keymap names mouse buttons "Mouse.Left", "Mouse.Right" and so on; reading the name back
+    // through parseSource keeps the numbering in one place instead of copying it here.
+    const char* name = nullptr;
+    switch (button) {
+    case Qt::LeftButton:
+        name = "Mouse.Left";
+        break;
+    case Qt::RightButton:
+        name = "Mouse.Right";
+        break;
+    case Qt::MiddleButton:
+        name = "Mouse.Middle";
+        break;
+    case Qt::BackButton:
+        name = "Mouse.X1";
+        break;
+    case Qt::ForwardButton:
+        name = "Mouse.X2";
+        break;
+    default:
+        return false;
+    }
+    const std::optional<input::InputSource> source = input::parseSource(name);
+    return source.has_value() && m_input->binds(*source);
 }
 
 void DeviceManager::setInputProfile(std::shared_ptr<const input::Profile> profile, std::filesystem::path folder)

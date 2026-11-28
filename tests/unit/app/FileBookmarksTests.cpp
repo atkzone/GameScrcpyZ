@@ -46,17 +46,23 @@ TEST_CASE("a files file that cannot be read is reported and dropped")
 
 TEST_CASE("favorites are cleaned, deduplicated and capped on reading")
 {
+    // One short of the cap, so the entries appended below are the ones the cap has to judge: the
+    // one that fits is kept, the one after it is refused.
+    const int fillers = static_cast<int>(gs::app::kMostFavorites) - 1;
     QString favorites;
-    for (int i = 0; i < 80; ++i) {
+    for (int i = 0; i < fillers; ++i) {
         if (i > 0) {
             favorites += QLatin1Char(',');
         }
         favorites += QStringLiteral("\"/sdcard/Folder%1\"").arg(i);
     }
+    // The conversion has to cover the whole concatenation: applying .toUtf8() to the last literal
+    // only would leave a QString + QByteArray expression that has no operator+ (C2440).
     const QByteArray json =
-        QStringLiteral(R"({"format":"gamescrcpy.files","version":1,"devices":{"A":{"favorites":[)") +
-        favorites +
-        QStringLiteral(R"(,"/sdcard/DCIM/","/sdcard/DCIM","sdcard/Nope","/sdcard/../etc",""]}}})").toUtf8();
+        (QStringLiteral(R"({"format":"gamescrcpy.files","version":1,"devices":{"A":{"favorites":[)") +
+         favorites +
+         QStringLiteral(R"(,"/sdcard/DCIM/","/sdcard/DCIM","sdcard/Nope","/sdcard/../etc","","/sdcard/Extra"]}}})"))
+            .toUtf8();
 
     const FileMemory memory = gs::app::parseFileMemory(json);
     REQUIRE(memory.devices.contains(QStringLiteral("A")));
@@ -67,6 +73,7 @@ TEST_CASE("favorites are cleaned, deduplicated and capped on reading")
     CHECK(!place.favorites.contains(QStringLiteral("/sdcard/DCIM/")));
     CHECK(!place.favorites.contains(QStringLiteral("sdcard/Nope")));
     CHECK(!place.favorites.contains(QStringLiteral("/sdcard/../etc")));
+    CHECK(!place.favorites.contains(QStringLiteral("/sdcard/Extra")));
     CHECK(std::count(place.favorites.begin(), place.favorites.end(), QStringLiteral("/sdcard/DCIM")) == 1);
 }
 
@@ -197,12 +204,12 @@ TEST_CASE("bookmarks keep their place between runs")
         FileBookmarks bookmarks(file);
         bookmarks.openDevice(QStringLiteral("serial-1"));
         CHECK(bookmarks.favorites() == QStringList{QStringLiteral("/sdcard/DCIM")});
-        CHECK(bookmarks.pinned);
-        CHECK(!bookmarks.rememberLast);
+        CHECK(bookmarks.pinned());
+        CHECK(!bookmarks.rememberLast());
         // Another phone starts empty.
         bookmarks.openDevice(QStringLiteral("serial-2"));
         CHECK(bookmarks.favorites().isEmpty());
-        CHECK(!bookmarks.pinned);
+        CHECK(!bookmarks.pinned());
         CHECK(bookmarks.rememberLast());
     }
 }

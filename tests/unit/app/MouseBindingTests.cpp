@@ -25,8 +25,14 @@ TEST_CASE("a mouse binding survives the round trip through its portable text")
                                     Qt::ForwardButton};
     for (const Qt::MouseButton button : buttons) {
         for (const bool hold : {false, true}) {
-            for (const Qt::KeyboardModifiers modifiers :
-                 {Qt::NoModifier, Qt::ControlModifier | Qt::ShiftModifier, Qt::AltModifier | Qt::MetaModifier}) {
+            // Spelled out as std::array rather than a braced list: the list mixes plain
+            // Qt::KeyboardModifier enumerators with QFlags results, so a deduced element type would
+            // not compile under MSVC (C3535). The explicit type converts both forms.
+            constexpr std::array<Qt::KeyboardModifiers, 3> modifierSets = {
+                Qt::KeyboardModifiers(Qt::NoModifier),
+                Qt::KeyboardModifiers(Qt::ControlModifier | Qt::ShiftModifier),
+                Qt::KeyboardModifiers(Qt::AltModifier | Qt::MetaModifier)};
+            for (const Qt::KeyboardModifiers modifiers : modifierSets) {
                 const Binding original = mouse(button, modifiers, hold);
                 const QString portable = portableBinding(original);
                 CHECK_FALSE(portable.isEmpty());

@@ -682,6 +682,10 @@ if(GS_BUILD_APP)
             "${PROJECT_SOURCE_DIR}/src/app/JsSequence.h"
             "${PROJECT_SOURCE_DIR}/src/app/JsonFile.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/JsonFile.h"
+            # Commands.cpp resolves its shortcut text through these, so gs_app_tests has to compile
+            # them too — otherwise the link fails with "unresolved external parseBinding/portableBinding/…".
+            "${PROJECT_SOURCE_DIR}/src/app/KeyBinding.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/KeyBinding.h"
             "${PROJECT_SOURCE_DIR}/src/app/KeyHintModel.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/KeyHintModel.h"
             "${PROJECT_SOURCE_DIR}/src/app/KeyLabels.cpp"

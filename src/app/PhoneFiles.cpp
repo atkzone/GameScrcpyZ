@@ -32,6 +32,15 @@ PhoneEntry entryOf(const adb::RemoteEntry& remote)
                       .modified = remote.modifiedSeconds};
 }
 
+// Both panes are made in the same millisecond when the files page opens, so the clock alone would
+// name them the same drag folder. The counter is only here to keep them apart; it restarts at zero
+// with the process, which is fine because the clock part is what makes a name unique across runs.
+int nextDragRun()
+{
+    static std::atomic<int> counter{0};
+    return counter.fetch_add(1, std::memory_order_relaxed);
+}
+
 }
 
 QString filesRoot()

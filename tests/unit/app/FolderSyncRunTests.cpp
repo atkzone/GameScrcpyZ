@@ -138,7 +138,10 @@ TEST_CASE("pushing a file sends it and then fixes the mode and the time")
 TEST_CASE("a folder goes in before the files inside it, and its time is set last")
 {
     Fixture fixture;
-    fixture.context.local[QStringLiteral("pics")] = SyncEntry{.mode = 0755, .directory = true};
+    // The folder carries its own time, otherwise there is nothing to set last and the assertion
+    // below has no subject.
+    fixture.context.local[QStringLiteral("pics")] =
+        SyncEntry{.mtime = 1795817600, .mode = 0755, .directory = true};
     fixture.context.local[QStringLiteral("pics/a.jpg")] = SyncEntry{.size = 10, .mtime = 1795817600, .mode = 0644};
 
     FakeTransport fake;

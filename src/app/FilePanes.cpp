@@ -78,7 +78,8 @@ QString tabTitle(const QString& path, const QString& root)
 
 void cleanFilePanes(FilePanesState& state, const QString& root)
 {
-    for (FilePaneTabs& pane : state.panes) {
+    for (std::size_t index = 0; index < kPaneCount; ++index) {
+        FilePaneTabs& pane = state.panes[index];
         std::vector<FileTab> kept;
         kept.reserve(std::min(pane.tabs.size(), kMostTabs));
         for (const FileTab& tab : pane.tabs) {
@@ -91,7 +92,10 @@ void cleanFilePanes(FilePanesState& state, const QString& root)
             }
             kept.push_back(FileTab{.path = *clean});
         }
-        if (kept.empty()) {
+        if (kept.empty() && (index == 0 || state.split)) {
+            // Only a pane that is actually drawn gets a start tab: the first one always, the second
+            // one once the split is on. Filling an unused second pane would make "never split" look
+            // the same as "split at the root" (writeFilePanes leaves that pane out on purpose).
             kept.push_back(FileTab{.path = root});
         }
         // Ids are handed out in order, so a file that was edited by hand still loads.

@@ -141,7 +141,8 @@ QString mouseButtonToken(Qt::MouseButton button)
 
 Qt::MouseButton mouseButtonFromToken(QStringView token)
 {
-    const QString name = token.trimmed().toLower();
+    // QStringView has trimmed() but no toLower(), so the copy to QString happens first.
+    const QString name = token.toString().trimmed().toLower();
     if (name == u"left") {
         return Qt::LeftButton;
     }

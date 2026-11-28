@@ -1,5 +1,11 @@
 #pragma once
 
+// The pane properties hand out PhoneFiles pointers, and moc gives every property type a metatype:
+// a pointer to a class that is only declared forward makes the metaobject fail to build with
+// "Pointer Meta Types must either point to fully-defined types". The include is the price of the
+// typed property; QML needs the real type here anyway to reach the pane's own properties.
+#include "PhoneFiles.h"
+
 #include <QJsonValue>
 #include <QObject>
 #include <QString>
