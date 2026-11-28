@@ -35,6 +35,7 @@ ctest --preset msvc-debug -R <regex>
 
 - `python tools/check_source_rules.py` (CTest `gs_source_rules`) must pass: no parsing of `dumpsys` / `wm` output, no fixed-delay synchronization (sleeps, delayed single-shot timers, `postDelayed`; a deliberate delay carries `source-rule-allow R9: <reason>` on the same line), no `CopyFromScreen`, every QML `Text` declares `textFormat`, controls in `src/ui/controls` take colors, sizes and durations only from the theme, and every user-facing string is English in code and translated in `src/app/i18n/gamescrcpy_zh_CN.ts`.
 - After changing interface text, run the `update_translations` target and translate the new entries.
+- `python tools/check_translations.py` (CTest `gs_translations`) must pass: every `qsTr` and every `translate("Context", …)` source is in `gamescrcpy_zh_CN.ts` under that context. `gs_source_rules` only proves that the entries which are there carry a translation; this one finds a string that never got an entry, which otherwise stays untranslated in silence until someone runs `update_translations`.
 - Protocol changes go through `protocol/SPEC.md` and `protocol/tools/gen_vectors.py`; never edit the generated vectors by hand. Both the C++ and the Java tests must pass.
 - After changing the script API table in `src/script/src/Api.cpp`, regenerate `sdk/` with `gs api write sdk`.
 

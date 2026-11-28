@@ -763,6 +763,36 @@ i18n 补全（`.ts` 未跑 lupdate，存量另有百余条欠账）、真机验�
 （同步本身可能完全成功，不该整轮判红）；某一天的目录被别的程序占着 → 其余照删；隔离区根本不存在 →
 报告里什么也不写。`pruneSyncReports` 仍在写盘之后，顺序不变。
 
+### 9.16 译文门禁与被推翻的"百余条欠账"（P8d）
+
+**先纠错**：手册从 P8 起一直写着"存量百余条旧文案没有中文"，P8c 那轮我又报成 75 条。两个数都是
+**测量错误**，真实缺口是 **5 条**，而且全部出自同一个原因：`FolderSyncBatch.cpp` 里那五句
+`QCoreApplication::translate("FolderSyncService", …)` 在整个 `.ts` 里**连 context 都没建**。
+
+错在哪儿：`.ts` 是 XML，`The phone&apos;s screen` 这种行里的 `&apos;` 反解前后长度不同；我拿
+`<source>` 原文（未反解）去和 QML 字面量比，凡是带撇号、引号、`&`、`<` 的串都被判成"缺"。
+"百余条"里九成是这种假阳性。**结论：凡是拿 XML 当文本做集合比较，比较前必须反解实体**；
+更稳的是交给 `xml.etree` 解析（本脚本就是这么做的）。
+
+**新门禁 `tools/check_translations.py`**（CTest `gs_translations`，另有 `--self-test` 9 例）：
+
+- 扫 `src/**/*.qml` 的 `qsTr(...)`，context 取**文件基名**（Qt 运行时就是这么查的）。
+- 扫 `src/**/*.cpp|*.h` 的 `QCoreApplication::translate("Ctx", …)` 与 `GS_TRANSLATE_NOOP("Ctx", …)`，
+  context 用调用里写死的那个。**只管写明了 context 的形式**：裸 `tr(...)` 的 context 是所在类，
+  正则认不出来，硬猜只会制造假红。
+- 源串先还原转义（`\"`、`\\`、`\n`、`\u2191`、`\xE9`）再比，`.ts` 用 `ElementTree` 读（实体由它反解）。
+- 跨行 `"a " + "b"` **直接把字面量连起来**，中间不加空格——`qsTr(", ")` 这种尾随空格本身就带在
+  第一段里，加空格就永远比不中。
+- 变量来源（`qsTr(title)`）跳过：它没有静态源串可比，lupdate 也收不到。
+
+**与 `check_source_rules.py` 的 I18N 规则不重叠**：那条管的是"已存在的条目不能留 `unfinished`，
+且源串必须是英文"。一条**根本没进 .ts** 的字符串它看不见——因为那不是"未完成"，是"不存在"。
+两者合起来才闭环：有条目、条目有译文、源串该是英文。
+
+**这轮补了什么**：`gamescrcpy_zh_CN.ts` 新建 `FolderSyncService` context，5 条
+（`%1 requested pair(s) cannot run` / `nothing to sync` / `no phone` / `this phone has no sync pairs` /
+`every pair of this phone is switched off`）。全是同步页与胶囊按钮失败时的 toast 文案，之前一直显示英文。
+
 ---
 
 ## 10. 存储与迁移
@@ -851,6 +881,7 @@ i18n 补全（`.ts` 未跑 lupdate，存量另有百余条欠账）、真机验�
 | P8 | 收尾（**已实施**） | 帮助文档（`src/app/help/index.json` + `en/`、`zh_CN/` 的 `files.md` / `folder-sync.md`，并补进 `mirror-window.md`）、i18n 补全、`CHANGELOG.md`、性能与内存自查 | 静态门禁全绿 + 帮助里能查到新功能；`gs_app_tests` 仍需编译后跑 |
 | P8b | 收尾补漏（**已实施**） | `SyncTuning`（报告份数 / 占用重试 / 隔离天数）与两处清理、`reportHistory` + `openReport` + 历史下拉、文件页“同步这个文件夹”、新文案译文 | 配置 14 用例 / 142 断言、执行器 16 用例 / 112 断言（均未跑）；真机验收待做 |
 | P8c | 远端隔离区（**已实施**） | `staleSyncTrashDays`（两侧共用的日期判断）、`sweepRemoteSyncTrash`（列举 + 逐个删 + 失败不中断）、报告新增 `trashedDays` / `trashProblem`、页面状态行与帮助/译文 | 配置 15 用例 / 148 断言、执行器 18 用例 / 135 断言（均未跑）；真机验收待做 |
+| P8d | 译文门禁（**已实施**） | `tools/check_translations.py`（按 (context, source) 比对全部 `qsTr` 与显式 context 的 `translate`，XML 实体与 `\uXXXX` 转义都还原后再比）+ CTest `gs_translations` / `gs_translations_selftest`；补 `FolderSyncService` 整个 context 的 5 条译文 | 自检 9 例全绿；真实仓库 5 条 → 0 条。**此前"存量百余条"的说法作废**，见 9.16 |
 | P9（可选） | Shizuku 路线 | 协议 `0x2xxx` + 能力位 14 + companion 实现 | 向量双端通过；无 adb 场景可读写 Android/data |
 
 每个阶段结束必须：`git commit`（英文、≤72 字符首行）→ 跑 4 条门禁 → 更新 `CHANGELOG.md`。
@@ -907,6 +938,7 @@ i18n 补全（`.ts` 未跑 lupdate，存量另有百余条欠账）、真机验�
 cmake --workflow --preset msvc-debug            # 全绿
 cmake --build --preset msvc-debug --target all_qmllint   # 0 警告
 python tools/check_source_rules.py              # 0 违规
+python tools/check_translations.py              # 0 条源串缺条目（CTest gs_translations）
 python tools/gen_icons.py --check              # 图标已生成
 ```
 
@@ -1211,4 +1243,33 @@ python tools/gen_icons.py --check              # 图标已生成
   QML 括号与 `Theme.*` 令牌、`FolderSync.*` 成员对照、`.ts` 合法 XML（195 context，`FolderSyncPage` 40 条
   全部有译文）
 - 未做：存量百余条旧文案、真机验收（含手机侧清扫）、`all_qmllint`、P9（Shizuku）
+- 是否已提交：是（本次提交）
+
+## 2026-11-28 · P8d 译文门禁，以及"百余条欠账"是测量错误
+- 改了什么：
+  - 新增 `tools/check_translations.py`（`--self-test` 9 例）：按 `(context, source)` 比对
+    `qsTr` 与显式 context 的 `translate` / `GS_TRANSLATE_NOOP`，`.ts` 用 `ElementTree` 读
+  - `tests/CMakeLists.txt`：登记 `gs_translations` 与 `gs_translations_selftest`
+  - `src/app/i18n/gamescrcpy_zh_CN.ts`：新建 `FolderSyncService` context，补 5 条
+  - `AGENTS.md`：规则列表加一条，说清它与 `gs_source_rules` 的 I18N 规则不重叠
+  - 本文档 13.3 命令块、12 章 P8d 行、新增 9.16
+- 为什么：P8 起一直记着"存量百余条旧文案没有中文"，P8c 那轮报成 75 条。**两个数都是错的**，
+  真实缺口 5 条，全部来自 `FolderSyncBatch.cpp` 里五句 `translate("FolderSyncService", …)`——
+  整个 context 在 `.ts` 里不存在。
+- 错的根因：拿 `<source>` 原文（`&apos;` 未反解）与 QML 字面量做集合比较，凡带撇号/引号/`&`/`<`
+  的串都被判成缺。"百余条"九成是假阳性。**XML 不能当纯文本比**，交给 `ElementTree`。
+- 几个决定：
+  1. **context 按运行时的口径取**：QML 用文件基名，C++ 只认写明了 context 的调用。裸 `tr(...)`
+     的 context 是所在类，正则认不出类名，硬猜只会制造假红——宁可漏报，不可误报。
+  2. **转义先还原再比**：`\u2191` 这类在 `.ts` 里存的是真字符 `↑`，不还原就永远比不中
+     （`KeyLabels.cpp` 的 4 条就是这样被误报的）。跨行拼接**不加空格**：`qsTr(", ")` 的尾随空格
+     就在第一段里。
+  3. **不检查译文内容**：只保证"有条目"，中文写得好不好归 review；`unfinished` 归 `gs_source_rules`。
+  4. **不放进 `check_source_rules.py`**：那是"评审守不住的规则"，而这条是"构建守不住的一致性"，
+     混在一起会让一个 400 行的脚本变成两种职责。
+- 影响文档：本文档 9.16（新增）/ 12（P8d 行）/ 13.3（命令块）/ 本节；`AGENTS.md`
+- 测试：`--self-test` 9 例全绿（4 条读全、全已知、未登记被报、C++ context/source 被报、转义匹配、
+  变量来源跳过）；真实仓库 **5 条 → 0 条**
+- 静态门禁：`check_source_rules.py` 0 违规（新 .py 也在它的 EVERYWHERE 扫描范围内）
+- 未做：真机验收、`all_qmllint`、编译；P8c 遗留的四项功能缺口不变
 - 是否已提交：是（本次提交）
