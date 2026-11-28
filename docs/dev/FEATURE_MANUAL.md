@@ -1279,3 +1279,56 @@ python tools/gen_icons.py --check              # 图标已生成
 - 未做：真机验收、`all_qmllint`（需 Qt）；P8c 遗留的四项功能缺口不变；Android 包因沙箱
   拦 `~/.gradle` 与 `android/*/build` 写入未出
 - 是否已提交：是（本次提交）
+
+## 2026-11-28 · 修 ADR-0112：节点预算把宿主自己的 I/O 也算进去了
+- 改了什么：
+  - `src/exthost/src/InProcess.cpp`：新增 `thread_local` 宿主耗时累加器与 RAII 守卫 `HostTime`，
+    盖在会等外部世界的宿主入口上（`store_get/set`、`setting_get`、`claim/release`、
+    `call_service`、`device_list/open/write/control/close`）；`InProcessModule::call` 把这段
+    从 `took` 里减掉（夹到 0 以上）再和 `kNodeBudget`（100 ms）比
+  - `src/exthost/src/Hosted.cpp`：新增 `Impl::answerWait()` = `max(budget, hangLimit)`，
+    `HostedModule::call` 与 `Impl::ask` 都按它等答案；超时的提示里报真实等待值
+  - `tests/unit/app/NativeExtensionTests.cpp`：两条回归用例（见下）
+  - `docs/extensions/native.md`：`store_get/set` 那行补一句"读写等待不算在节点预算里"
+  - `CHANGELOG.md`：未发布 → 修复
+- 为什么：本机第一次把 `GS_BUILD_APP` 打开后，ADR-0112 那条 store 用例红，且**红的用例会漂**。
+  症状（`remember` 返 true 但 `recall` 空串、加载超深文件后 `remember` 恒 false、`recall` 不存在的键
+  却正常）指向 JSON 嵌套解析，实测 `nlohmann::json::accept` 对 8/30/64/100 层全部接受，排除。
+- 真因：**节点预算被算了两遍**，两个计时器都不合理。
+  1. guest 侧 `call` 用墙钟把节点整段调用计入，而节点里调 `store_set` 的**写盘等待也在里面**；
+     本机首次落盘实测 704 ms（`patiently` 为共享冲突睡 50/100/150/250…，杀软占文件时就这样），
+     于是节点被判 `TooSlow`，可它自己什么都没算。
+  2. host 侧等答案只等 `budget`(100 ms)，而看门狗杀进程用 `hangLimit`(2 s)：答案晚到就整个丢掉，
+     节点白干；一个慢调用还会把后续调用一起拖成超时——这就是"红会漂"。
+- 几个决定：
+  1. **预算只有一个口径**：只算节点自己的耗时（guest 量、减掉宿主回调），host 只负责别把答案等丢。
+     "太慢"的判定权归量到数的那一侧，报的也是它的数字（"the node took 150 ms"），
+     而不是 host 的"did not answer within"。
+  2. **host 侧等 `hangLimit` 而不是另设一个魔数**：看门狗本来就是"多久没答就杀"，等得比它短
+     只会制造"答案到了却没人接"。真挂死的节点仍会被杀。
+  3. **守卫用 RAII 而不是在 `call` 里判断"当前是否在宿主回调内"**：后者要维护状态机，
+     而守卫放在函数第一行，任何 return 路径都覆盖，还能自动嵌套累加。
+  4. **只盖会等外部世界的入口**：`log`/`notify`/`emit_event` 这些是队列操作，微秒级，加了反而噪声。
+- 测试：`gs_app_tests` **1288/1289 过**（48839/48840 断言）。新增两条，都做过"撤掉修法必变红"验证：
+  - `the store a node was given is not charged to the node's own budget`：假 `HostServices` 的
+    `storeGet/storeSet` 各睡 160 ms，节点仍须返回成功（撤掉减法 → 报 "the node took 160 ms"）
+  - `a node that overruns its budget is reported by the guest, not as a silent process`：节点睡 150 ms，
+    必须是 guest 的"the node took …"（撤掉 `answerWait` → 变成 host 的 "did not answer within"）
+  - 剩下那条红是 `ExtensionUpdatesTests` 往 `%APPDATA%\WorkDaddy\...` 解包时报
+    `archive-write-failed`，单独复跑通过，属本机沙箱/杀软偶发
+- 静态门禁（四条全绿）：`check_source_rules.py` 0 违规、`check_translations.py` 0 缺失、
+  `check_qml_aot.py build/msvc-debug` 223 个 QML 文件 0 次"对无 metaobject 类型取属性"、
+  `gen_icons.py --check` 通过
+- 构建：`msvc-debug` 全量绿；`msvc-release`（LTO）`BUILD=0`
+- 测试（release）：`ctest --test-dir build/msvc-release -j 4` → **196 项 100% 通过**
+  （192 实跑、3 个真机用例 skip、`gs_endurance_smoke` 127 s、`gs_app_tests` 266 s）。
+  debug 下那条 `ExtensionUpdatesTests` 的偶发红在 release 复跑未再出现。
+- 出包：`tools/package.ps1 -NoSetup -Smoke` →
+  `dist/GameScrcpy-2.2.1-portable.zip`（78.1 MB）、`dist/GameScrcpy-2.2.1-symbols.zip`（138.6 MB）；
+  脚本自检 `imports: all 99 programs and DLLs find what they import`、
+  `gs.exe --version` = `gs 2.2.1`、`GameScrcpy.exe --smoke-test` = `first frame shown`。
+  **安装包没出**：本机没有 Inno Setup，`-NoSetup` 跳过 `setup.exe`（要出就装 Inno Setup 6/7 或设 `GS_ISCC`）。
+- Android：`:companion:assembleDebug`（10.0 MB）与 `:server:assembleRelease`（215 KB，
+  只为桌面包里那份 `gs-server.apk` 的 dex）均 `BUILD SUCCESSFUL`
+- 未做：真机验收、`all_qmllint`；P9 Shizuku 与跨窗格拖拽等四项功能缺口不变
+- 是否已提交：是（本次提交）

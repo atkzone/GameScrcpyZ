@@ -957,6 +957,29 @@ InProcessModule::Impl& implOf(void* context)
     return *static_cast<InProcessModule::Impl*>(context);
 }
 
+// Time a node spends inside a host call it made - a store write waiting for another program to let
+// go of the file, a device request waiting for adb - is not the node's own time. `call` subtracts
+// it from what it charges the node, so an extension that uses its store is not reported as too
+// slow because of the disk it was handed.
+thread_local std::chrono::steady_clock::duration t_hostTime{};
+
+class HostTime
+{
+public:
+    HostTime() : m_started(std::chrono::steady_clock::now()) {}
+    ~HostTime()
+    {
+        t_hostTime += std::chrono::steady_clock::now() - m_started;
+    }
+    HostTime(const HostTime&) = delete;
+    HostTime& operator=(const HostTime&) = delete;
+    HostTime(HostTime&&) = delete;
+    HostTime& operator=(HostTime&&) = delete;
+
+private:
+    std::chrono::steady_clock::time_point m_started;
+};
+
 int32_t setText(gs_ext_result* result, uint32_t type, const char* text, size_t size)
 {
     if (result == nullptr || result->host == nullptr || (text == nullptr && size > 0) || size > kMostTextBytes) {
@@ -1017,6 +1040,7 @@ uint64_t hostNow(void* context)
 
 int32_t hostStoreGet(void* context, const char* key, size_t keySize, gs_ext_result* value)
 {
+    const HostTime hostTime;
     if (key == nullptr || value == nullptr) {
         return GS_EXT_BAD_ARGUMENT;
     }
@@ -1048,6 +1072,7 @@ int32_t hostStoreGet(void* context, const char* key, size_t keySize, gs_ext_resu
 
 int32_t hostStoreSet(void* context, const char* key, size_t keySize, const char* json, size_t jsonSize)
 {
+    const HostTime hostTime;
     if (key == nullptr || (json == nullptr && jsonSize > 0)) {
         return GS_EXT_BAD_ARGUMENT;
     }
@@ -1119,6 +1144,7 @@ int32_t hostSupports(void*, const char* feature)
 int32_t hostSettingGet(void* context, const char* key, size_t keySize, const char* phone, size_t phoneSize,
                        gs_ext_result* value)
 {
+    const HostTime hostTime;
     InProcessModule::Impl& impl = implOf(context);
     if (key == nullptr || keySize == 0 || (phone == nullptr && phoneSize > 0) || value == nullptr) {
         return GS_EXT_BAD_ARGUMENT;
@@ -1167,6 +1193,7 @@ int32_t hostDevicesChanged(void* context, const char* provider, size_t size)
 
 int32_t hostClaim(void* context, const char* resource, size_t size, uint32_t flags)
 {
+    const HostTime hostTime;
     InProcessModule::Impl& impl = implOf(context);
     if (resource == nullptr || size == 0 || (flags & ~GS_EXT_CLAIM_WAIT) != 0 ||
         !validResource(std::string_view(resource, size))) {
@@ -1181,6 +1208,7 @@ int32_t hostClaim(void* context, const char* resource, size_t size, uint32_t fla
 
 int32_t hostRelease(void* context, const char* resource, size_t size)
 {
+    const HostTime hostTime;
     InProcessModule::Impl& impl = implOf(context);
     if (resource == nullptr || size == 0 || !validResource(std::string_view(resource, size))) {
         return GS_EXT_BAD_ARGUMENT;
@@ -1271,6 +1299,7 @@ int32_t hostInputEvent(void* context, const char* source, size_t sourceSize, con
 int32_t hostCallService(void* context, const char* service, size_t serviceSize, const char* json, size_t jsonSize,
                         gs_ext_result* result)
 {
+    const HostTime hostTime;
     InProcessModule::Impl& impl = implOf(context);
     if (service == nullptr || serviceSize == 0 || serviceSize > kMostServiceTargetBytes ||
         (json == nullptr && jsonSize > 0) || jsonSize > kMostServiceBytes || result == nullptr) {
@@ -1390,6 +1419,7 @@ int32_t askDevices(InProcessModule::Impl& impl, std::string_view request, const 
 
 int32_t hostDeviceList(void* context, gs_ext_result* devices)
 {
+    const HostTime hostTime;
     if (devices == nullptr) {
         return GS_EXT_BAD_ARGUMENT;
     }
@@ -1399,6 +1429,7 @@ int32_t hostDeviceList(void* context, gs_ext_result* devices)
 int32_t hostDeviceOpen(void* context, const char* id, size_t idSize, const char* options, size_t optionsSize,
                        uint64_t* device, gs_ext_result* answer)
 {
+    const HostTime hostTime;
     if (device == nullptr) {
         return GS_EXT_BAD_ARGUMENT;
     }
@@ -1437,6 +1468,7 @@ int32_t hostDeviceOpen(void* context, const char* id, size_t idSize, const char*
 int32_t hostDeviceWrite(void* context, uint64_t device, const void* data, size_t size, const char* target,
                         size_t targetSize, gs_ext_result* answer)
 {
+    const HostTime hostTime;
     if (device == 0 || (data == nullptr && size > 0) || size > kMostDeviceWriteBytes ||
         (target == nullptr && targetSize > 0) || targetSize > kMostServiceBytes) {
         return GS_EXT_BAD_ARGUMENT;
@@ -1460,6 +1492,7 @@ int32_t hostDeviceWrite(void* context, uint64_t device, const void* data, size_t
 int32_t hostDeviceControl(void* context, uint64_t device, const char* request, size_t requestSize,
                           gs_ext_result* answer)
 {
+    const HostTime hostTime;
     if (device == 0 || request == nullptr || requestSize == 0 || requestSize > kMostServiceBytes) {
         return GS_EXT_BAD_ARGUMENT;
     }
@@ -1477,6 +1510,7 @@ int32_t hostDeviceControl(void* context, uint64_t device, const char* request, s
 
 int32_t hostDeviceClose(void* context, uint64_t device)
 {
+    const HostTime hostTime;
     InProcessModule::Impl& impl = implOf(context);
     if (device == 0) {
         return GS_EXT_BAD_ARGUMENT;
@@ -2516,10 +2550,17 @@ CallResult InProcessModule::call(std::size_t node, std::span<const Value> argume
     std::chrono::steady_clock::duration took{};
     {
         const std::scoped_lock lock(d.nodeMutex);
+        const std::chrono::steady_clock::duration hostBefore = t_hostTime;
         const auto started = std::chrono::steady_clock::now();
         status = entry.call(entry.context, values.empty() ? nullptr : values.data(),
                             static_cast<std::uint32_t>(values.size()), &result);
         took = std::chrono::steady_clock::now() - started;
+        // Only what the node did itself is charged to it: the store write or the adb wait it asked
+        // for belongs to the host (see HostTime).
+        took -= t_hostTime - hostBefore;
+        if (took < decltype(took)::zero()) {
+            took = decltype(took)::zero();
+        }
     }
     if (status != GS_EXT_OK) {
         return {CallStatus::Failed, {},

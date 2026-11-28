@@ -52,6 +52,7 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -4493,6 +4494,79 @@ TEST_CASE("ADR-0112: a DLL cannot keep a value nested more than 64 levels deep i
     CHECK_FALSE(callNode(*inside, "remember", {key("deep"), json(nested(30000))}).value.flag);
     CHECK(callNode(*inside, "remember", {key("kept"), json("2")}).value.flag);
     CHECK(callNode(*inside, "recall", {key("kept")}).value.text == "2");
+}
+
+namespace {
+
+// A store that takes its time, the way a real one does when another program holds the file. The
+// waiting happens inside the host call, and the node did nothing but ask for it.
+class PatientStore : public exthost::HostServices
+{
+public:
+    void log(int, std::string_view) override {}
+    [[nodiscard]] bool notify(std::string_view, std::string_view) override { return false; }
+
+    [[nodiscard]] exthost::StoreReply storeGet(std::string_view key) override
+    {
+        std::this_thread::sleep_for(160ms);
+        const auto found = m_values.find(std::string(key));
+        if (found == m_values.end()) {
+            return {exthost::ServiceStatus::Ok, std::nullopt};
+        }
+        return {exthost::ServiceStatus::Ok, found->second};
+    }
+
+    exthost::ServiceStatus storeSet(std::string_view key, std::optional<std::string_view> json) override
+    {
+        std::this_thread::sleep_for(160ms);
+        m_values.insert_or_assign(std::string(key), json ? std::string(*json) : std::string());
+        return exthost::ServiceStatus::Ok;
+    }
+
+private:
+    std::map<std::string, std::string> m_values;
+};
+
+}
+
+TEST_CASE("the store a node was given is not charged to the node's own budget")
+{
+    PatientStore services;
+    Scratch scratch;
+    std::string problem;
+    const std::unique_ptr<exthost::InProcessModule> module = exthost::InProcessModule::load(
+        {.dll = kTestDll, .store = scratch / "store.json", .granted = {}, .services = &services, .hostStore = true},
+        problem);
+    REQUIRE_MESSAGE(module != nullptr, problem);
+
+    // Each store call waits 160 ms - more than the node's 100 ms budget - while the node itself does
+    // nothing but ask. Charging that to the node would report a perfectly good node as too slow.
+    const exthost::CallResult remembered =
+        callNode(*module, "remember", {textValue(exthost::ValueType::String, "kept"),
+                                       textValue(exthost::ValueType::Json, "[1,2]")});
+    REQUIRE_MESSAGE(remembered.ok(), remembered.problem);
+    CHECK(remembered.value.flag);
+    const exthost::CallResult recalled = callNode(*module, "recall", {textValue(exthost::ValueType::String, "kept")});
+    REQUIRE_MESSAGE(recalled.ok(), recalled.problem);
+    CHECK(recalled.value.text == "[1,2]");
+}
+
+TEST_CASE("a node that overruns its budget is reported by the guest, not as a silent process")
+{
+    Scratch scratch;
+    std::string problem;
+    const std::unique_ptr<exthost::HostedModule> module = exthost::HostedModule::start(hostedOptions(scratch), problem);
+    REQUIRE_MESSAGE(module != nullptr, problem);
+    REQUIRE(module->waitReady(20s));
+
+    exthost::Value wait;
+    wait.type = exthost::ValueType::Duration;
+    wait.number = 150;
+    const exthost::CallResult slow = callNode(*module, "slow", {wait});
+    CHECK(slow.status == exthost::CallStatus::TooSlow);
+    // The node did answer, it only spent more than its budget. The guest measured that, and its
+    // number is the one worth showing: the host's own timeout must not answer in its place.
+    CHECK(slow.problem.find("the node took") != std::string::npos);
 }
 
 TEST_CASE("ADR-0112: a list of devices or phones from a DLL nested more than 64 levels deep is left out, so that it "

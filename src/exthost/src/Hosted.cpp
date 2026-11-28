@@ -1367,6 +1367,16 @@ struct HostedModule::Impl {
         }
     }
 
+    // How long a caller waits for an answer. The node's own budget is measured in the guest, where
+    // only the node's own work counts; the host must wait at least as long as it is willing to keep
+    // the process alive, or an answer that arrives late is thrown away and the call is reported as
+    // silent even though the node did the work. hangLimit is when the watchdog kills the process,
+    // so that is the floor.
+    [[nodiscard]] std::chrono::milliseconds answerWait(std::chrono::milliseconds asked) const
+    {
+        return std::max(asked, options.hangLimit);
+    }
+
     CallResult ask(detail::Kind kind, const detail::WireWriter& payload, std::string_view what,
                    std::optional<std::chrono::milliseconds> limit = std::nullopt)
     {
@@ -1384,11 +1394,12 @@ struct HostedModule::Impl {
         answers.emplace(id, std::nullopt);
         outstanding.emplace(id, Steady::now());
         SetEvent(channel->toHostEvent());
-        const bool answered = changed.wait_for(lock, budget, [this, id] { return answers.at(id).has_value(); });
+        const std::chrono::milliseconds waited = answerWait(budget);
+        const bool answered = changed.wait_for(lock, waited, [this, id] { return answers.at(id).has_value(); });
         CallResult result = answered ? std::move(*answers.at(id))
                                      : CallResult{CallStatus::TooSlow, {},
                                                   std::string(what) + " did not answer within " +
-                                                      std::to_string(budget.count()) + " ms"};
+                                                      std::to_string(waited.count()) + " ms"};
         answers.erase(id);
         return result;
     }
@@ -1548,11 +1559,12 @@ CallResult HostedModule::call(std::size_t node, std::span<const Value> arguments
     d.answers.emplace(id, std::nullopt);
     d.outstanding.emplace(id, Steady::now());
     SetEvent(d.channel->toHostEvent());
-    const bool answered = d.changed.wait_for(lock, d.options.budget, [&d, id] { return d.answers.at(id).has_value(); });
-    CallResult result =
-        answered ? std::move(*d.answers.at(id))
-                 : CallResult{CallStatus::TooSlow, {},
-                              "the node did not answer within " + std::to_string(d.options.budget.count()) + " ms"};
+    const std::chrono::milliseconds waited = d.answerWait(d.options.budget);
+    const bool answered = d.changed.wait_for(lock, waited, [&d, id] { return d.answers.at(id).has_value(); });
+    CallResult result = answered ? std::move(*d.answers.at(id))
+                                 : CallResult{CallStatus::TooSlow, {},
+                                              "the node did not answer within " + std::to_string(waited.count()) +
+                                                  " ms"};
     d.answers.erase(id);
     return result;
 }
