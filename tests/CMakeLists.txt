@@ -4,6 +4,11 @@ add_test(NAME gs_source_rules_selftest
     COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/check_source_rules.py" --self-test)
 add_test(NAME gs_source_rules
     COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/check_source_rules.py" --root "${PROJECT_SOURCE_DIR}")
+# Every qsTr and stated-context translate call reaches the .ts file (check_translations.py).
+add_test(NAME gs_translations_selftest
+    COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/check_translations.py" --self-test)
+add_test(NAME gs_translations
+    COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/check_translations.py" --root "${PROJECT_SOURCE_DIR}")
 add_test(NAME gs_icons_generated
     COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen_icons.py" --check)
 add_test(NAME gs_example_images_current

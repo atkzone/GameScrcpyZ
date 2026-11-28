@@ -7651,6 +7651,29 @@
     </message>
 </context>
 <context>
+    <name>FolderSyncService</name>
+    <message>
+        <source>%1 requested pair(s) cannot run</source>
+        <translation>有 %1 组跑不了</translation>
+    </message>
+    <message>
+        <source>nothing to sync</source>
+        <translation>没有要同步的内容</translation>
+    </message>
+    <message>
+        <source>no phone</source>
+        <translation>没连手机</translation>
+    </message>
+    <message>
+        <source>this phone has no sync pairs</source>
+        <translation>这台手机还没建同步组</translation>
+    </message>
+    <message>
+        <source>every pair of this phone is switched off</source>
+        <translation>这台手机的同步组都关着</translation>
+    </message>
+</context>
+<context>
     <name>FolderSyncPage</name>
     <message>
         <source>Tick at least one folder pair first</source>
