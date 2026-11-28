@@ -3611,6 +3611,13 @@ void DeviceManager::dismissLatencyTest(const QString& serial)
     rowChanged(index);
 }
 
+void DeviceManager::notifyUser(const QString& text, const QString& tone)
+{
+    if (!text.isEmpty()) {
+        emit userNotice(text, tone);
+    }
+}
+
 void DeviceManager::setRecording(const QString& serial, bool on)
 {
     const int index = indexOf(serial);

@@ -48,6 +48,9 @@ struct DeviceFacts {
     bool noPicture = false;
     bool recording = false;
     bool systemPanel = false;
+    // Folder pairs of this phone that a Sync all would run. Zero keeps "Sync now" out of the list
+    // rather than offering a command that would report "nothing to do".
+    int syncPairs = 0;
 };
 
 class DeviceCommandHost
@@ -84,6 +87,9 @@ public:
     virtual void connectOverNetwork(const QString&, const QString&) {}
     virtual void setRecording(const QString&, bool) {}
     virtual void showSystemPanel(const QString&, protocol::SystemPanelAction) {}
+    // Runs every enabled folder pair of this phone, the same as the capsule button does, so the
+    // palette can start a backup without walking to the sync page first.
+    virtual void syncFolders(const QString&) {}
 };
 
 using UiRequest = std::function<void(const QString& id, const QString& target)>;

@@ -34,6 +34,7 @@ device.profile.previous
 device.quickSettings
 device.screenOff
 device.settings
+device.syncNow
 device.showWindow
 device.toolbar
 device.transport.adb

@@ -241,6 +241,9 @@ public:
     void setMeasuringLatency(const QString& serial, bool on);
     void setRecording(const QString& serial, bool on);
     void showSystemPanel(const QString& serial, protocol::SystemPanelAction action);
+    // A line for the main window's toast, for work started somewhere the window does not watch --
+    // the command palette, mostly. The tone is a notice tone ("info", "bad", "ok").
+    void notifyUser(const QString& text, const QString& tone);
     void toggleToolbar(const QString& serial);
     void setKeymap(const QString& serial, bool on);
     void setCameraLocked(const QString& serial, bool locked);
@@ -413,6 +416,7 @@ signals:
     void usbDriverReady(const QString& name);
     void recordingFinished(const QVariantMap& info);
     void recordingNotice(const QString& text, const QString& tone);
+    void userNotice(const QString& text, const QString& tone);
     void transferUpdated(const QVariantMap& job);
     void capturesChanged();
     void backgroundsChanged();

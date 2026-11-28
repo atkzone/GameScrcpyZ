@@ -5325,6 +5325,14 @@
         <translation>分栏 方向 上下 左右 行 列</translation>
     </message>
     <message>
+        <source>Sync this phone's folders now</source>
+        <translation>立即同步这台手机的文件夹</translation>
+    </message>
+    <message>
+        <source>backup sync folders pairs copy now</source>
+        <translation>备份 同步 文件夹 配对 复制 现在</translation>
+    </message>
+    <message>
         <source>Go to extensions</source>
         <translation>转到扩展</translation>
     </message>
@@ -24719,6 +24727,13 @@
     <message>
         <source>No folder inside this one. Use it, or go up.</source>
         <translation>这里没有子文件夹。可以直接用这个，或者往上一层。</translation>
+    </message>
+</context>
+<context>
+    <name>AppCommandHost</name>
+    <message>
+        <source>Syncing this phone's folder pairs</source>
+        <translation>正在同步这台手机的文件夹配对</translation>
     </message>
 </context>
 </TS>

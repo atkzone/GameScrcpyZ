@@ -1900,3 +1900,90 @@ Android/obb; the phone's own file manager can still open it.`（`%1` 是文件�
 
 测试：`PhoneFileBackendTests` 加一条，覆盖保护/非保护、权限/满盘/空消息六种组合。`PhoneFiles` 里那段
 分支本身依赖真 adb 的失败回包，交给真机验收（拖入或上传到 `Android/data` 会被拒的那种机型）。
+
+## 2026-11-29（第九轮）· 命令面板能直接让一台手机开始同步
+
+同步有两种入口：同步页上按"Sync selected"，或者投屏窗口右下角那个胶囊按钮（对这台的**全部**
+已启用配对跑一遍）。第二种入口是最省事的，但它只挂在投屏窗口里——手机在前台跑着、人却在主窗口
+里，就没有第三条路。这轮补一条命令 `device.syncNow`。
+
+### 1. 为什么这条命令不走 `UiRequest`
+
+`device.apps`、`device.files` 这些命令都是"切到某个页面"，所以 `run()` 里调 `request(id, serial)`
+让 QML 去切。`device.syncNow` 不是：它不切页，动作全在 `FolderSyncService` 里（排队、找 adb、
+跑执行器）。绕一圈让 QML 再转回来只会多一次跨语言调用，还得让 QML 重新判断能不能跑。
+
+所以 `DeviceCommandHost` 多一个方法，不是多一条请求：
+
+```cpp
+// Runs every enabled folder pair of this phone, the same as the capsule button does.
+virtual void syncFolders(const QString&) {}
+```
+
+默认空实现（测试里的其他假宿主不必关心它），`AppCommandHost` 覆写成
+`FolderSyncService::instance()->syncDevice(serial)`——和胶囊按钮**同一个函数**，不是另写一份
+"批量同步"。两条入口行为一致这件事，靠的是共用实现，而不是靠两处代码写得像。
+
+### 2. "有没有东西可同步"这个计数放在哪
+
+`enabled` 要判"这台手机至少有一组配对开着"，而配对住在 `FolderSyncService` 里。`DeviceFacts`
+是命令层唯一看得到的东西，于是加一个字段：
+
+```cpp
+// Zero keeps "Sync now" out of the list rather than offering a command that would report
+// "nothing to do".
+int syncPairs = 0;
+```
+
+填它的地方**不是** `DeviceManager::factsOf()`。`DeviceManager` 到现在完全不认识同步服务，
+为了一个计数把两边绑起来不值得；把它填在 `AppCommandHost::devices()/device()` 里更合适——
+`AppCommandHost` 本来就是"命令层看到的世界"，它同时认识两边。
+
+计数用 `FolderSyncService::enabledPairCount(serial)`，不是 `pairs()`：命令表每次刷新都会问一遍
+`device(serial)`，而 `pairs()` 要在锁里建一整份 `QVariantList`（每对十一条字段），只为数个数太贵。
+
+`enabled` 是 `connected && syncPairs > 0`。`connected` 不能省：同步要占这台的 adb 通道，手机没在
+投屏时这条通道根本不存在（同步页自己也会排队等）。**宁可不列，也不列一条点了没反应的。**
+
+### 3. 异步动作的答案得有出口
+
+`Command::run` 返回 `void`。命令跑起来之后，"队列排上了"或者"这台手机没有开着的配对"这句话
+没地方说——而"点了同步什么也没发生"是最糟的回答。
+
+所以 `DeviceManager` 长了一条通用的小通道：
+
+```cpp
+void notifyUser(const QString& text, const QString& tone);   // 空文本直接不发
+signals:
+    void userNotice(const QString& text, const QString& tone);
+```
+
+`Main.qml` 里把它接到主窗口的 toast 上（和 `recordingNotice` 一样一行）。放在 `DeviceManager`
+而不是新起一个通知单例：它已经是主窗口大部分 toast 的来源，而 `AppCommandHost` 手里正好有它。
+
+### 4. 又一条刷新线
+
+和上一轮分栏那条一模一样的坑：`Commands::scheduleRefresh()` 只挂在 `DeviceManager` 的模型信号和
+`AppSettings` 上，`FolderSync::pairsChanged` 不在里面。后果是——在同步页新加一组配对、或者把一组
+开关打开，回到命令面板那条命令还是灰的，直到别的事情碰巧触发一次刷新。
+
+```qml
+Connections {
+    target: FolderSync
+    function onPairsChanged() { Commands.scheduleRefresh() }
+}
+```
+
+同样接在 `Main.qml`：`FolderSync` 不该认识 `Commands`。
+
+### 测试
+
+`CommandTests` 新增一条：三台手机——A 在投屏且有两组配对（可用）、B 在投屏但配对全关（不可用）、
+C 有配对但没在投屏（不可用），外加一个不存在的序列号（不可用）。断言命令的 `target` 是
+`Device`、`scope` 是 `Global`；对 B 和 C `trigger` 返回假且宿主一次都没被调用；对 A `trigger`
+返回真，宿主收到的是 `sync A`。`command-ids.txt` 登记 `device.syncNow`。
+
+### 门禁
+
+translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警告；`gs_app_tests`
+1317 用例全绿。

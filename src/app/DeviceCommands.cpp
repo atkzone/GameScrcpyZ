@@ -466,6 +466,13 @@ void addDeviceCommands(CommandTable& table, DeviceCommandHost& host, const UiReq
          .enabled = [](const DeviceFacts& facts) { return facts.files; },
          .run = [request](const DeviceFacts& facts) { request(QStringLiteral("device.files"), facts.serial); }});
     add(table, host,
+        {.id = "device.syncNow",
+         .title = GS_TRANSLATE_NOOP("Commands", "Sync this phone's folders now"),
+         .keywords = GS_TRANSLATE_NOOP("Commands", "backup sync folders pairs copy now"),
+         .icon = "sync",
+         .enabled = [](const DeviceFacts& facts) { return facts.connected && facts.syncPairs > 0; },
+         .run = [&host](const DeviceFacts& facts) { host.syncFolders(facts.serial); }});
+    add(table, host,
         {.id = "device.settings",
          .title = GS_TRANSLATE_NOOP("Commands", "Device settings"),
          .keywords = GS_TRANSLATE_NOOP("Commands", "options preferences override"),

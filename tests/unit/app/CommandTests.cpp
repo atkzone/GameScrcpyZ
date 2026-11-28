@@ -137,6 +137,7 @@ public:
     {
         calls.append(QStringLiteral("panel %1 %2").arg(serial).arg(static_cast<int>(action)));
     }
+    void syncFolders(const QString& serial) override { calls.append(QStringLiteral("sync ") + serial); }
 };
 
 }
@@ -1046,4 +1047,37 @@ TEST_CASE("the palette turns the file split over, and says which way it is")
     CHECK_FALSE(commands.isChecked(split));
     CHECK_FALSE(commands.isEnabled(side));
     CHECK_FALSE(commands.trigger(side));
+}
+
+TEST_CASE("the palette syncs a phone's folder pairs, and only when there is one to sync")
+{
+    FakeHost host;
+    // A pair is switched on and the phone is mirroring: the one case that can start a backup.
+    host.add(QStringLiteral("A")).connected = true;
+    host.list.back().syncPairs = 2;
+    // Mirroring, but every pair of this phone is switched off.
+    host.add(QStringLiteral("B")).connected = true;
+    // Pairs, but nothing running: the sync needs the phone's adb channel, which mirroring holds.
+    host.add(QStringLiteral("C")).canConnect = true;
+    host.list.back().syncPairs = 1;
+    Commands commands(host);
+
+    const QString sync = QStringLiteral("device.syncNow");
+    const Command* command = commands.table().find(sync);
+    REQUIRE(command != nullptr);
+    CHECK(command->target == gs::app::CommandTarget::Device);
+    CHECK(command->scope == CommandScope::Global);
+
+    CHECK(commands.isEnabled(sync, QStringLiteral("A")));
+    CHECK_FALSE(commands.isEnabled(sync, QStringLiteral("B")));
+    CHECK_FALSE(commands.isEnabled(sync, QStringLiteral("C")));
+    CHECK_FALSE(commands.isEnabled(sync, QStringLiteral("missing")));
+
+    // A phone with nothing to sync must not report a run that would never happen.
+    CHECK_FALSE(commands.trigger(sync, QStringLiteral("B")));
+    CHECK_FALSE(commands.trigger(sync, QStringLiteral("C")));
+    CHECK(host.calls.isEmpty());
+
+    CHECK(commands.trigger(sync, QStringLiteral("A")));
+    CHECK(host.calls == QStringList{QStringLiteral("sync A")});
 }

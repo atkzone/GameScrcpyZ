@@ -41,6 +41,7 @@ public:
     void connectOverNetwork(const QString& serial, const QString& name) override;
     void setRecording(const QString& serial, bool on) override;
     void showSystemPanel(const QString& serial, protocol::SystemPanelAction action) override;
+    void syncFolders(const QString& serial) override;
 
 private:
     DeviceManager& m_devices;

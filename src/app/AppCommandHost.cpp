@@ -1,9 +1,24 @@
 #include "AppCommandHost.h"
 
 #include "DeviceManager.h"
+#include "FolderSyncService.h"
 #include "WirelessController.h"
 
+#include <QCoreApplication>
+
 namespace gs::app {
+
+namespace {
+
+// The command table asks for these facts on every refresh, so this stays a count under the service's
+// own lock rather than building the whole pair list to throw it away.
+int syncPairsOf(const QString& serial)
+{
+    const FolderSyncService* sync = FolderSyncService::instance();
+    return sync == nullptr ? 0 : sync->enabledPairCount(serial);
+}
+
+}
 
 AppCommandHost::AppCommandHost(DeviceManager& devices, WirelessController& wireless)
     : m_devices(devices), m_wireless(wireless)
@@ -12,12 +27,20 @@ AppCommandHost::AppCommandHost(DeviceManager& devices, WirelessController& wirel
 
 std::vector<DeviceFacts> AppCommandHost::devices() const
 {
-    return m_devices.facts();
+    std::vector<DeviceFacts> all = m_devices.facts();
+    for (DeviceFacts& facts : all) {
+        facts.syncPairs = syncPairsOf(facts.serial);
+    }
+    return all;
 }
 
 std::optional<DeviceFacts> AppCommandHost::device(const QString& serial) const
 {
-    return m_devices.facts(serial);
+    std::optional<DeviceFacts> facts = m_devices.facts(serial);
+    if (facts) {
+        facts->syncPairs = syncPairsOf(serial);
+    }
+    return facts;
 }
 
 bool AppCommandHost::canRetryAdb() const
@@ -151,6 +174,21 @@ void AppCommandHost::setRecording(const QString& serial, bool on)
 void AppCommandHost::showSystemPanel(const QString& serial, protocol::SystemPanelAction action)
 {
     m_devices.showSystemPanel(serial, action);
+}
+
+void AppCommandHost::syncFolders(const QString& serial)
+{
+    FolderSyncService* sync = FolderSyncService::instance();
+    if (sync == nullptr) {
+        return;
+    }
+    const QString problem = sync->syncDevice(serial);
+    // The palette is not the sync page, so the queue's answer has to be a line in the window that
+    // asked: either why nothing will run, or that the work went in.
+    m_devices.notifyUser(problem.isEmpty()
+                             ? QCoreApplication::translate("AppCommandHost", "Syncing this phone's folder pairs")
+                             : problem,
+                         problem.isEmpty() ? QStringLiteral("info") : QStringLiteral("bad"));
 }
 
 }

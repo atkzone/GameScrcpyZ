@@ -369,6 +369,16 @@ Window {
         }
     }
 
+    // A pair switched on or off is what decides whether "Sync now" is offered, and the sync service
+    // is not a device signal either.
+    Connections {
+        target: FolderSync
+
+        function onPairsChanged() {
+            Commands.scheduleRefresh()
+        }
+    }
+
     Connections {
         target: ExtensionLinks
 
@@ -493,6 +503,10 @@ Window {
         }
 
         function onRecordingNotice(text: string, tone: string) {
+            root.notify(text, tone)
+        }
+
+        function onUserNotice(text: string, tone: string) {
             root.notify(text, tone)
         }
 

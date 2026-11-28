@@ -232,6 +232,14 @@ QVariantList FolderSyncService::pairs() const
     return out;
 }
 
+int FolderSyncService::enabledPairCount(const QString& serial) const
+{
+    std::lock_guard lock(m_mutex);
+    return static_cast<int>(std::ranges::count_if(m_config.pairs, [&serial](const SyncPair& pair) {
+        return pair.enabled && pair.serial == serial;
+    }));
+}
+
 QString FolderSyncService::problem() const
 {
     std::lock_guard lock(m_mutex);

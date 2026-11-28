@@ -59,6 +59,9 @@ public:
     static FolderSyncService* instance() noexcept { return s_instance; }
 
     [[nodiscard]] QVariantList pairs() const;
+    // How many pairs of this phone are switched on, which is what syncDevice() would run. The
+    // palette reads it per refresh, so it counts under the lock instead of building a variant list.
+    [[nodiscard]] int enabledPairCount(const QString& serial) const;
     [[nodiscard]] QString problem() const;
     [[nodiscard]] bool running() const;
     [[nodiscard]] QString runningId() const;
