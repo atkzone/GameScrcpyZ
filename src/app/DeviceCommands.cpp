@@ -1,5 +1,6 @@
 #include "DeviceCommands.h"
 
+#include "FilePanes.h"
 #include "TranslateNoop.h"
 
 #include <algorithm>
@@ -481,6 +482,8 @@ void addHubCommands(CommandTable& table, DeviceCommandHost& host, const UiReques
           GS_TRANSLATE_NOOP("Commands", "key mapping page"), "keyboard");
     addUi(table, request, "hub.tasks", GS_TRANSLATE_NOOP("Commands", "Go to tasks"),
           GS_TRANSLATE_NOOP("Commands", "tasks automation schedule page"), "bot");
+    addUi(table, request, "hub.sync", GS_TRANSLATE_NOOP("Commands", "Go to sync"),
+          GS_TRANSLATE_NOOP("Commands", "folder sync page backup copy compare"), "sync");
     addUi(table, request, "hub.extensions", GS_TRANSLATE_NOOP("Commands", "Go to extensions"),
           GS_TRANSLATE_NOOP("Commands", "extensions page plugins add-ons"), "puzzle", CommandScope::Global, {},
           CommandTarget::Topic);
@@ -539,6 +542,56 @@ void addHubCommands(CommandTable& table, DeviceCommandHost& host, const UiReques
     retry.run = [&host](const QString&) { host.retryAdb(); };
     [[maybe_unused]] const bool added = table.add(std::move(retry));
     Q_ASSERT_X(added, "addHubCommands", "invalid or duplicate command");
+
+    // The split belongs to the files page, but its state lives on the shared FilePanes object, which
+    // outlives the page. Turning it over from the palette with the page closed is therefore honest:
+    // the next visit opens with two panes. `enabled` stays false until the object exists, so a
+    // command palette built before the device manager finished setting up does not offer it.
+    Command split;
+    split.id = QStringLiteral("files.splitToggle");
+    split.title = GS_TRANSLATE_NOOP("Commands", "Show two folders side by side");
+    split.checkedTitle = GS_TRANSLATE_NOOP("Commands", "Show one folder");
+    split.keywords = GS_TRANSLATE_NOOP("Commands", "split pane second column copy move files two");
+    split.icon = QStringLiteral("windows-tile");
+    split.group = QStringLiteral("files.split");
+    split.groupTitle = GS_TRANSLATE_NOOP("Commands", "File panes");
+    split.enabled = [](const QString&) { return FilePanes::instance() != nullptr; };
+    split.checked = [](const QString&) {
+        const FilePanes* panes = FilePanes::instance();
+        return panes != nullptr && panes->split();
+    };
+    split.run = [](const QString&) {
+        if (FilePanes* panes = FilePanes::instance()) {
+            panes->setSplit(!panes->split());
+        }
+    };
+    [[maybe_unused]] const bool splitAdded = table.add(std::move(split));
+    Q_ASSERT_X(splitAdded, "addHubCommands", "invalid or duplicate command");
+
+    Command stack;
+    stack.id = QStringLiteral("files.splitSide");
+    stack.title = GS_TRANSLATE_NOOP("Commands", "Stack the panes");
+    stack.checkedTitle = GS_TRANSLATE_NOOP("Commands", "Put the panes side by side");
+    stack.keywords = GS_TRANSLATE_NOOP("Commands", "split direction horizontal vertical rows columns");
+    stack.icon = QStringLiteral("panel-top");
+    stack.group = QStringLiteral("files.split");
+    stack.groupTitle = GS_TRANSLATE_NOOP("Commands", "File panes");
+    stack.enabled = [](const QString&) {
+        const FilePanes* panes = FilePanes::instance();
+        return panes != nullptr && panes->split();
+    };
+    stack.checked = [](const QString&) {
+        const FilePanes* panes = FilePanes::instance();
+        return panes != nullptr && panes->split() && panes->orientation() == QStringLiteral("horizontal");
+    };
+    stack.run = [](const QString&) {
+        if (FilePanes* panes = FilePanes::instance(); panes != nullptr && panes->split()) {
+            panes->setOrientation(panes->orientation() == QStringLiteral("vertical") ? QStringLiteral("horizontal")
+                                                                                    : QStringLiteral("vertical"));
+        }
+    };
+    [[maybe_unused]] const bool stackAdded = table.add(std::move(stack));
+    Q_ASSERT_X(stackAdded, "addHubCommands", "invalid or duplicate command");
 }
 
 bool passesTyping(QStringView command) noexcept

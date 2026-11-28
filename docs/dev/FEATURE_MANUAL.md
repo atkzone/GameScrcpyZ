@@ -1798,3 +1798,105 @@ Q_INVOKABLE bool dropCarry(int pane);          // 真落
 - `dropCarry(1)` 为真，目标目录出现该文件，源目录**还在**（复制），`notices` 最后一条是 ok；
 - 本地副本被删、`dragPhase()==0`、`dragUrls()` 为空、`canDropCarry(1)` 又变假；
 - 分栏关掉后 `canDropCarry(1)` 为假。
+
+## 2026-11-29（第八轮）· 命令面板补上同步页与分栏
+
+导航里有六项，命令面板里只有五项——**同步页从上线起就没有命令**。分栏也一样：`FilesPage` 的
+"更多"菜单里有那一项，`Ctrl+K` 里搜不到。这轮把三条接上：`hub.sync`、`files.splitToggle`、
+`files.splitSide`。
+
+### 1. 为什么分栏命令不挂在某台手机上
+
+`CommandTarget::Device` 的命令要一台手机作目标，`files.splitToggle` 不要：分栏是**文件页**的状态，
+存在 `FilePanes` 单例里，跟当前这台手机走，但命令本身不针对某台设备。所以两条分栏命令是
+`CommandScope::Global` + `CommandTarget::None`，和设备无关。
+
+页面关着时切换也不是假动作：`FilePanes` 活得比页面久，`setSplit()` 会照常写 `files.json`，
+下次进文件页就是两栏。这也是为什么不把命令做成 `request(...)` 丢回 QML 再转发——QML 那边得先
+知道文件页在不在前台、当前是哪台手机，绕一圈换不来任何东西。
+
+### 2. `enabled` 判空，`checked` 读实时状态
+
+`FilePanes::instance()` 在 `DeviceManager` 构造时才有。命令表建得早，所以：
+
+```cpp
+split.enabled = [](const QString&) { return FilePanes::instance() != nullptr; };
+split.checked = [](const QString&) {
+    const FilePanes* panes = FilePanes::instance();
+    return panes != nullptr && panes->split();
+};
+```
+
+`files.splitSide` 的 `enabled` 多一条 `panes->split()`：只有一栏时"叠放/并排"没有意义，列出来点不动
+比列出来能点更诚实。它的 `checked` 是 `orientation() == "horizontal"`，标题在
+`Stack the panes` / `Put the panes side by side` 之间按状态换——用的是既有的 `checkedTitle` 机制，
+和 `device.screenOff` 一样。
+
+### 3. 勾选状态会跟菜单不同步，得接一根线
+
+`Commands` 只在 `DeviceManager` 的模型信号、`AppSettings` 变化时 `scheduleRefresh()`。分栏状态走的是
+`FilePanes::changed`，不在那组信号里——在文件页菜单里开关分栏，命令面板的勾还停在旧值（反过来
+也一样）。`Main.qml` 里补一根线：
+
+```qml
+Connections {
+    target: FilePanes
+    function onChanged() { Commands.scheduleRefresh() }
+}
+```
+
+没有把这根线放进 C++：`FilePanes` 不应该认识 `Commands`，而 `Main.qml` 两样都有。
+
+### 4. `hub.sync` 只是补索引
+
+`Main.qml` 的 `onUiRequested` 按 `rail.currentIndex` 切页，左侧导航的顺序是
+`devices / profiles / tasks / sync / extensions / settings`，同步是 3。补一条 `case "hub.sync":
+rail.currentIndex = 3`，没有别的逻辑。
+
+### 测试
+
+`CommandTests` 新增一条用例（`FileBookmarks` + `FilePanes` + `FakeHost`）：
+
+- 先建 `Commands`、后建 `FilePanes`，此时 `files.splitToggle` 已注册但 `isEnabled` 为假、
+  `trigger` 返回 false（命令可被搜到，但不假装切了什么）；
+- `FilePanes` 建好后变可用；`isChecked` 为假，标题是 `Show two folders side by side`；
+- `files.splitSide` 在只有一栏时不可用、`trigger` 为假；
+- `trigger("files.splitToggle")` → `panes.split()` 为真、`isChecked` 为真、标题变 `Show one folder`、
+  `files.splitSide` 变可用；
+- `trigger("files.splitSide")` 两次：方向在 `horizontal` / `vertical` 之间换，`checked` 跟着换，
+  标题在两句之间换；
+- 再切回一栏：`split` 为假、`files.splitSide` 又不可用。
+
+`command-ids.txt` 同步登记三条新 id（这条用例同时守住"注册了但没登记"和"登记了但没注册"两种漂移）。
+
+### 门禁
+
+translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警告；`gs_app_tests`
+1315 用例全绿。
+
+### 5. 顺带：一次被拒的写，也算这个文件夹被拒
+
+8.2.1 留了一句"写单个文件被拒仍只有 toast"。现在补上，判据抽成纯函数：
+
+```cpp
+// PhoneFileBackend
+[[nodiscard]] bool closedAfterWrite(const QString& folder, const QString& message)
+{
+    return isProtectedFolder(folder) && classifyListing(folder, false, message) == FolderAccess::Blocked;
+}
+```
+
+三条边界：
+
+- **只认保护目录**。`/sdcard/DCIM` 下的 `Permission denied` 是那个目录自己的问题，套上"部分系统限制
+  Android/data"的说法是错的，还会把 `FileAccessMemo` 弄脏（那个 memo 只记保护目录，但提示文案会错）。
+- **只认权限字样**。`No space left on device` 不是被拒，照旧报原始错误；空消息同理。
+- **记下来的地方要和列目录一致**。`rememberAccess()` 记的是**当前**目录，而上传的目标可能是它的子目录，
+  所以目标等于当前目录时走 `rememberAccess(Blocked)`（顺带把 `m_alert` 挂上），否则只写 `FileAccessMemo`，
+  不拿别的目录的结论去盖当前页的横幅。
+
+提示换成一句能行动的：`This phone does not let adb write %1. Some ROMs restrict Android/data and
+Android/obb; the phone's own file manager can still open it.`（`%1` 是文件名）
+
+测试：`PhoneFileBackendTests` 加一条，覆盖保护/非保护、权限/满盘/空消息六种组合。`PhoneFiles` 里那段
+分支本身依赖真 adb 的失败回包，交给真机验收（拖入或上传到 `Android/data` 会被拒的那种机型）。

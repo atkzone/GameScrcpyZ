@@ -1084,6 +1084,21 @@ void PhoneFiles::transferUpdated(const QVariantMap& update)
         list(false);
     }
     if (job->state == TransferState::Failed && job->tag == filesTag()) {
+        const QString folder = remoteParent(job->remote);
+        if (job->direction == TransferDirection::Push && closedAfterWrite(folder, job->message)) {
+            // One refused file is as good a reason as a refused listing to say what is going on and
+            // to remember it: the next listing of that folder then comes with the banner already up.
+            if (folder == m_folder) {
+                rememberAccess(FolderAccess::Blocked);
+            } else if (m_source.rememberAccess) {
+                m_source.rememberAccess(m_serial, folder, FolderAccess::Blocked);
+            }
+            emit notice(tr("This phone does not let adb write %1. Some ROMs restrict Android/data and "
+                           "Android/obb; the phone's own file manager can still open it.")
+                            .arg(job->name),
+                        QStringLiteral("bad"));
+            return;
+        }
         emit notice(job->direction == TransferDirection::Push
                         ? tr("Could not upload %1: %2").arg(job->name, job->message)
                         : tr("Could not download %1: %2").arg(job->name, job->message),

@@ -69,6 +69,11 @@ FolderAccess classifyListing(const QString& folder, bool listed, const QString& 
     return FolderAccess::Failed;
 }
 
+bool closedAfterWrite(const QString& folder, const QString& message)
+{
+    return isProtectedFolder(folder) && classifyListing(folder, false, message) == FolderAccess::Blocked;
+}
+
 FolderAccess FileAccessMemo::get(const QString& serial, const QString& folder) const
 {
     const QString clean = tidy(folder);

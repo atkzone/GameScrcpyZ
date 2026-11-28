@@ -358,6 +358,17 @@ Window {
         }
     }
 
+    // The split commands read FilePanes, which is not a device manager signal source. Without this
+    // the palette would keep showing the state from when it was opened after the user flipped the
+    // split from the page's own menu, or the other way round.
+    Connections {
+        target: FilePanes
+
+        function onChanged() {
+            Commands.scheduleRefresh()
+        }
+    }
+
     Connections {
         target: ExtensionLinks
 
@@ -582,6 +593,9 @@ Window {
             case "hub.tasks":
                 rail.currentIndex = 2
                 root.bringForward()
+                break
+            case "hub.sync":
+                rail.currentIndex = 3
                 break
             case "hub.extensions":
                 rail.currentIndex = 4

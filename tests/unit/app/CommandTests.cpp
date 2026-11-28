@@ -1,6 +1,8 @@
 #include "CommandTable.h"
 #include "Commands.h"
 #include "DeviceCommands.h"
+#include "FileBookmarks.h"
+#include "FilePanes.h"
 #include "SettingsCatalog.h"
 #include "ShortcutModel.h"
 
@@ -11,10 +13,12 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QVariantList>
 #include <QVariantMap>
 
 #include <algorithm>
+#include <filesystem>
 #include <iterator>
 #include <optional>
 #include <vector>
@@ -983,4 +987,63 @@ TEST_CASE("the notification shade commands need a phone with the server, have no
     CHECK_FALSE(commands.isEnabled(notifications, QStringLiteral("B")));
     CHECK_FALSE(commands.trigger(collapse, QStringLiteral("B")));
     CHECK(host.calls.size() == 3);
+}
+
+TEST_CASE("the palette turns the file split over, and says which way it is")
+{
+    FakeHost host;
+    host.add(QStringLiteral("A")).connected = true;
+    Commands commands(host);
+
+    const QString split = QStringLiteral("files.splitToggle");
+    const QString side = QStringLiteral("files.splitSide");
+    const Command* command = commands.table().find(split);
+    REQUIRE(command != nullptr);
+    // Both are about the files page rather than one phone, and neither takes a shortcut of its own.
+    CHECK(command->scope == CommandScope::Global);
+    CHECK(command->target == gs::app::CommandTarget::None);
+    CHECK(command->shortcut == QKeyCombination());
+    CHECK(commands.table().find(side)->group == QStringLiteral("files.split"));
+
+    // Nothing holds the split until the files page has been built once. The command stays listed
+    // (so it is discoverable) but cannot run, rather than pretending it flipped something.
+    CHECK_FALSE(commands.isEnabled(split));
+    CHECK_FALSE(commands.trigger(split));
+
+    QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    const std::filesystem::path file = folder.filePath(QStringLiteral("files.json")).toStdWString();
+    gs::app::FileBookmarks bookmarks(file);
+    bookmarks.openDevice(QStringLiteral("A"));
+    gs::app::FilePanes panes(bookmarks);
+    panes.openDevice(QStringLiteral("A"));
+
+    CHECK(commands.isEnabled(split));
+    CHECK_FALSE(commands.isChecked(split));
+    CHECK(commands.title(split) == QStringLiteral("Show two folders side by side"));
+    // There is nothing to stack while one pane fills the page.
+    CHECK_FALSE(commands.isEnabled(side));
+    CHECK_FALSE(commands.trigger(side));
+
+    CHECK(commands.trigger(split));
+    CHECK(panes.split());
+    CHECK(commands.isChecked(split));
+    CHECK(commands.title(split) == QStringLiteral("Show one folder"));
+    CHECK(commands.isEnabled(side));
+
+    CHECK(commands.trigger(side));
+    CHECK(panes.orientation() == QStringLiteral("horizontal"));
+    CHECK(commands.isChecked(side));
+    CHECK(commands.title(side) == QStringLiteral("Put the panes side by side"));
+
+    CHECK(commands.trigger(side));
+    CHECK(panes.orientation() == QStringLiteral("vertical"));
+    CHECK_FALSE(commands.isChecked(side));
+    CHECK(commands.title(side) == QStringLiteral("Stack the panes"));
+
+    CHECK(commands.trigger(split));
+    CHECK_FALSE(panes.split());
+    CHECK_FALSE(commands.isChecked(split));
+    CHECK_FALSE(commands.isEnabled(side));
+    CHECK_FALSE(commands.trigger(side));
 }

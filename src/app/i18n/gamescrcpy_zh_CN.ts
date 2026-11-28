@@ -5289,6 +5289,42 @@
         <translation>任务 自动化 定时 挂机 页面</translation>
     </message>
     <message>
+        <source>Go to sync</source>
+        <translation>去同步页</translation>
+    </message>
+    <message>
+        <source>folder sync page backup copy compare</source>
+        <translation>文件夹 同步 页面 备份 复制 对比</translation>
+    </message>
+    <message>
+        <source>Show two folders side by side</source>
+        <translation>两栏并排显示</translation>
+    </message>
+    <message>
+        <source>Show one folder</source>
+        <translation>只显示一栏</translation>
+    </message>
+    <message>
+        <source>split pane second column copy move files two</source>
+        <translation>分栏 窗格 第二栏 复制 移动 文件 两个</translation>
+    </message>
+    <message>
+        <source>File panes</source>
+        <translation>文件窗格</translation>
+    </message>
+    <message>
+        <source>Stack the panes</source>
+        <translation>两栏上下叠放</translation>
+    </message>
+    <message>
+        <source>Put the panes side by side</source>
+        <translation>两栏左右并排</translation>
+    </message>
+    <message>
+        <source>split direction horizontal vertical rows columns</source>
+        <translation>分栏 方向 上下 左右 行 列</translation>
+    </message>
+    <message>
         <source>Go to extensions</source>
         <translation>转到扩展</translation>
     </message>
@@ -7400,6 +7436,10 @@
     <message>
         <source>This phone does not let adb read this folder. Some ROMs restrict Android/data and Android/obb; the phone's own file manager can still open it.</source>
         <translation>这台手机不允许 adb 读取此文件夹。部分系统会限制对 Android/data 与 Android/obb 的访问，请改用手机自带的文件管理器打开。</translation>
+    </message>
+    <message>
+        <source>This phone does not let adb write %1. Some ROMs restrict Android/data and Android/obb; the phone's own file manager can still open it.</source>
+        <translation>这台手机不允许 adb 写入 %1。部分系统会限制对 Android/data 与 Android/obb 的修改，请改用手机自带的文件管理器打开。</translation>
     </message>
     <message>
         <source>New tab</source>

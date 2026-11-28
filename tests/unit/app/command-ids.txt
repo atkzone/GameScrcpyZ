@@ -50,9 +50,12 @@ editor.redo
 editor.save
 editor.selectAll
 editor.undo
+files.splitSide
+files.splitToggle
 hub.devices
 hub.profiles
 hub.tasks
+hub.sync
 hub.extensions
 hub.settings
 mirror.record

@@ -45,6 +45,11 @@ enum class FolderAccess : std::uint8_t {
 [[nodiscard]] bool isProtectedFolder(const QString& folder);
 // Reads the phone's own message, so a ROM that words it differently still lands on Blocked.
 [[nodiscard]] FolderAccess classifyListing(const QString& folder, bool listed, const QString& message);
+// A write refused inside Android/data or Android/obb says the same thing a refused listing does:
+// this ROM will not let the shell touch that folder. Only protected folders qualify -- a permission
+// error somewhere else is not evidence that scoped storage is in the way, and the sentence shown for
+// it would be wrong. Never translated: the caller writes its own words.
+[[nodiscard]] bool closedAfterWrite(const QString& folder, const QString& message);
 
 // Remembers what each phone said about each protected folder, for as long as this program runs. A
 // blocked folder is worth a warning before the list comes back, not after the second round trip.

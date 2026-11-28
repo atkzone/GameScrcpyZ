@@ -9,6 +9,7 @@ namespace {
 using gs::app::AdbFileBackend;
 using gs::app::chooseFileBackend;
 using gs::app::classifyListing;
+using gs::app::closedAfterWrite;
 using gs::app::FileAccessMemo;
 using gs::app::FileBackendAvailability;
 using gs::app::FileBackendKind;
@@ -163,4 +164,26 @@ TEST_CASE("the memo ignores what it was never asked about")
     CHECK(memo.size() == 0);
     CHECK(accessOf(memo.get(QString(), QStringLiteral("/sdcard/Android/data"))) ==
           accessOf(FolderAccess::Unknown));
+}
+
+TEST_CASE("a write refused inside Android/data counts as the folder being closed")
+{
+    // Push names the file; the refusal names the folder it went into.
+    CHECK(closedAfterWrite(QStringLiteral("/sdcard/Android/data/com.example.game"),
+                           QStringLiteral("adb: error: failed to copy 'C:\a.apk' to "
+                                          "'/sdcard/Android/data/com.example.game/a.apk': remote Permission denied")));
+    CHECK(closedAfterWrite(QStringLiteral("/sdcard/Android/obb"), QStringLiteral("Operation not permitted")));
+    CHECK(closedAfterWrite(QStringLiteral("/sdcard/Android/data"), QStringLiteral("EACCES")));
+
+    // Anywhere else a permission error is that folder's own problem. Saying "scoped storage is in the
+    // way" there would be wrong, and remembering it would poison the banner for a folder that has
+    // nothing to do with Android/data.
+    CHECK_FALSE(closedAfterWrite(QStringLiteral("/sdcard/DCIM"), QStringLiteral("Permission denied")));
+    CHECK_FALSE(closedAfterWrite(QStringLiteral("/sdcard"), QStringLiteral("Permission denied")));
+    CHECK_FALSE(closedAfterWrite(QString(), QStringLiteral("Permission denied")));
+
+    // A full disk inside Android/data is a different failure; it must not be reported as a refusal.
+    CHECK_FALSE(closedAfterWrite(QStringLiteral("/sdcard/Android/data/com.example.game"),
+                                 QStringLiteral("No space left on device")));
+    CHECK_FALSE(closedAfterWrite(QStringLiteral("/sdcard/Android/data/com.example.game"), QString()));
 }
