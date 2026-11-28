@@ -550,4 +550,38 @@ void FilePanes::setFocus(int pane)
     emit changed();
 }
 
+bool FilePanes::canCarry(int fromPane) const
+{
+    if (!m_state.split || !usablePane(fromPane)) {
+        return false;
+    }
+    PhoneFiles* const source = fromPane == 0 ? m_first : m_second;
+    PhoneFiles* const target = fromPane == 0 ? m_second : m_first;
+    if (source == nullptr || target == nullptr || !source->online() || !target->online()) {
+        return false;
+    }
+    if (source->selectedCount() == 0) {
+        return false;
+    }
+    // Both panes on the same folder means the files are already there; the menu entry would only
+    // be refused.
+    return !target->folder().isEmpty() && target->folder() != source->folder();
+}
+
+bool FilePanes::carryBetween(int fromPane, bool cut)
+{
+    if (!canCarry(fromPane)) {
+        return false;
+    }
+    PhoneFiles* const source = fromPane == 0 ? m_first : m_second;
+    PhoneFiles* const target = fromPane == 0 ? m_second : m_first;
+    // A copy leaves the source as it was, so only a move has to be read back; the target lists
+    // itself once the operation lands either way.
+    return target->receive(source->selectedPaths(), cut, [source, cut](bool ok) {
+        if (ok && cut) {
+            source->refresh();
+        }
+    });
+}
+
 }

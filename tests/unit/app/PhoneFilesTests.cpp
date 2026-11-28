@@ -712,3 +712,109 @@ TEST_CASE("the file menu copies and cuts one folder to another, and a copy stays
     CHECK(files.clipboardCount() == 0);
     CHECK(files.clipboardText().isEmpty());
 }
+
+TEST_CASE("a pane hands its selection to the other pane without going through this computer")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFile("/sdcard/DCIM/a.jpg", "first");
+    storage.addFolder("/sdcard/DCIM/holiday");
+    storage.addFile("/sdcard/DCIM/holiday/day1.jpg", "day");
+    storage.addFolder("/sdcard/backup");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const bool online = true;
+    const QTemporaryDir temp;
+    PhoneFiles here(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag-one");
+    PhoneFiles there(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag-two");
+    QStringList notices;
+    const auto listen = [&notices](PhoneFiles& files) {
+        QObject::connect(&files, &PhoneFiles::notice,
+                         [&notices](const QString& text, const QString& tone) {
+                             notices.append(tone + u' ' + text);
+                         });
+    };
+    listen(here);
+    // The carry is carried out by the pane that receives, so its notices are the ones to read.
+    listen(there);
+    const auto settled = [&] { return !here.busy() && !here.loading() && !there.busy() && !there.loading(); };
+
+    here.open(QStringLiteral("emulator-5556"));
+    there.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !here.loading() && !there.loading(); }));
+
+    there.openFolder(QStringLiteral("/sdcard/backup"));
+    REQUIRE(waitUntil([&] { return there.folder() == QStringLiteral("/sdcard/backup") && !there.loading(); }));
+
+    // Nothing selected yet: there is nothing to carry.
+    CHECK(here.selectedPaths().isEmpty());
+    CHECK_FALSE(there.receive(here.selectedPaths(), false));
+
+    here.enter(rowOf(here.model(), QStringLiteral("DCIM")));
+    REQUIRE(waitUntil([&] { return here.folder() == QStringLiteral("/sdcard/DCIM") && !here.loading(); }));
+    here.select(rowOf(here.model(), QStringLiteral("holiday")), 0);
+    here.select(rowOf(here.model(), QStringLiteral("a.jpg")), Qt::ControlModifier);
+    // The paths are absolute and follow the listing, which puts the folder first.
+    CHECK(here.selectedPaths() ==
+          QStringList{QStringLiteral("/sdcard/DCIM/holiday"), QStringLiteral("/sdcard/DCIM/a.jpg")});
+
+    REQUIRE(there.receive(here.selectedPaths(), false));
+    REQUIRE(waitUntil(settled));
+    CHECK(notices.back().startsWith(QStringLiteral("ok ")));
+    CHECK(storage.exists("/sdcard/backup/a.jpg"));
+    CHECK(storage.exists("/sdcard/backup/holiday/day1.jpg"));
+    // A copy leaves the side it came from alone.
+    CHECK(storage.exists("/sdcard/DCIM/a.jpg"));
+    CHECK(storage.exists("/sdcard/DCIM/holiday/day1.jpg"));
+
+    // The target is the folder this pane is on, so a path already there is refused instead of being
+    // asked to overwrite itself.
+    CHECK_FALSE(here.receive(QStringList{QStringLiteral("/sdcard/DCIM/a.jpg")}, false));
+    CHECK(notices.back().startsWith(QStringLiteral("warn ")));
+
+    // A folder carried into itself would move a tree while it is being read.
+    here.enter(rowOf(here.model(), QStringLiteral("holiday")));
+    REQUIRE(waitUntil([&] { return here.folder() == QStringLiteral("/sdcard/DCIM/holiday") && !here.loading(); }));
+    CHECK_FALSE(here.receive(QStringList{QStringLiteral("/sdcard/DCIM")}, true));
+    CHECK(notices.back().startsWith(QStringLiteral("warn ")));
+    CHECK(storage.exists("/sdcard/DCIM/holiday/day1.jpg"));
+
+    CHECK_FALSE(here.receive({}, true));
+}
+
+TEST_CASE("a move between panes reads the side it left")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFile("/sdcard/DCIM/b.jpg", "second");
+    storage.addFolder("/sdcard/backup");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const bool online = true;
+    const QTemporaryDir temp;
+    PhoneFiles here(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag-one");
+    PhoneFiles there(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag-two");
+    bool asked = false;
+    bool moved = false;
+    const auto settled = [&] { return !here.busy() && !here.loading() && !there.busy() && !there.loading(); };
+
+    here.open(QStringLiteral("emulator-5556"));
+    there.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !here.loading() && !there.loading(); }));
+    there.openFolder(QStringLiteral("/sdcard/backup"));
+    REQUIRE(waitUntil([&] { return there.folder() == QStringLiteral("/sdcard/backup") && !there.loading(); }));
+    here.enter(rowOf(here.model(), QStringLiteral("DCIM")));
+    REQUIRE(waitUntil([&] { return here.folder() == QStringLiteral("/sdcard/DCIM") && !here.loading(); }));
+    here.select(rowOf(here.model(), QStringLiteral("b.jpg")), 0);
+
+    // The split view reads the source again once a move lands; a copy leaves it alone, so the
+    // callback is how it knows which of the two happened.
+    REQUIRE(there.receive(here.selectedPaths(), true, [&](bool ok) {
+        asked = true;
+        moved = ok;
+    }));
+    REQUIRE(waitUntil([&] { return asked && settled(); }));
+    CHECK(moved);
+    CHECK(storage.exists("/sdcard/backup/b.jpg"));
+    CHECK_FALSE(storage.exists("/sdcard/DCIM/b.jpg"));
+}

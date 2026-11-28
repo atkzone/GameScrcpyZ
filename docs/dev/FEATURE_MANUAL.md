@@ -1659,3 +1659,79 @@ enum class SyncConflictPolicy : std::uint8_t {
   **临时 vector**，语句结束就悬垂，assert 读到的是野值（`CHECK(221 == 4)`）。改成先
   具名保存 `const std::vector<SyncStep> steps = ...` 再取指针。
 - 译文：新增 9 条（方向/冲突策略的标签与选项）。
+
+## 2026-11-28（第六轮）· 分栏之间直接搬文件（不过电脑）
+
+CHANGELOG 里那句"往另一栏拖文件目前仍是导出到电脑"是一直挂着的缺口。这一轮补上：两栏是
+**同一台手机**，没有理由让文件绕一趟电脑。
+
+### 1. 一个搬运入口，三条路共用
+
+`PhoneFiles::carry(paths, folder, cut, done)` 是唯一实现复制/移动的地方。剪贴板粘贴
+（`paste()`）、新加的 `receive()`、以及将来任何"把文件放到某目录"都走它。原来是 `paste()`
+自己拼 sources/targets，现在把这段抽出来之后 `paste()` 只剩三件事：检查剪贴板属于这台手机、
+设置"移动成功才清空剪贴板"、调 `carry()`。
+
+### 2. 两条拒绝规则是新的
+
+`carry()` 在真正调 adb 之前拦两类请求，两类都属于"宁可什么都不做"：
+
+- **目标就是源所在目录**：`remoteParent(path) == folder`。旧 `paste()` 里已有这条，现在对
+  跨栏搬运也成立；两栏指向同一个文件夹时菜单根本不出现，但 API 不能只靠 UI 挡住。
+- **把文件夹搬进它自己**：`folder == path || folder.startsWith(path + '/')`。
+  `mv /sdcard/a /sdcard/a/b` 在 Linux 上会失败或产生一层套一层的怪目录，而 adb 回来的错误信息
+  帮不上任何忙。跨栏拖动最容易撞上这个（左栏停在 `DCIM`、右栏在 `DCIM/holiday`），所以在这里
+  就拒掉并说"文件夹不能放进它自己里面"。
+
+### 3. 谁负责刷新
+
+`operated()` 只让**发起操作的那个对象**重新列目录。跨栏搬运时那是目标栏，源栏不会动 ——
+复制没问题（源没变），移动就有问题（文件已经走了，列表还显示着）。
+
+`operate()` 因此多了一个 `done(ok)` 回调，`receive()` 有一个带回调的重载（Q_INVOKABLE 那个
+仍然只有两个参数，QML 不需要它）。`FilePanes::carryBetween()` 传的 lambda 只在**移动成功**
+时刷新源栏：
+
+```cpp
+return target->receive(source->selectedPaths(), cut, [source, cut](bool ok) {
+    if (ok && cut) {
+        source->refresh();
+    }
+});
+```
+
+不刷新源栏等于让人看着一个已经不存在的文件；无条件刷新则会在 adb 还没搬完时读到旧内容，
+两种都不如"移动成功才刷新"。这里**没有用定时器**碰运气 —— 项目规则本来也禁止固定延迟同步。
+
+### 4. 为什么不是拖放
+
+试过走 Qt 的 `Drag.Automatic`：现有"拖出到资源管理器"的前提是先把手机文件下载到临时目录
+（`prepareDrag()`，还有 200 MB 上限），拖放开始时那个下载**已经发生**。要让内部搬运不下载，
+就得把本地临时文件从 mimeData 里拿掉，那会同时废掉拖到资源管理器的能力。两种语义共用一个
+Drag 源做不到，所以这一轮先用右键菜单；菜单本来就存在，多两项成本最低。
+
+### 5. `canCarry()` 与菜单的联动
+
+`FilePanes::canCarry(pane)` 判断：分栏开着、两栏都在线、有选中、另一栏目录非空且与本栏不同。
+QML 侧**不直接绑这个函数**——`canCarry` 依赖选中数和另一栏目录，`FilePanes` 的 `changed`
+不覆盖这两件事。菜单项绑的是页面自己的 `canCarryOver`：
+
+```qml
+readonly property bool canCarryOver: FilePanes.split && page.otherFiles !== null
+                                     && page.files.selectedCount > 0
+                                     && page.otherFiles.folder !== ""
+                                     && page.otherFiles.folder !== page.files.folder
+```
+
+`selectedCount` 与 `folder` 都是带 NOTIFY 的属性，绑定能够自己更新；`FilePanes.carryBetween()`
+被调用时再走一次 `canCarry()`，这才是唯一权威的判断。
+
+### 测试
+
+`PhoneFilesTests` 新增两条用例（都是两个 `PhoneFiles` 对一个 `FakeAdbServer`）：
+
+- **复制**：选中"文件夹 + 文件"各一个 → `selectedPaths()` 是绝对路径且按列表顺序（文件夹在前）
+  → `receive(cut=false)` 后目标目录两样都在、源目录两样都在；目标就是源目录时 `receive` 返回
+  false 并给 warn；把 `DCIM` 搬进 `DCIM/holiday` 被拒且文件毫发无损；空列表 false。
+- **移动 + 回调**：`receive(..., true, done)` 回调里断言 `ok`；目标有文件、源没有。回调是这轮
+  唯一新增的异步契约，因此单独用一条用例钉住它。

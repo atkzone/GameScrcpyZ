@@ -201,7 +201,7 @@ Rectangle {
             width: Theme.size.icon + Theme.space.xs
             height: width
             radius: Theme.radius.sm
-            color: syncHover.hovered ? Theme.colors.stateHover : "transparent"
+            color: syncHover.containsMouse ? Theme.colors.stateHover : "transparent"
 
             Icon {
                 anchors.centerIn: parent

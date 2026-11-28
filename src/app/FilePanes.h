@@ -99,6 +99,8 @@ class FilePanes final : public QObject
     Q_PROPERTY(int activeIndexSecond READ activeIndexSecond NOTIFY changed FINAL)
     Q_PROPERTY(bool canAddSecond READ canAddSecond NOTIFY changed FINAL)
     Q_PROPERTY(bool split READ split NOTIFY changed FINAL)
+    // Which pane owns the keyboard: the page dims the other one's keys off while a split is open.
+    Q_PROPERTY(int focus READ focus NOTIFY changed FINAL)
     Q_PROPERTY(QString orientation READ orientation NOTIFY changed FINAL)
     Q_PROPERTY(double ratio READ ratio NOTIFY changed FINAL)
     // The two adb back ends, one per pane. Handed over by the device manager after it makes them.
@@ -157,6 +159,13 @@ public:
     Q_INVOKABLE QString tabPathIn(int pane, int index) const;
 
     Q_INVOKABLE void setSplit(bool on);
+    // Carries what one pane has selected into the folder the other pane shows. False when the split
+    // is off, there is nothing selected, or both panes are already on the same folder. Both panes
+    // are on the same phone, so the files never pass through this computer.
+    Q_INVOKABLE bool carryBetween(int fromPane, bool cut);
+    // Whether the other pane is somewhere a selection could be carried to: what the file menu asks
+    // before it offers the two entries.
+    [[nodiscard]] Q_INVOKABLE bool canCarry(int fromPane) const;
     Q_INVOKABLE void setOrientation(const QString& orientation);
     Q_INVOKABLE void setRatio(double ratio);
     // Follows the splitter while it is being dragged. The file is written when the drag ends, so

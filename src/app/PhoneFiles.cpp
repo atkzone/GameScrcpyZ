@@ -696,32 +696,72 @@ bool PhoneFiles::paste()
         emit notice(tr("Those files were copied on another phone"), QStringLiteral("warn"));
         return false;
     }
-    for (const QString& path : m_clipboard) {
-        if (remoteParent(path) == m_folder) {
+    // Only a paste that moved something empties the clipboard, and only once it worked.
+    m_dropClipboardOnSuccess = m_clipboardCut;
+    if (!carry(m_clipboard, m_folder, m_clipboardCut)) {
+        m_dropClipboardOnSuccess = false;
+        return false;
+    }
+    return true;
+}
+
+bool PhoneFiles::carry(const QStringList& paths, const QString& folder, bool cut,
+                       std::function<void(bool)> done)
+{
+    if (!online() || paths.isEmpty()) {
+        return false;
+    }
+    for (const QString& path : paths) {
+        if (remoteParent(path) == folder) {
             emit notice(tr("Those files are already in this folder"), QStringLiteral("warn"));
+            return false;
+        }
+        // A folder carried into itself would ask the phone to move a tree while it is being read,
+        // and what comes back is not worth explaining: refuse it here.
+        if (folder == path || folder.startsWith(path + u'/')) {
+            emit notice(tr("A folder cannot be put inside itself"), QStringLiteral("warn"));
             return false;
         }
     }
     std::vector<std::string> sources;
     std::vector<std::string> targets;
-    sources.reserve(static_cast<std::size_t>(m_clipboard.size()));
-    for (const QString& path : m_clipboard) {
+    sources.reserve(static_cast<std::size_t>(paths.size()));
+    for (const QString& path : paths) {
         sources.push_back(path.toStdString());
     }
-    for (const QString& target : pasteTargets(m_clipboard, m_folder)) {
+    for (const QString& target : pasteTargets(paths, folder)) {
         targets.push_back(target.toStdString());
     }
-    const bool cut = m_clipboardCut;
     const auto count = static_cast<int>(sources.size());
-    // Only a paste that moved something empties the clipboard, and only once it worked.
-    m_dropClipboardOnSuccess = cut;
     operate(
         [sources, targets, cut](const AdbFileBackend& backend, const std::string& phone) {
             return cut ? backend.move(phone, sources, targets) : backend.copy(phone, sources, targets);
         },
         cut ? tr("Moved %n item(s)", "", count) : tr("Pasted %n item(s)", "", count),
-        [](const QString& detail) { return tr("Could not paste: %1").arg(detail); });
+        [](const QString& detail) { return tr("Could not paste: %1").arg(detail); },
+        std::move(done));
     return true;
+}
+
+QStringList PhoneFiles::selectedPaths() const
+{
+    const std::vector<PhoneEntry> chosen = m_model.selected();
+    QStringList paths;
+    paths.reserve(static_cast<qsizetype>(chosen.size()));
+    for (const PhoneEntry& entry : chosen) {
+        paths.append(remoteChild(m_folder, entry.name));
+    }
+    return paths;
+}
+
+bool PhoneFiles::receive(const QStringList& paths, bool cut)
+{
+    return carry(paths, m_folder, cut);
+}
+
+bool PhoneFiles::receive(const QStringList& paths, bool cut, std::function<void(bool)> done)
+{
+    return carry(paths, m_folder, cut, std::move(done));
 }
 
 bool PhoneFiles::removeSelected()
@@ -989,20 +1029,24 @@ void PhoneFiles::listed(quint64 generation, adb::AdbResult<std::vector<adb::Remo
 }
 
 void PhoneFiles::operate(std::function<adb::AdbResult<void>(const AdbFileBackend&, const std::string&)> operation,
-                         const QString& success, std::function<QString(const QString&)> failure)
+                         const QString& success, std::function<QString(const QString&)> failure,
+                         std::function<void(bool)> done)
 {
     ++m_busy;
     emit stateChanged();
     const QString serial = m_serial;
-    post([this, serial, operation = std::move(operation), success, failure = std::move(failure)] {
+    post([this, serial, operation = std::move(operation), success, failure = std::move(failure),
+          done = std::move(done)] {
         const adb::AdbResult<void> result = operation(m_backend, serial.toStdString());
         const bool ok = result.has_value();
         const QString text = ok ? success : failure(QString::fromStdString(result.error().message));
-        QMetaObject::invokeMethod(this, [this, serial, ok, text] { operated(serial, ok, text); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(
+            this, [this, serial, ok, text, done] { operated(serial, ok, text, done); }, Qt::QueuedConnection);
     });
 }
 
-void PhoneFiles::operated(const QString& serial, bool ok, const QString& text)
+void PhoneFiles::operated(const QString& serial, bool ok, const QString& text,
+                          const std::function<void(bool)>& done)
 {
     m_busy = std::max(0, m_busy - 1);
     if (std::exchange(m_dropClipboardOnSuccess, false) && ok) {
@@ -1011,6 +1055,9 @@ void PhoneFiles::operated(const QString& serial, bool ok, const QString& text)
     if (serial == m_serial && !m_serial.isEmpty()) {
         emit notice(text, ok ? QStringLiteral("ok") : QStringLiteral("bad"));
         list(false);
+    }
+    if (done) {
+        done(ok);
     }
     emit stateChanged();
 }

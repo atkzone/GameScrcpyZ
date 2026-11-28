@@ -255,6 +255,15 @@ public:
     Q_INVOKABLE bool removeSelected();
     Q_INVOKABLE void copySelection(bool cut);
     Q_INVOKABLE bool paste();
+    // The selected rows as paths on this phone. The split view carries them from one pane to the
+    // other, where going through the clipboard would lose whatever the user copied earlier.
+    [[nodiscard]] Q_INVOKABLE QStringList selectedPaths() const;
+    // Copies or moves those paths into the folder this pane shows. Same phone on both sides, so
+    // nothing passes through this computer; refuses a folder that would land inside itself and a
+    // target that is the source's own folder. The overload with a callback is what the split view
+    // uses to read the source folder again once a move has landed there.
+    Q_INVOKABLE bool receive(const QStringList& paths, bool cut);
+    bool receive(const QStringList& paths, bool cut, std::function<void(bool)> done);
     Q_INVOKABLE void forgetClipboard();
     Q_INVOKABLE int upload(const QList<QUrl>& urls);
     Q_INVOKABLE int downloadSelected(const QUrl& folder);
@@ -283,8 +292,9 @@ private:
     void list(bool force);
     void listed(quint64 generation, adb::AdbResult<std::vector<adb::RemoteEntry>> result);
     void operate(std::function<adb::AdbResult<void>(const AdbFileBackend&, const std::string&)> operation,
-                 const QString& success, std::function<QString(const QString&)> failure);
-    void operated(const QString& serial, bool ok, const QString& text);
+                 const QString& success, std::function<QString(const QString&)> failure,
+                 std::function<void(bool)> done = {});
+    void operated(const QString& serial, bool ok, const QString& text, const std::function<void(bool)>& done);
     // Why a folder could not be read, in the user's words, or empty when there is nothing worth
     // saying beyond the generic problem line.
     [[nodiscard]] QString accessHint(FolderAccess access) const;
@@ -294,6 +304,10 @@ private:
     void dragUpdated(const TransferJob& job);
     void resetDrag();
     void cleanDragFolders() const;
+    // The one place that copies or moves paths into a folder on this phone: the clipboard, a paste
+    // from the menu and a carry between panes all end up here.
+    bool carry(const QStringList& paths, const QString& folder, bool cut,
+               std::function<void(bool)> done = {});
 
     const AdbFileBackend m_backend;
     FileTransfers& m_transfers;

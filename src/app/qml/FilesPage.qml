@@ -30,6 +30,13 @@ Item {
     readonly property int dateColumn: Theme.size.fieldWidth
     readonly property int sizeColumn: Theme.size.numberFieldWide
     readonly property int transferRow: Theme.size.listItem + Theme.space.md
+    // The pane on the other side of the split, when there is one. Carrying files there keeps them on
+    // the phone instead of sending them down and back up through this computer.
+    readonly property var otherFiles: page.pane === 0 ? FilePanes.secondPane : FilePanes.firstPane
+    readonly property bool canCarryOver: FilePanes.split && page.otherFiles !== null
+                                         && page.files.selectedCount > 0
+                                         && page.otherFiles.folder !== ""
+                                         && page.otherFiles.folder !== page.files.folder
 
     signal back()
 
@@ -1408,6 +1415,24 @@ Item {
             text: qsTr("Copy")
             enabled: page.files.online
             onTriggered: page.files.copySelection(false)
+        }
+        MenuItem {
+            objectName: "fileMenuCarryCopy"
+            visible: page.canCarryOver
+            height: visible ? implicitHeight : 0
+            iconName: "folder-open"
+            text: qsTr("Copy to the other pane")
+            description: qsTr("Into %1, without going through this computer").arg(page.otherFiles ? page.otherFiles.folder : "")
+            onTriggered: FilePanes.carryBetween(page.pane, false)
+        }
+        MenuItem {
+            objectName: "fileMenuCarryMove"
+            visible: page.canCarryOver
+            height: visible ? implicitHeight : 0
+            iconName: "scissors"
+            text: qsTr("Move to the other pane")
+            description: qsTr("Into %1, without going through this computer").arg(page.otherFiles ? page.otherFiles.folder : "")
+            onTriggered: FilePanes.carryBetween(page.pane, true)
         }
         MenuSeparator {
         }

@@ -7629,6 +7629,18 @@
         <source>Copy</source>
         <translation>复制</translation>
     </message>
+    <message>
+        <source>Copy to the other pane</source>
+        <translation>复制到另一栏</translation>
+    </message>
+    <message>
+        <source>Move to the other pane</source>
+        <translation>移到另一栏</translation>
+    </message>
+    <message>
+        <source>Into %1, without going through this computer</source>
+        <translation>放进 %1，不经过这台电脑</translation>
+    </message>
 </context>
 <context>
     <name>FolderSetting</name>
@@ -23799,6 +23811,10 @@
         <translation>
             <numerusform>待移动 %n 项</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>A folder cannot be put inside itself</source>
+        <translation>文件夹不能放进它自己里面</translation>
     </message>
 </context>
 <context>
