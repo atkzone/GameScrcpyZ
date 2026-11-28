@@ -237,3 +237,31 @@ TEST_CASE("ADR-0108: a phone shown without a picture gets a virtual mouse that f
 
     CHECK(rig.stop());
 }
+
+TEST_CASE("a double tap asks the phone to flip its own screen, and a phone without display power is never asked")
+{
+    const Application application;
+    session::test::FakeServerOptions options;
+    options.welcome.capabilities |= protocol::Welcome::kDisplayPower;
+    Rig rig(std::move(options));
+    rig.controller().start(session::TransportChoice::AdbTunnel, wantedSettings());
+    REQUIRE(settle([&rig] { return rig.streaming(); }, 20s));
+
+    rig.controller().toggleScreen();
+    REQUIRE(rig.device().waitForReceived<protocol::ToggleScreen>(1, 20s));
+    CHECK(rig.device().received<protocol::ToggleScreen>().size() == 1);
+    // The phone decides the new state from what it really is, so the computer never sends a guess.
+    CHECK(rig.device().received<protocol::SetDisplayPower>().empty());
+
+    CHECK(rig.stop());
+
+    session::test::FakeServerOptions plainOptions;
+    plainOptions.welcome.capabilities &= ~protocol::Welcome::kDisplayPower;
+    Rig plain(std::move(plainOptions));
+    plain.controller().start(session::TransportChoice::AdbTunnel, wantedSettings());
+    REQUIRE(settle([&plain] { return plain.streaming(); }, 20s));
+    plain.controller().toggleScreen();
+    CHECK(plain.stop());
+    CHECK(plain.device().received<protocol::ToggleScreen>().empty());
+    CHECK(plain.device().received<protocol::SetDisplayPower>().empty());
+}

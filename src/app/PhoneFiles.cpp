@@ -638,6 +638,92 @@ bool PhoneFiles::rename(const QString& from, const QString& to)
     return true;
 }
 
+QString PhoneFiles::selectedFolder() const
+{
+    const std::vector<PhoneEntry> chosen = m_model.selected();
+    if (chosen.size() != 1 || !chosen.front().directory) {
+        return {};
+    }
+    return remoteChild(m_folder, chosen.front().name);
+}
+
+QString PhoneFiles::clipboardText() const
+{
+    const int count = clipboardCount();
+    if (count == 0) {
+        return {};
+    }
+    return m_clipboardCut ? tr("%n item(s) to move", "", count) : tr("%n item(s) copied", "", count);
+}
+
+void PhoneFiles::copySelection(bool cut)
+{
+    const std::vector<PhoneEntry> chosen = m_model.selected();
+    if (!online() || chosen.empty()) {
+        return;
+    }
+    m_clipboard.clear();
+    m_clipboardSerial = m_serial;
+    m_clipboardCut = cut;
+    m_dropClipboardOnSuccess = false;
+    for (const PhoneEntry& entry : chosen) {
+        m_clipboard.append(remoteChild(m_folder, entry.name));
+    }
+    const auto count = static_cast<int>(m_clipboard.size());
+    emit clipboardChanged();
+    emit notice(cut ? tr("Cut %n item(s)", "", count) : tr("Copied %n item(s)", "", count),
+                QStringLiteral("ok"));
+}
+
+void PhoneFiles::forgetClipboard()
+{
+    if (m_clipboard.isEmpty() && m_clipboardSerial.isEmpty()) {
+        return;
+    }
+    m_clipboard.clear();
+    m_clipboardSerial.clear();
+    m_clipboardCut = false;
+    m_dropClipboardOnSuccess = false;
+    emit clipboardChanged();
+}
+
+bool PhoneFiles::paste()
+{
+    if (!online() || m_clipboard.isEmpty()) {
+        return false;
+    }
+    if (m_clipboardSerial != m_serial) {
+        emit notice(tr("Those files were copied on another phone"), QStringLiteral("warn"));
+        return false;
+    }
+    for (const QString& path : m_clipboard) {
+        if (remoteParent(path) == m_folder) {
+            emit notice(tr("Those files are already in this folder"), QStringLiteral("warn"));
+            return false;
+        }
+    }
+    std::vector<std::string> sources;
+    std::vector<std::string> targets;
+    sources.reserve(static_cast<std::size_t>(m_clipboard.size()));
+    for (const QString& path : m_clipboard) {
+        sources.push_back(path.toStdString());
+    }
+    for (const QString& target : pasteTargets(m_clipboard, m_folder)) {
+        targets.push_back(target.toStdString());
+    }
+    const bool cut = m_clipboardCut;
+    const auto count = static_cast<int>(sources.size());
+    // Only a paste that moved something empties the clipboard, and only once it worked.
+    m_dropClipboardOnSuccess = cut;
+    operate(
+        [sources, targets, cut](const AdbFileBackend& backend, const std::string& phone) {
+            return cut ? backend.move(phone, sources, targets) : backend.copy(phone, sources, targets);
+        },
+        cut ? tr("Moved %n item(s)", "", count) : tr("Pasted %n item(s)", "", count),
+        [](const QString& detail) { return tr("Could not paste: %1").arg(detail); });
+    return true;
+}
+
 bool PhoneFiles::removeSelected()
 {
     const QStringList names = m_model.selectedNames();
@@ -919,6 +1005,9 @@ void PhoneFiles::operate(std::function<adb::AdbResult<void>(const AdbFileBackend
 void PhoneFiles::operated(const QString& serial, bool ok, const QString& text)
 {
     m_busy = std::max(0, m_busy - 1);
+    if (std::exchange(m_dropClipboardOnSuccess, false) && ok) {
+        forgetClipboard();
+    }
     if (serial == m_serial && !m_serial.isEmpty()) {
         emit notice(text, ok ? QStringLiteral("ok") : QStringLiteral("bad"));
         list(false);

@@ -137,6 +137,16 @@ QString remoteName(const QString& path)
     return path.mid(path.lastIndexOf(u'/') + 1);
 }
 
+QStringList pasteTargets(const QStringList& sources, const QString& folder)
+{
+    QStringList targets;
+    targets.reserve(sources.size());
+    for (const QString& source : sources) {
+        targets.append(remoteChild(folder, remoteName(source)));
+    }
+    return targets;
+}
+
 QString numberedName(const QString& name, int number, bool directory)
 {
     const qsizetype dot = directory ? -1 : name.lastIndexOf(u'.');

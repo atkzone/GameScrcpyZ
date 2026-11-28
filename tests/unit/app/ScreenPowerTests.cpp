@@ -1,5 +1,7 @@
 #include "ScreenPower.h"
 
+#include "Settings.h"
+
 #include <doctest/doctest.h>
 
 using namespace gs::app;
@@ -30,4 +32,15 @@ TEST_CASE("a session that ends before streaming never asks for it")
         CAPTURE(wasStreaming);
         CHECK_FALSE(screen::autoOffWanted(false, wasStreaming, false, false, true));
     }
+}
+
+TEST_CASE("the phone goes dark after mirroring starts unless the user turned that off")
+{
+    // The feature is the default: a fresh install and every device without its own override
+    // darkens the phone once the picture arrives. The switch in the settings is the way out.
+    CHECK(settings::Settings{}.screen.offAfterMirrorStart);
+
+    settings::Settings changed;
+    changed.screen.offAfterMirrorStart = false;
+    CHECK_FALSE(changed.screen.offAfterMirrorStart);
 }

@@ -24,6 +24,7 @@ import com.gamescrcpy.protocol.Messages.SetDisplayPower;
 import com.gamescrcpy.protocol.Messages.SetOrientation;
 import com.gamescrcpy.protocol.Messages.SetMaxFps;
 import com.gamescrcpy.protocol.Messages.SetShowTouches;
+import com.gamescrcpy.protocol.Messages.ToggleScreen;
 import com.gamescrcpy.protocol.Messages.SetVideoBitrate;
 import com.gamescrcpy.protocol.Messages.SetVideoPaused;
 import com.gamescrcpy.protocol.Messages.StartApp;
@@ -325,11 +326,20 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
         } else if (message instanceof SetDisplayPower power) {
             if (screen != null) {
                 try {
+                    // A display power mode alone is ignored in DOZE, so turning the screen back on
+                    // starts with the key the power button sends.
+                    if (power.on && input != null) {
+                        input.wake();
+                    }
                     screen.set(power.on);
                 } catch (PlatformException e) {
                     notice(ErrorCode.INTERNAL_ERROR, e.getMessage());
                 }
+            } else if (power.on && input != null) {
+                input.wake();
             }
+        } else if (message instanceof ToggleScreen) {
+            toggleScreen();
         } else if (message instanceof SetOrientation orient) {
             if (orientation != null) {
                 try {
@@ -433,6 +443,28 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
         }
         final VideoSessionInfo info = current.info();
         return new TouchGeometry(current.number(), (int) info.displayId, info.displayWidth, info.displayHeight);
+    }
+
+    // The client cannot know whether the phone is awake - it only remembers what it last asked
+    // for - so the flip is decided here, from the state the device itself reports.
+    private void toggleScreen() {
+        final boolean awake = input != null ? input.screenOn() : PowerState.interactive();
+        if (!awake) {
+            if (input != null) {
+                input.wake();
+            }
+            Log.i("the screen was asleep, woke it for the double tap");
+            return;
+        }
+        if (screen == null) {
+            notice(ErrorCode.INTERNAL_ERROR, "this phone cannot turn its screen off from the computer");
+            return;
+        }
+        try {
+            screen.set(false);
+        } catch (PlatformException e) {
+            notice(ErrorCode.INTERNAL_ERROR, e.getMessage());
+        }
     }
 
     private void notice(ErrorCode code, String message) {

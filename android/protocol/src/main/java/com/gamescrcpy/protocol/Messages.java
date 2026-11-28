@@ -515,6 +515,15 @@ public final class Messages {
         }
     }
 
+    /** Flips the device's screen by what the device sees; the client does not send a state. */
+    public static final class ToggleScreen implements Message {
+        @Override public MessageType type() { return MessageType.TOGGLE_SCREEN; }
+
+        @Override
+        public void visit(FieldVisitor v) {
+        }
+    }
+
     public static final class SetOrientation implements Message {
         public OrientationMode mode = OrientationMode.FOLLOW;
 

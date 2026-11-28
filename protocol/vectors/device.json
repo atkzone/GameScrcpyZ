@@ -102,6 +102,14 @@
       "hex": "03030000000100"
     },
     {
+      "name": "toggle-screen",
+      "message": "ToggleScreen",
+      "channel": "control",
+      "direction": "toServer",
+      "fields": {},
+      "hex": "030c00000000"
+    },
+    {
       "name": "set-orientation-follow",
       "message": "SetOrientation",
       "channel": "control",

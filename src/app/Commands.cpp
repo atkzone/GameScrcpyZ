@@ -380,14 +380,7 @@ QString Commands::shortcutProblem(const QString& keys) const
     if (!parsed) {
         return QCoreApplication::translate("Commands", "This app cannot bind that chord.");
     }
-    if (bindingAllowed(*parsed)) {
-        return {};
-    }
-    if (parsed->kind == BindingKind::Mouse) {
-        return QCoreApplication::translate(
-            "Commands", "Left and right also click the picture, so they need Ctrl, Alt or Win.");
-    }
-    return QCoreApplication::translate("Commands", "This app cannot bind that chord.");
+    return bindingProblem(*parsed);
 }
 
 void Commands::applyRecentCommands(const std::vector<std::string>& ids)

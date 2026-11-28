@@ -641,3 +641,74 @@ TEST_CASE("drops on the mirror: one progress card while pushing, one result, and
     CHECK(installed->toast.contains(QStringLiteral("game.apk")));
     CHECK(feedback.idle());
 }
+
+TEST_CASE("paste targets keep the name of each source and land inside the open folder")
+{
+    const QStringList sources{QStringLiteral("/sdcard/DCIM/a.jpg"), QStringLiteral("/sdcard/照片 2026/b c.png")};
+    CHECK(gs::app::pasteTargets(sources, QStringLiteral("/sdcard/backup")) ==
+          QStringList{QStringLiteral("/sdcard/backup/a.jpg"), QStringLiteral("/sdcard/backup/b c.png")});
+    CHECK(gs::app::pasteTargets(sources, QStringLiteral("/sdcard/backup/")) ==
+          QStringList{QStringLiteral("/sdcard/backup/a.jpg"), QStringLiteral("/sdcard/backup/b c.png")});
+    CHECK(gs::app::pasteTargets({QStringLiteral("/sdcard/a.jpg")}, QStringLiteral("/")) == QStringList{QStringLiteral("/a.jpg")});
+    CHECK(gs::app::pasteTargets({}, QStringLiteral("/sdcard")).isEmpty());
+}
+
+TEST_CASE("the file menu copies and cuts one folder to another, and a copy stays on the clipboard")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFile("/sdcard/DCIM/a.jpg", "first");
+    storage.addFile("/sdcard/DCIM/b.jpg", "second");
+    storage.addFolder("/sdcard/backup");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    const bool online = true;
+    PhoneFiles files(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag");
+    QStringList notices;
+    QObject::connect(&files, &PhoneFiles::notice,
+                     [&notices](const QString& text, const QString& tone) { notices.append(tone + u' ' + text); });
+    files.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !files.loading(); }));
+    const auto settled = [&] { return !files.busy() && !files.loading(); };
+
+    files.enter(rowOf(files.model(), QStringLiteral("DCIM")));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/DCIM") && !files.loading(); }));
+
+    files.select(rowOf(files.model(), QStringLiteral("a.jpg")), 0);
+    CHECK(files.selectedFolder().isEmpty());
+    files.copySelection(false);
+    CHECK(files.clipboardCount() == 1);
+    CHECK_FALSE(files.clipboardIsCut());
+    CHECK_FALSE(files.clipboardText().isEmpty());
+
+    // Pasting where the file already is would only ask the phone to overwrite itself.
+    CHECK_FALSE(files.paste());
+    CHECK(notices.back().startsWith(QStringLiteral("warn ")));
+    CHECK_FALSE(files.busy());
+
+    files.openFolder(QStringLiteral("/sdcard/backup"));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/backup") && !files.loading(); }));
+    REQUIRE(files.paste());
+    REQUIRE(waitUntil(settled));
+    CHECK(notices.back().startsWith(QStringLiteral("ok ")));
+    CHECK(storage.exists("/sdcard/backup/a.jpg"));
+    CHECK(storage.exists("/sdcard/DCIM/a.jpg"));
+    CHECK(files.clipboardCount() == 1);
+
+    files.openFolder(QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/DCIM") && !files.loading(); }));
+    files.select(rowOf(files.model(), QStringLiteral("b.jpg")), 0);
+    files.copySelection(true);
+    CHECK(files.clipboardIsCut());
+
+    files.openFolder(QStringLiteral("/sdcard/backup"));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/backup") && !files.loading(); }));
+    REQUIRE(files.paste());
+    REQUIRE(waitUntil(settled));
+    CHECK(storage.exists("/sdcard/backup/b.jpg"));
+    CHECK_FALSE(storage.exists("/sdcard/DCIM/b.jpg"));
+    // A move empties the clipboard once it has landed, so the next paste cannot move nothing.
+    CHECK(files.clipboardCount() == 0);
+    CHECK(files.clipboardText().isEmpty());
+}

@@ -1332,3 +1332,67 @@ python tools/gen_icons.py --check              # 图标已生成
   只为桌面包里那份 `gs-server.apk` 的 dex）均 `BUILD SUCCESSFUL`
 - 未做：真机验收、`all_qmllint`；P9 Shizuku 与跨窗格拖拽等四项功能缺口不变
 - 是否已提交：是（本次提交）
+
+## 2026-11-28 · 右键快捷键提示、双击亮屏改成手机端翻转、文件右键剪切/复制/粘贴
+- 改了什么：
+  - `src/app/KeyBinding.h/.cpp`：把"为什么不能绑"抽成 `bindingProblem()`，和 `bindingAllowed()` 放一起，
+    `Commands::shortcutProblem()` 直接复用它。规则没变（裸左/右键不许、中键/X1/X2 随便绑，
+    Ctrl/Alt/Win/Meta 任一即可，Shift 单独不算），但提示换成用户能懂的那句
+    "Left and right also click the picture, so they need Ctrl, Alt or Win."
+  - 协议新增 `ToggleScreen`（`0x030C`，无负载）：`protocol/SPEC.md` 第 7 章补语义与状态行，
+    `protocol/tools/gen_vectors.py` 加无负载消息与 golden vector，重生成后
+    `wrote 372 vectors covering 68 message types`；C++ 侧 `Messages.h` / `Codec.h`，
+    Java 侧 `MessageType` / `Messages`；`GoldenVectorTests` 覆盖数 67 → 68
+  - 手机端：`InputController.screenOn()` 读 `PowerManager.isInteractive()`，`wake()` 注入
+    `KEYCODE_WAKEUP` 的 down/up；`ServerSessionHandler.toggleScreen()` 按真实状态翻转
+    （灭着就唤醒，亮着才关显示）；`SetDisplayPower(true)` 也先 `wake()`，
+    `backOrScreenOn()` 复用同一个 `wake()`
+  - 桌面端：`SessionController::toggleScreen()` 在 Streaming 且握手带 `kDisplayPower` 时发
+    `ToggleScreen`；`DeviceManager::toggleScreenOff()` 不再按本地 `screenOff` 推算开关方向，
+    只翻图标提示并注明"真正翻转由手机决定"
+  - `src/app/Settings.h`：`screen.offAfterMirrorStart` 默认 `false` → `true`（仍是 `Scope::Device`，
+    Video 页有开关，关掉即恢复旧行为）
+  - 文件页右键（`src/app/qml/FilesPage.qml`）：文件行菜单加"加入收藏 / 取消收藏"、"同步这个文件夹"、
+    "剪切"、"复制"（收藏与同步只在选中是文件夹时出现）；空白处菜单加"粘贴"与
+    "粘贴 %1 项"，描述用 `page.files.clipboardText`
+  - `PhoneFiles`：新增 `clipboardCount/clipboardIsCut/clipboardText/selectedFolder` 与
+    `copySelection(cut)/paste()/forgetClipboard()`；跨手机拒绝、同目录拒绝、
+    剪切落地后（`operated()` 成功分支）清空剪贴板
+  - `FileTransfers::pasteTargets(sources, folder)` 抽成纯函数，供 `paste()` 与测试共用
+  - `AdbClient::copyPaths/movePaths` + `copyCommand/moveCommand`：每对都写
+    `if [ -e <target> ]; then echo 'already exists' >&2; exit 1; fi; cp -a <src> <dst>;`，
+    目标已存在即整批失败；`removablePath()` 限制绝对路径；`cp -a` 保留权限与时间戳
+  - 图标：新增 `src/ui/icons/custom/scissors.svg`、`clipboard-paste.svg`，
+    `gen_icons.py` 重生成 `IconPaths.js`（113 个）
+  - 译文：补 `Cut/Copy/Paste/Paste %1 items/Could not paste: %1/Those files were copied on another phone/
+    Those files are already in this folder` 以及 6 条复数条目，全部带 `numerus="yes"`
+- 为什么：
+  1. "双击投屏窗口没亮屏"的真因不是手势没触发，而是**客户端拿自己记忆的开关去发命令**。
+     手机自己睡下去以后（超时熄屏），电脑还记着"亮着"，于是双击发的是"关屏"。
+     现在只发"翻转"，由手机按真实电源状态决定，客户端状态退回成纯图标提示。
+  2. issue #9（NuoRan/GameScrcpy）里的关键是 `SurfaceControl.setDisplayPowerMode` 在 DOZE 下
+     顶不过系统策略，必须先 `KEYCODE_WAKEUP`。本仓库 `backOrScreenOn()` 早就有这个注入，
+     所以方案可行，只是要把它提成公用的 `wake()` 并接到翻转与 `SetDisplayPower(true)` 上。
+  3. "投屏后没有自动熄屏"是默认值问题：功能在（`screen::autoOffWanted` + `setScreenOff`），
+     但 `offAfterMirrorStart` 默认关，用户装完就看不到效果。改成默认开后，功能与承诺一致，
+     想保留常亮的按设备关掉即可。
+  4. 粘贴不覆盖：手机上的 `cp`/`mv` 默认会覆盖同名文件，误操作不可撤销。
+     沿用 `renameCommand` 的守卫写法，让冲突变成一次明确失败。
+- 测试：
+  - `gs_adb_tests` 69/69（535 断言）：新增复制/移动用例——`cp -a` 后内容/时间/权限都在且源还在，
+    `mv` 后源消失，目标已存在时报 `already exists`，
+    以及数量不等 / 相对路径 / 根目录三条协议守卫
+  - `gs_app_tests` 全绿（单独跑 509 s）：新增"粘贴目标"纯函数用例、跨文件夹复制与剪切粘贴流程
+    （复制后剪贴板保留、剪切落地后清空、同目录拒绝）、"双击发 `ToggleScreen` 且手机没能力时不发"、
+    "默认熄屏开"四条
+  - `gs_shortcut_tests` 25/25（290 断言）：裸左/右键与 Shift+右键被拒、提示语、Ctrl/Alt/Meta 放行
+  - `gs_screen_tests` 6/6、`gs_protocol_tests`、`gs_session_tests` 均绿
+  - 夹具修正：`FakeAdbServer::words()` 以前只按空格断词，`cp -a 'a' 'b';` 的目标会带一个分号，
+    复制"成功"却没落地；现在按真实 shell 也按 `;` 断词
+  - 已知红不变：`gs_blueprint_tests` BP-014（Debug `/Od` 下 134.9 ms > 100 ms，release/ci 才绿）；
+    `NativeExtensionTests` 的 AppContainer 用例在 `-j 4` 并发下偶发 2 s 超时，单跑通过
+- 静态门禁（四条全绿）：`check_source_rules.py` 0 违规、`check_translations.py` 0 缺失、
+  `check_qml_aot.py build/msvc-debug` 223 个 QML 文件 0 次越界取属性、`gen_icons.py --check` 通过
+- 未做：真机验收（双击亮屏、自动熄屏必须真机确认）；Android 端本轮只改源码未编译
+  （本轮只出 Windows，Java 侧 `ToggleScreen`/`wake()` 需靠 `BYA` 编一次验证）
+- 是否已提交：是（本次提交）

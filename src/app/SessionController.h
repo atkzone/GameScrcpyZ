@@ -83,6 +83,9 @@ public:
     void setAudioVolume(float volume);
     void setAudioTap(media::AudioTap tap);
     void setScreenOff(bool off);
+    // Flips the phone's screen by what the phone reports, not by what this program remembers
+    // asking for: a phone that fell asleep on its own is off while m_screenOff still says on.
+    void toggleScreen();
     void setOrientation(protocol::OrientationMode mode);
     void setStatusReports(bool on);
     bool showSystemPanel(protocol::SystemPanelAction action);

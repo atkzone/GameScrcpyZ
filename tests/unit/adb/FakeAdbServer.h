@@ -318,7 +318,9 @@ public:
             } else if (c == '\\' && i + 1 < command.size()) {
                 word.push_back(command[++i]);
                 inWord = true;
-            } else if (c == ' ') {
+            } else if (c == ' ' || c == ';') {
+                // A real shell ends a word at a space or at a command separator; the client joins
+                // several guarded cp/mv pairs on one line, so ';' has to split them too.
                 if (inWord) {
                     found.push_back(word);
                     word.clear();
@@ -584,27 +586,52 @@ private:
             }
             return {0, {}};
         }
-        const auto mv = std::ranges::find(args, std::string("mv"));
-        if (!args.empty() && args[0] == "if" && mv != args.end() && args.end() - mv >= 3) {
-            const std::string from = *(mv + 1);
-            const std::string to = *(mv + 2);
-            if (m_nodes.contains(to)) {
-                return {1, "already exists\n"};
-            }
-            if (!m_nodes.contains(from)) {
-                return {1, "mv: bad '" + from + "': No such file or directory\n"};
-            }
-            std::map<std::string, Node> moved;
-            for (auto it = m_nodes.begin(); it != m_nodes.end();) {
-                if (it->first == from || inside(it->first, from)) {
-                    moved[to + it->first.substr(from.size())] = it->second;
-                    it = m_nodes.erase(it);
-                } else {
-                    ++it;
+        // The guarded form the client builds for renaming and for pasting: one `if [ -e … ]` check
+        // and one mv/cp per pair, all on a single command line.
+        if (!args.empty() && args[0] == "if") {
+            bool handled = false;
+            for (std::size_t i = 0; i + 2 < args.size(); ++i) {
+                const bool moving = args[i] == "mv";
+                const bool copying = args[i] == "cp";
+                if (!moving && !copying) {
+                    continue;
                 }
+                std::size_t at = i + 1;
+                while (copying && at < args.size() && args[at].starts_with('-')) {
+                    ++at;
+                }
+                if (at + 1 >= args.size()) {
+                    return {1, "bad command\n"};
+                }
+                const std::string from = args[at];
+                const std::string to = args[at + 1];
+                if (m_nodes.contains(to)) {
+                    return {1, "already exists\n"};
+                }
+                if (!m_nodes.contains(from)) {
+                    return {1, std::string(moving ? "mv" : "cp") + ": bad '" + from +
+                                   "': No such file or directory\n"};
+                }
+                std::map<std::string, Node> changed;
+                for (const auto& [path, node] : m_nodes) {
+                    if (path == from || inside(path, from)) {
+                        changed[to + path.substr(from.size())] = node;
+                    }
+                }
+                if (moving) {
+                    std::erase_if(m_nodes, [&](const auto& entry) {
+                        return entry.first == from || inside(entry.first, from);
+                    });
+                }
+                for (auto& [path, node] : changed) {
+                    m_nodes[path] = node;
+                }
+                handled = true;
+                i = at + 1;
             }
-            m_nodes.merge(moved);
-            return {0, {}};
+            if (handled) {
+                return {0, {}};
+            }
         }
         return {127, "not found\n"};
     }

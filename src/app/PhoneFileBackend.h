@@ -76,6 +76,10 @@ public:
     [[nodiscard]] adb::AdbResult<void> rename(std::string_view serial, std::string_view from,
                                               std::string_view to) const;
     [[nodiscard]] adb::AdbResult<void> mkdirs(std::string_view serial, std::span<const std::string> dirs) const;
+    [[nodiscard]] adb::AdbResult<void> copy(std::string_view serial, std::span<const std::string> sources,
+                                            std::span<const std::string> targets) const;
+    [[nodiscard]] adb::AdbResult<void> move(std::string_view serial, std::span<const std::string> sources,
+                                            std::span<const std::string> targets) const;
 
 private:
     const adb::AdbClient m_adb;

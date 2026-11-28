@@ -163,6 +163,13 @@ class PhoneFiles final : public QObject
     Q_PROPERTY(double selectedBytes READ selectedBytes NOTIFY selectionChanged FINAL)
     Q_PROPERTY(bool selectionHasFolders READ selectionHasFolders NOTIFY selectionChanged FINAL)
     Q_PROPERTY(QString selectedName READ selectedName NOTIFY selectionChanged FINAL)
+    // What the file menu's Cut/Copy left behind, for this program run only: one list of absolute
+    // paths on one phone, and whether pasting them moves or copies.
+    Q_PROPERTY(int clipboardCount READ clipboardCount NOTIFY clipboardChanged FINAL)
+    Q_PROPERTY(bool clipboardIsCut READ clipboardIsCut NOTIFY clipboardChanged FINAL)
+    Q_PROPERTY(QString clipboardText READ clipboardText NOTIFY clipboardChanged FINAL)
+    // The whole path of the one selected folder, empty for anything else.
+    Q_PROPERTY(QString selectedFolder READ selectedFolder NOTIFY selectionChanged FINAL)
     Q_PROPERTY(int activeTransfers READ activeTransfers NOTIFY transfersChanged FINAL)
     Q_PROPERTY(int transferCount READ transferCount NOTIFY transfersChanged FINAL)
     Q_PROPERTY(int dragPhase READ dragPhase NOTIFY dragChanged FINAL)
@@ -217,7 +224,12 @@ public:
     [[nodiscard]] int selectedCount() const { return static_cast<int>(m_model.selected().size()); }
     [[nodiscard]] double selectedBytes() const { return static_cast<double>(m_model.selectedBytes()); }
     [[nodiscard]] bool selectionHasFolders() const { return m_model.selectionHasFolders(); }
-    [[nodiscard]] QString selectedName() const;
+    Q_INVOKABLE QString selectedName() const;
+    // The file menu offers "add to favorites" and "sync this folder" only when this is not empty.
+    [[nodiscard]] QString selectedFolder() const;
+    [[nodiscard]] int clipboardCount() const noexcept { return static_cast<int>(m_clipboard.size()); }
+    [[nodiscard]] bool clipboardIsCut() const noexcept { return m_clipboardCut; }
+    [[nodiscard]] QString clipboardText() const;
     [[nodiscard]] int activeTransfers() const { return m_transferModel.active(); }
     [[nodiscard]] int transferCount() const { return m_transferModel.rowCount(); }
     [[nodiscard]] int dragPhase() const noexcept { return m_dragPhase; }
@@ -241,6 +253,9 @@ public:
     Q_INVOKABLE bool makeFolder(const QString& name);
     Q_INVOKABLE bool rename(const QString& from, const QString& to);
     Q_INVOKABLE bool removeSelected();
+    Q_INVOKABLE void copySelection(bool cut);
+    Q_INVOKABLE bool paste();
+    Q_INVOKABLE void forgetClipboard();
     Q_INVOKABLE int upload(const QList<QUrl>& urls);
     Q_INVOKABLE int downloadSelected(const QUrl& folder);
     Q_INVOKABLE QString prepareDrag();
@@ -257,6 +272,7 @@ signals:
     void folderChanged();
     void stateChanged();
     void selectionChanged();
+    void clipboardChanged();
     void transfersChanged();
     void dragChanged();
     void notice(const QString& text, const QString& tone);
@@ -298,6 +314,14 @@ private:
     int m_restoreHops = 0;
     QString m_listProblem;
     QString m_alert;
+    // Absolute paths on m_clipboardSerial. The clipboard is deliberately not persisted: pasting
+    // files that were cut in an earlier run would move files the user has forgotten about.
+    QStringList m_clipboard;
+    QString m_clipboardSerial;
+    bool m_clipboardCut = false;
+    // A cut is only over once the move worked; until then the paths stay on the clipboard so a
+    // failure leaves something to retry.
+    bool m_dropClipboardOnSuccess = false;
     int m_busy = 0;
     int m_dragPhase = kDragIdle;
     quint64 m_dragNumber = 0;

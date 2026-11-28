@@ -2172,17 +2172,20 @@ void DeviceManager::toggleScreenOff(const QString& serial)
     if (index < 0) {
         return;
     }
-    const bool wake = m_rows[static_cast<std::size_t>(index)].screenOff;
-    setScreenOff(serial, !wake);
-    if (!wake) {
-        return;
+    Row& row = m_rows[static_cast<std::size_t>(index)];
+    // What this program remembers is only a hint for the icon: the phone may have gone to sleep on
+    // its own, so the flip itself is decided there (see ToggleScreen). Asking it to "turn off" what
+    // it already has off is why a double tap used to do nothing at all.
+    const bool waking = row.screenOff;
+    row.screenOff = !row.screenOff;
+    row.autoOffDone = true;
+    if (row.demo != nullptr) {
+        qInfo("demo device: screen flipped, not sent");
+    } else if (row.controller != nullptr) {
+        row.controller->toggleScreen();
     }
-    const int at = indexOf(serial);
-    if (at < 0) {
-        return;
-    }
-    Row& row = m_rows[static_cast<std::size_t>(at)];
-    if (row.unlockHintShown || row.mirror == nullptr) {
+    rowChanged(index);
+    if (!waking || row.unlockHintShown || row.mirror == nullptr) {
         return;
     }
     row.unlockHintShown = true;

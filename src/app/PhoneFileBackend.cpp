@@ -105,6 +105,18 @@ adb::AdbResult<void> AdbFileBackend::rename(std::string_view serial, std::string
     return m_adb.renamePath(serial, from, to);
 }
 
+adb::AdbResult<void> AdbFileBackend::copy(std::string_view serial, std::span<const std::string> sources,
+                                           std::span<const std::string> targets) const
+{
+    return m_adb.copyPaths(serial, sources, targets);
+}
+
+adb::AdbResult<void> AdbFileBackend::move(std::string_view serial, std::span<const std::string> sources,
+                                          std::span<const std::string> targets) const
+{
+    return m_adb.movePaths(serial, sources, targets);
+}
+
 adb::AdbResult<void> AdbFileBackend::mkdirs(std::string_view serial, std::span<const std::string> dirs) const
 {
     return m_adb.makeFolders(serial, dirs);

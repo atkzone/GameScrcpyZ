@@ -54,6 +54,9 @@ struct TransferJob {
 [[nodiscard]] QString remoteChild(const QString& folder, const QString& name);
 [[nodiscard]] QString remoteParent(const QString& path);
 [[nodiscard]] QString remoteName(const QString& path);
+// Where each of these paths lands when pasted into this folder: the same name, in the new folder.
+// Pure so the paste rules can be tested without a phone.
+[[nodiscard]] QStringList pasteTargets(const QStringList& sources, const QString& folder);
 [[nodiscard]] QString numberedName(const QString& name, int number, bool directory);
 [[nodiscard]] QString windowsName(const QString& name);
 

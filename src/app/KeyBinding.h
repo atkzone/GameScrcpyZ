@@ -42,6 +42,9 @@ struct Binding
 
 // Whether the chord may be bound at all (see the rules in docs/dev/FEATURE_MANUAL.md 5.3).
 [[nodiscard]] bool bindingAllowed(const Binding& binding);
+// Why this binding is refused, in the user's words; empty when it can be used. It lives next
+// to bindingAllowed so the rule and the sentence explaining it cannot drift apart.
+[[nodiscard]] QString bindingProblem(const Binding& binding);
 // Whether the chord can fire anything: a bound key, or a known mouse button.
 [[nodiscard]] bool boundChord(const Binding& binding);
 

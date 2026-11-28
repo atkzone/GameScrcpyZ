@@ -28,7 +28,7 @@ using ToServerMessage = std::variant<
     ClientHello, ChannelOpen,
     TouchFrame, Key, Text, Scroll, BackOrScreenOn, UhidCreate, UhidInput, UhidDestroy, UhidFeature,
     ConfigureVideo, SetVideoBitrate, SetMaxFps, RequestKeyFrame, SetVideoPaused, ConfigureAudio,
-    SetClipboard, GetClipboard, SetDisplayPower, SetOrientation, StartApp, SystemPanel,
+    SetClipboard, GetClipboard, SetDisplayPower, SetOrientation, StartApp, SystemPanel, ToggleScreen,
     RequestAppList, RequestAppIcon, RequestScreenshot, SetShowTouches, SubscribeStatus,
     Ping, Goodbye, ReceiverReport,
     CompanionHello, CursorState,

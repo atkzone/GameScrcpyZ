@@ -1368,6 +1368,50 @@ Item {
             onTriggered: page.openRow(page.lastRow)
         }
         MenuItem {
+            objectName: "fileMenuFavorite"
+            visible: page.files.selectedFolder !== ""
+            height: visible ? implicitHeight : 0
+            iconName: "star"
+            text: FileBookmarks.contains(page.files.selectedFolder) ? qsTr("Remove from favorites")
+                                                                    : qsTr("Add to favorites")
+            enabled: page.files.online
+            onTriggered: FileBookmarks.toggle(page.files.selectedFolder)
+        }
+        MenuItem {
+            objectName: "fileMenuSync"
+            visible: page.files.selectedFolder !== ""
+            height: visible ? implicitHeight : 0
+            iconName: "sync"
+            text: qsTr("Sync this folder…")
+            description: qsTr("Keep it in step with a folder on this computer")
+            enabled: page.files.online
+            onTriggered: {
+                syncPairDialog.presetSerial = page.serial
+                syncPairDialog.presetRemote = page.files.selectedFolder
+                syncPairDialog.start()
+            }
+        }
+        MenuSeparator {
+            visible: page.files.selectedFolder !== ""
+            height: visible ? implicitHeight : 0
+        }
+        MenuItem {
+            objectName: "fileMenuCut"
+            iconName: "scissors"
+            text: qsTr("Cut")
+            enabled: page.files.online
+            onTriggered: page.files.copySelection(true)
+        }
+        MenuItem {
+            objectName: "fileMenuCopy"
+            iconName: "copy"
+            text: qsTr("Copy")
+            enabled: page.files.online
+            onTriggered: page.files.copySelection(false)
+        }
+        MenuSeparator {
+        }
+        MenuItem {
             objectName: "fileMenuDownload"
             iconName: "import"
             text: qsTr("Download to…")
@@ -1398,6 +1442,17 @@ Item {
 
         objectName: "folderMenu"
 
+        MenuItem {
+            objectName: "folderMenuPaste"
+            iconName: "clipboard-paste"
+            text: page.files.clipboardCount > 1 ? qsTr("Paste %1 items").arg(page.files.clipboardCount)
+                                                : qsTr("Paste")
+            description: page.files.clipboardCount > 0 ? page.files.clipboardText : ""
+            enabled: page.files.online && page.files.clipboardCount > 0
+            onTriggered: page.files.paste()
+        }
+        MenuSeparator {
+        }
         MenuItem {
             objectName: "folderMenuNew"
             iconName: "plus"

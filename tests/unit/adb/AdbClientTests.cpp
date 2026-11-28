@@ -930,3 +930,47 @@ TEST_CASE("adb client: names with spaces, quotes and Chinese characters are quot
     CHECK(client.renamePath("emulator-5556", "/sdcard/taken.txt", "").error().kind == AdbErrorKind::Protocol);
     CHECK(client.removePaths("emulator-5556", std::vector<std::string>{}));
 }
+
+TEST_CASE("adb client: a copy keeps the file and a move takes it away, and a taken target stops the batch")
+{
+    CHECK(AdbClient::copyCommand(std::vector<std::string>{"/sdcard/a b"}, std::vector<std::string>{"/sdcard/c' d"}) ==
+          "if [ -e '/sdcard/c'\\'' d' ]; then echo 'already exists' >&2; exit 1; fi; cp -a '/sdcard/a b' "
+          "'/sdcard/c'\\'' d'; ");
+    CHECK(AdbClient::moveCommand(std::vector<std::string>{"/sdcard/a"}, std::vector<std::string>{"/sdcard/b"}) ==
+          "if [ -e '/sdcard/b' ]; then echo 'already exists' >&2; exit 1; fi; mv '/sdcard/a' '/sdcard/b'; ");
+
+    FakeStorage storage;
+    storage.addFile("/sdcard/camera/a.jpg", "jpeg", FakeStorage::kTime, FakeStorage::kFileMode);
+    storage.addFile("/sdcard/taken.txt", "c");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    const AdbClient client(server.port());
+
+    const std::vector<std::string> from{"/sdcard/camera/a.jpg"};
+    const std::vector<std::string> to{"/sdcard/backup/a.jpg"};
+    REQUIRE(client.copyPaths("emulator-5556", from, to));
+    CHECK(storage.commands().back() == AdbClient::copyCommand(from, to));
+    REQUIRE(storage.node("/sdcard/backup/a.jpg").has_value());
+    CHECK(storage.node("/sdcard/backup/a.jpg")->content == "jpeg");
+    CHECK(storage.node("/sdcard/backup/a.jpg")->mtime == FakeStorage::kTime);
+    CHECK(storage.node("/sdcard/backup/a.jpg")->mode == FakeStorage::kFileMode);
+    CHECK(storage.exists("/sdcard/camera/a.jpg"));
+
+    const std::vector<std::string> moved{"/sdcard/moved/a.jpg"};
+    REQUIRE(client.movePaths("emulator-5556", from, moved));
+    CHECK(storage.commands().back() == AdbClient::moveCommand(from, moved));
+    CHECK(storage.exists("/sdcard/moved/a.jpg"));
+    CHECK_FALSE(storage.exists("/sdcard/camera/a.jpg"));
+
+    const auto taken = client.copyPaths("emulator-5556", from, std::vector<std::string>{"/sdcard/taken.txt"});
+    REQUIRE_FALSE(taken);
+    CHECK(taken.error().kind == AdbErrorKind::Rejected);
+    CHECK(taken.error().message == "already exists");
+
+    CHECK(client.copyPaths("emulator-5556", from, std::vector<std::string>{}).error().kind ==
+          AdbErrorKind::Protocol);
+    CHECK(client.copyPaths("emulator-5556", std::vector<std::string>{"sdcard/a.jpg"}, to).error().kind ==
+          AdbErrorKind::Protocol);
+    CHECK(client.movePaths("emulator-5556", from, std::vector<std::string>{"/"}).error().kind ==
+          AdbErrorKind::Protocol);
+    CHECK(client.copyPaths("emulator-5556", std::vector<std::string>{}, std::vector<std::string>{}));
+}

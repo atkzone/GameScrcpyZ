@@ -967,6 +967,71 @@ AdbResult<void> AdbClient::renamePath(std::string_view serial, std::string_view 
     return runChecked(*this, serial, renameCommand(from, to));
 }
 
+std::string AdbClient::copyCommand(std::span<const std::string> sources, std::span<const std::string> targets)
+{
+    // `cp -a` keeps the file mode and the timestamps, which is what a copied photo or save file
+    // needs to look untouched on the phone. A target that already exists fails the whole command
+    // instead of being overwritten, exactly like rename; the page then says why.
+    std::string command;
+    const std::size_t count = std::min(sources.size(), targets.size());
+    for (std::size_t index = 0; index < count; ++index) {
+        command += "if [ -e ";
+        command += shellQuote(targets[index]);
+        command += " ]; then echo 'already exists' >&2; exit 1; fi; cp -a ";
+        command += shellQuote(sources[index]);
+        command += ' ';
+        command += shellQuote(targets[index]);
+        command += "; ";
+    }
+    return command;
+}
+
+std::string AdbClient::moveCommand(std::span<const std::string> sources, std::span<const std::string> targets)
+{
+    std::string command;
+    const std::size_t count = std::min(sources.size(), targets.size());
+    for (std::size_t index = 0; index < count; ++index) {
+        command += "if [ -e ";
+        command += shellQuote(targets[index]);
+        command += " ]; then echo 'already exists' >&2; exit 1; fi; mv ";
+        command += shellQuote(sources[index]);
+        command += ' ';
+        command += shellQuote(targets[index]);
+        command += "; ";
+    }
+    return command;
+}
+
+AdbResult<void> AdbClient::copyPaths(std::string_view serial, std::span<const std::string> sources,
+                                     std::span<const std::string> targets) const
+{
+    if (sources.size() != targets.size()) {
+        return failure(AdbErrorKind::Protocol, "each source needs one target");
+    }
+    if (!std::ranges::all_of(sources, removablePath) || !std::ranges::all_of(targets, removablePath)) {
+        return failure(AdbErrorKind::Protocol, "only absolute paths below the root can be copied");
+    }
+    if (sources.empty()) {
+        return {};
+    }
+    return runChecked(*this, serial, copyCommand(sources, targets));
+}
+
+AdbResult<void> AdbClient::movePaths(std::string_view serial, std::span<const std::string> sources,
+                                     std::span<const std::string> targets) const
+{
+    if (sources.size() != targets.size()) {
+        return failure(AdbErrorKind::Protocol, "each source needs one target");
+    }
+    if (!std::ranges::all_of(sources, removablePath) || !std::ranges::all_of(targets, removablePath)) {
+        return failure(AdbErrorKind::Protocol, "only absolute paths below the root can be moved");
+    }
+    if (sources.empty()) {
+        return {};
+    }
+    return runChecked(*this, serial, moveCommand(sources, targets));
+}
+
 AdbResult<void> AdbClient::makeFolders(std::string_view serial, std::span<const std::string> remoteDirs) const
 {
     if (!std::ranges::all_of(remoteDirs, [](const std::string& path) { return removablePath(path); })) {

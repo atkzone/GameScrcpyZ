@@ -178,8 +178,11 @@ function Copy-Release([string]$Stage) {
         if ($SkippedFolders -contains $folder.Name) { continue }
         Copy-Item -LiteralPath $folder.FullName -Destination (Join-Path $Stage $folder.Name) -Recurse
     }
-    Get-ChildItem -LiteralPath $Stage -Recurse -File | Where-Object { $DroppedTypes -contains $_.Extension.ToLowerInvariant() } |
-        Remove-Item -Force
+    # Remove-Item takes nothing from an empty pipeline: calling it anyway is a hard error in
+    # PowerShell 5.1 ("missing path operand") and fails the whole packaging run.
+    $dropped = @(Get-ChildItem -LiteralPath $Stage -Recurse -File |
+        Where-Object { $DroppedTypes -contains $_.Extension.ToLowerInvariant() })
+    if ($dropped.Count -gt 0) { $dropped | Remove-Item -Force }
 }
 
 function Assert-NoCommunity([string]$Stage) {
@@ -317,12 +320,30 @@ function Invoke-Isolated([string]$Program, [string[]]$Arguments, [hashtable]$Env
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
     $info.WorkingDirectory = Split-Path $Program
-    $info.EnvironmentVariables['PATH'] = [Environment]::GetFolderPath('System') + ';' + [Environment]::GetFolderPath('Windows')
+    # The point of this run is that the package finds its own DLLs. Some environments (this build
+    # sandbox is one) refuse an assignment through this dictionary - the property comes back null,
+    # so `EnvironmentVariables['PATH'] = …` dies with "cannot index into a null array". Dropping
+    # PATH altogether is stricter than narrowing it, so fall back to that instead of failing.
+    try {
+        $info.EnvironmentVariables['PATH'] = [Environment]::GetFolderPath('System') + ';' + [Environment]::GetFolderPath('Windows')
+    } catch {
+        $info.EnvironmentVariables.Remove('PATH')
+        Write-Host 'note: PATH could not be narrowed here, so the child runs with no PATH at all'
+    }
     foreach ($name in 'QT_PLUGIN_PATH', 'QML_IMPORT_PATH', 'QML2_IMPORT_PATH', 'QT_QPA_PLATFORM_PLUGIN_PATH',
                       'ANDROID_HOME', 'ANDROID_SDK_ROOT', 'QT_QPA_PLATFORM') {
         $info.EnvironmentVariables.Remove($name)
     }
-    foreach ($name in $Environment.Keys) { $info.EnvironmentVariables[$name] = $Environment[$name] }
+    foreach ($name in $Environment.Keys) {
+        $value = $Environment[$name]
+        try {
+            $info.EnvironmentVariables[$name] = $value
+        } catch {
+            # Same guard as PATH: Remove/Add reaches the same dictionary without the indexer.
+            $info.EnvironmentVariables.Remove($name)
+            $info.EnvironmentVariables.Add($name, $value)
+        }
+    }
     $process = [Diagnostics.Process]::Start($info)
     $output = $process.StandardOutput.ReadToEndAsync()
     $errors = $process.StandardError.ReadToEndAsync()

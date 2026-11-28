@@ -326,6 +326,12 @@ def _set_display_power(w: Writer, f: dict) -> None:
     w.boolean(f["on"])
 
 
+@message("ToggleScreen", 0x030C, "control")
+def _toggle_screen(w: Writer, f: dict) -> None:
+    # No payload: the device decides from its own power state which way to flip.
+    del w, f
+
+
 @message("SetOrientation", 0x0304, "control")
 def _set_orientation(w: Writer, f: dict) -> None:
     w.u8(enum_value(ORIENTATION, f["mode"]))
@@ -862,6 +868,7 @@ def device_vectors() -> list[dict]:
         ok("get-clipboard-cut", "GetClipboard", {"copyKey": "cut"}),
         ok("set-display-power-on", "SetDisplayPower", {"on": True}),
         ok("set-display-power-off", "SetDisplayPower", {"on": False}),
+        ok("toggle-screen", "ToggleScreen", {}),
         ok("set-orientation-follow", "SetOrientation", {"mode": "follow"}),
         ok("set-orientation-lock90", "SetOrientation", {"mode": "lock90"}),
         ok("set-orientation-lock270", "SetOrientation", {"mode": "lock270"}),

@@ -96,6 +96,18 @@ public final class InputController {
         event.recycle();
     }
 
+    public boolean screenOn() {
+        return screenOn.getAsBoolean();
+    }
+
+    // A real WAKEUP key, not the display power mode: the mode is ignored while the device is in
+    // DOZE, which is exactly the state it is in after falling asleep on its own.
+    public void wake() {
+        final long now = SystemClock.uptimeMillis();
+        injectKey(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_WAKEUP, 0, 0, 0);
+        injectKey(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_WAKEUP, 0, 0, 0);
+    }
+
     public void backOrScreenOn(BackOrScreenOn message) {
         final long now = SystemClock.uptimeMillis();
         if (message.action == KeyAction.DOWN) {
@@ -103,8 +115,7 @@ public final class InputController {
                 backDownTime = now;
                 injectKey(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0, 0, 0);
             } else {
-                injectKey(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_WAKEUP, 0, 0, 0);
-                injectKey(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_WAKEUP, 0, 0, 0);
+                wake();
             }
         } else if (backDownTime >= 0) {
             injectKey(backDownTime, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0, 0, 0);

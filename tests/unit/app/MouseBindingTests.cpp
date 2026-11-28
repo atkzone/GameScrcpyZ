@@ -158,3 +158,28 @@ TEST_CASE("the keycaps name the button and say when it is a hold")
     CHECK(bindingText(mouse(Qt::BackButton, Qt::NoModifier, true)).contains(QStringLiteral("Hold")));
     CHECK(bindingText(parseBinding(QStringLiteral("Ctrl+K")).value_or(Binding{})).contains(QStringLiteral("K")));
 }
+
+TEST_CASE("the right button is bindable once it carries Ctrl, Alt or Win, and the refusal says why")
+{
+    // Left and right also click the picture, so a bare one would swallow the click.
+    CHECK_FALSE(bindingAllowed(mouse(Qt::LeftButton)));
+    CHECK_FALSE(bindingAllowed(mouse(Qt::RightButton)));
+    CHECK_FALSE(bindingAllowed(mouse(Qt::RightButton, Qt::NoModifier, true)));
+    CHECK_FALSE(bindingAllowed(mouse(Qt::LeftButton, Qt::ShiftModifier)));
+
+    CHECK(bindingAllowed(mouse(Qt::RightButton, Qt::ControlModifier)));
+    CHECK(bindingAllowed(mouse(Qt::RightButton, Qt::AltModifier)));
+    CHECK(bindingAllowed(mouse(Qt::RightButton, Qt::MetaModifier)));
+    CHECK(bindingAllowed(mouse(Qt::RightButton, Qt::ControlModifier | Qt::ShiftModifier, true)));
+
+    // Middle, X1 and X2 are free: nothing else on the picture uses them.
+    CHECK(bindingAllowed(mouse(Qt::MiddleButton)));
+    CHECK(bindingAllowed(mouse(Qt::BackButton)));
+    CHECK(bindingAllowed(mouse(Qt::ForwardButton, Qt::NoModifier, true)));
+
+    CHECK(bindingProblem(mouse(Qt::RightButton)) ==
+          QStringLiteral("Left and right also click the picture, so they need Ctrl, Alt or Win."));
+    CHECK(bindingProblem(mouse(Qt::LeftButton)) == bindingProblem(mouse(Qt::RightButton)));
+    CHECK(bindingProblem(mouse(Qt::RightButton, Qt::AltModifier)).isEmpty());
+    CHECK(bindingProblem(mouse(Qt::BackButton)).isEmpty());
+}

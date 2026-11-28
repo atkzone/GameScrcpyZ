@@ -1056,6 +1056,17 @@ void SessionController::setScreenOff(bool off)
     sendScreen();
 }
 
+void SessionController::toggleScreen()
+{
+    if (!m_session || m_phase != session::SessionPhase::Streaming ||
+        (m_capabilities & protocol::Welcome::kDisplayPower) == 0) {
+        return;
+    }
+    // The answer to "was it on?" lives on the phone, so this program does not guess: the server
+    // reads its own power state and either wakes the phone or turns its display off.
+    m_session->send(protocol::ToggleScreen{});
+}
+
 void SessionController::setOrientation(protocol::OrientationMode mode)
 {
     if (mode == m_orientation) {

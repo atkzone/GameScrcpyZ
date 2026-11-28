@@ -51,6 +51,7 @@ enum class MessageType : std::uint16_t {
     RequestScreenshot = 0x0309,
     SetShowTouches = 0x030A,
     SubscribeStatus = 0x030B,
+    ToggleScreen = 0x030C,
 
     Ping = 0x0401,
     Goodbye = 0x0402,
@@ -653,6 +654,21 @@ struct SetDisplayPower {
     }
 
     friend bool operator==(const SetDisplayPower&, const SetDisplayPower&) = default;
+};
+
+// Flip the device's screen against what the device itself sees, not against what the client
+// remembers having sent: a phone that fell asleep on its own is off even though the client last
+// asked for it to be on, and flipping by that stale memory would turn nothing back on.
+struct ToggleScreen {
+    static constexpr MessageType kType = MessageType::ToggleScreen;
+    static constexpr std::string_view kName = "ToggleScreen";
+
+    template <typename V, typename Self>
+    static void visit(V&, Self&)
+    {
+    }
+
+    friend bool operator==(const ToggleScreen&, const ToggleScreen&) = default;
 };
 
 struct SetOrientation {

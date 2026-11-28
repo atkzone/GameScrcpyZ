@@ -7579,6 +7579,22 @@
         <source>Folder pair added</source>
         <translation>已添加同步组</translation>
     </message>
+    <message>
+        <source>Cut</source>
+        <translation>剪切</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>粘贴</translation>
+    </message>
+    <message>
+        <source>Paste %1 items</source>
+        <translation>粘贴 %1 项</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
 </context>
 <context>
     <name>FolderSetting</name>
@@ -23525,6 +23541,54 @@
     <message>
         <source>Could not prepare %1 for dragging: %2</source>
         <translation>无法准备拖出 %1：%2</translation>
+    </message>
+    <message>
+        <source>Could not paste: %1</source>
+        <translation>无法粘贴：%1</translation>
+    </message>
+    <message>
+        <source>Those files were copied on another phone</source>
+        <translation>这些文件是在另一台手机上复制的</translation>
+    </message>
+    <message>
+        <source>Those files are already in this folder</source>
+        <translation>这些文件已经在这个文件夹里了</translation>
+    </message>
+    <message numerus="yes">
+        <source>Cut %n item(s)</source>
+        <translation>
+            <numerusform>已剪切 %n 项</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Copied %n item(s)</source>
+        <translation>
+            <numerusform>已复制 %n 项</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Moved %n item(s)</source>
+        <translation>
+            <numerusform>已移动 %n 项</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Pasted %n item(s)</source>
+        <translation>
+            <numerusform>已粘贴 %n 项</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n item(s) copied</source>
+        <translation>
+            <numerusform>已复制 %n 项</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n item(s) to move</source>
+        <translation>
+            <numerusform>待移动 %n 项</numerusform>
+        </translation>
     </message>
 </context>
 <context>

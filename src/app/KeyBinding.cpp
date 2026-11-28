@@ -286,6 +286,18 @@ bool bindingAllowed(const Binding& binding)
     return !plainClick || (binding.modifiers & kButtonModifiers).toInt() != 0;
 }
 
+QString bindingProblem(const Binding& binding)
+{
+    if (bindingAllowed(binding)) {
+        return {};
+    }
+    if (binding.kind == BindingKind::Mouse) {
+        return QCoreApplication::translate(
+            "Commands", "Left and right also click the picture, so they need Ctrl, Alt or Win.");
+    }
+    return QCoreApplication::translate("Commands", "This app cannot bind that chord.");
+}
+
 bool sameChord(const Binding& a, const Binding& b)
 {
     if (a.kind != b.kind) {

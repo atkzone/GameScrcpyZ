@@ -204,7 +204,9 @@ inline constexpr std::array<std::string_view, 4> kScreenToggleNames{"frame", "le
 
 // Turning the phone's display on and off, which keeps the picture coming either way.
 struct Screen {
-    bool offAfterMirrorStart = false;
+    // On by default: the promise is "the phone goes dark once the picture arrives". Anyone who
+    // wants the phone to stay lit switches it off in the settings; the toggle is per device.
+    bool offAfterMirrorStart = true;
     ScreenToggle doubleTapToggle = ScreenToggle::Frame;
 
     template <typename V, typename Self>
