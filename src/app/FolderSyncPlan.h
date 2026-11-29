@@ -64,6 +64,12 @@ enum class SyncChoice : std::uint8_t {
 [[nodiscard]] QString syncChoiceName(SyncChoice choice);
 [[nodiscard]] std::optional<SyncChoice> parseSyncChoice(const QString& text);
 
+// The decisions one row can carry out, for the preview's action menu and for the bulk choice that
+// is given to several rows at once. There is nothing to copy from a side that does not hold the
+// file, and a one-way pair forbids the copy that goes against it -- offering those would be an
+// entry that does nothing. `Follow` is not part of the answer: it is the absence of a decision.
+[[nodiscard]] std::vector<SyncChoice> syncChoicesFor(bool hasLocal, bool hasRemote, SyncDirection direction);
+
 // One decision per relative path. A path that is not in the map follows the plan.
 using SyncChoices = std::map<QString, SyncChoice>;
 

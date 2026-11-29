@@ -117,6 +117,13 @@
 <context>
     <name>AppsPage</name>
     <message numerus="yes">
+        <source>Opening %n app(s), one window each</source>
+        <translation>
+            <numerusform>Opening %n app, one window each</numerusform>
+            <numerusform>Opening %n apps, one window each</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>%n app(s)</source>
         <translation>
             <numerusform>%n app</numerusform>
@@ -257,6 +264,13 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>%n saved folder(s)</source>
+        <translation>
+            <numerusform>%n saved folder</numerusform>
+            <numerusform>%n saved folders</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>Drag %n file(s) from here to a folder</source>
         <translation>
             <numerusform>Drag %n file from here to a folder</numerusform>
@@ -282,6 +296,23 @@
         <translation>
             <numerusform>Delete %n item?</numerusform>
             <numerusform>Delete %n items?</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>FolderSyncPreview</name>
+    <message numerus="yes">
+        <source>%n change(s) made; the rest do not apply</source>
+        <translation>
+            <numerusform>%n change made; the rest do not apply</numerusform>
+            <numerusform>%n changes made; the rest do not apply</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n file(s) selected</source>
+        <translation>
+            <numerusform>%n file selected</numerusform>
+            <numerusform>%n files selected</numerusform>
         </translation>
     </message>
 </context>
@@ -931,6 +962,48 @@
 </context>
 <context>
     <name>gs::app::PhoneFiles</name>
+    <message numerus="yes">
+        <source>%n item(s) to move</source>
+        <translation>
+            <numerusform>%n item to move</numerusform>
+            <numerusform>%n items to move</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n item(s) copied</source>
+        <translation>
+            <numerusform>%n item copied</numerusform>
+            <numerusform>%n items copied</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Cut %n item(s)</source>
+        <translation>
+            <numerusform>Cut %n item</numerusform>
+            <numerusform>Cut %n items</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Copied %n item(s)</source>
+        <translation>
+            <numerusform>Copied %n item</numerusform>
+            <numerusform>Copied %n items</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Moved %n item(s)</source>
+        <translation>
+            <numerusform>Moved %n item</numerusform>
+            <numerusform>Moved %n items</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Pasted %n item(s)</source>
+        <translation>
+            <numerusform>Pasted %n item</numerusform>
+            <numerusform>Pasted %n items</numerusform>
+        </translation>
+    </message>
     <message numerus="yes">
         <source>Deleted %n item(s)</source>
         <translation>

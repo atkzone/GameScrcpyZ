@@ -1,87 +1,188 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Layouts
 import GameScrcpy.Theme
 import GameScrcpy.Controls
 import GameScrcpy.Icons
 import GameScrcpy.App
 
-// The "what would this run do" screen, as the two-column comparison the user compares by: the
-// computer's folder on the left, the phone's on the right, one action between them, and the rows
-// that need attention coloured the way a file manager colours them. Every row starts at the plan's
-// own answer, which is the one thing a preview is for: seeing a file and deciding about it before
-// anything is copied or removed.
-Dialog {
-    id: dialog
+// The sync board: "what would this run do", as the two-column comparison the user compares by. The
+// computer's folder on the left, the phone's on the right, one action between them, and the rows that
+// need attention coloured the way a file manager colours them.
+//
+// It is the sync page's list rather than a dialog over it. A run is decided per file, so the screen
+// where that decision is made is the screen the page shows while a pair is being synced: the counts
+// on top double as filters, the rows can be picked the way a file manager picks them, and one choice
+// can be given to everything picked at once. Nothing is copied or removed until Run this plan.
+Item {
+    id: board
 
-    objectName: "syncPreviewDialog"
-    title: qsTr("Preview")
-    acceptText: qsTr("Run this plan")
-    rejectText: qsTr("Cancel")
+    objectName: "syncBoard"
 
-    width: Theme.size.compareWidth
-
+    property string pairId: ""
     // rel -> choice name, only for rows the user changed.
     property var decisions: ({})
-    property string pairId: ""
+    // rel -> true, the rows picked for a bulk decision.
+    property var selected: ({})
+    property string anchorRel: ""
     property string menuRel: ""
+    // "" shows every row; otherwise one of the plan's groups.
+    property string filterGroup: ""
 
     readonly property var preview: FolderSync.preview
     readonly property var counts: preview.counts !== undefined ? preview.counts : ({})
-    readonly property var items: preview.items !== undefined ? preview.items : []
-    readonly property bool ready: preview.pairId === dialog.pairId && dialog.pairId !== ""
+    readonly property var allItems: preview.items !== undefined ? preview.items : []
+    readonly property var items: board.filterGroup === ""
+                                  ? board.allItems
+                                  : board.allItems.filter(each => each.group === board.filterGroup)
+    readonly property bool ready: board.preview.pairId === board.pairId && board.pairId !== ""
     readonly property bool compares: FolderSync.compareTool !== ""
+    readonly property bool showing: board.pairId !== ""
+    readonly property int selectedCount: Object.keys(board.selected).length
 
     readonly property int gap: Theme.space.xs
+    readonly property int inset: Theme.space.lg
     readonly property int sizeWidth: 74
     readonly property int timeWidth: 92
     readonly property int actionWidth: 118
     readonly property int extWidth: 44
-    // What is left after the fixed columns, split between the two sides.
-    readonly property int nameWidth: Math.max(90, Math.floor((dialog.availableWidth - dialog.sizeWidth * 2
-                                                              - dialog.timeWidth * 2 - dialog.actionWidth
-                                                              - dialog.extWidth - dialog.gap * 7) / 2))
+    readonly property int railWidth: Theme.size.scrollBar + Theme.space.xs
+    // What is left after the fixed columns and the rail, split between the two sides.
+    readonly property int nameWidth: Math.max(90, Math.floor((board.width - board.inset * 2
+                                                              - board.sizeWidth * 2 - board.timeWidth * 2
+                                                              - board.actionWidth - board.extWidth
+                                                              - board.railWidth - board.gap * 7) / 2))
 
     signal toastRequested(string message, string tone)
+    signal closed()
 
     function openFor(id) {
-        dialog.pairId = id
-        dialog.decisions = ({})
+        board.pairId = id
+        board.decisions = ({})
+        board.selected = ({})
+        board.anchorRel = ""
+        board.filterGroup = ""
+        board.menuRel = ""
         FolderSync.previewPair(id)
-        dialog.open()
+    }
+
+    function close() {
+        board.pairId = ""
+        board.closed()
     }
 
     function decided(rel) {
-        return dialog.decisions[rel] !== undefined ? dialog.decisions[rel] : "follow"
+        return board.decisions[rel] !== undefined ? board.decisions[rel] : "follow"
     }
 
     function decide(rel, choice) {
-        const next = Object.assign({}, dialog.decisions)
+        const next = Object.assign({}, board.decisions)
         if (choice === "follow")
             delete next[rel]
         else
             next[rel] = choice
-        dialog.decisions = next
+        board.decisions = next
     }
 
     function choiceList() {
         const out = []
-        for (const rel in dialog.decisions)
-            out.push({ rel: rel, choice: dialog.decisions[rel] })
+        for (const rel in board.decisions)
+            out.push({ rel: rel, choice: board.decisions[rel] })
         return out
     }
 
-    // Only the choices that make sense for this row: there is nothing to copy here from a side that
-    // does not hold the file, and the run would drop such a decision anyway.
+    // The counts above the table are the filters: clicking one narrows the list to those rows, and
+    // clicking it again shows them all. A folder of two hundred changes is read one kind at a time.
+    function toggleGroup(group) {
+        board.filterGroup = board.filterGroup === group ? "" : group
+        // The rows that scroll away are no longer visible, and a bulk decision must only ever reach
+        // what the person can see -- the same rule the file list uses.
+        board.selected = ({})
+        board.anchorRel = ""
+    }
+
+    function isSelected(rel) {
+        return board.selected[rel] === true
+    }
+
+    function clearSelection() {
+        board.selected = ({})
+        board.anchorRel = ""
+    }
+
+    // Picking rows the way a file manager does: a click takes one, Ctrl adds and removes, Shift takes
+    // the run from the last click to this one.
+    function pick(item, modifiers) {
+        const add = (modifiers & Qt.ControlModifier) !== 0
+        const range = (modifiers & Qt.ShiftModifier) !== 0
+        if (range && board.anchorRel !== "") {
+            const rels = board.items.map(each => each.rel)
+            const from = rels.indexOf(board.anchorRel)
+            const to = rels.indexOf(item.rel)
+            if (from >= 0 && to >= 0) {
+                const next = add ? Object.assign({}, board.selected) : ({})
+                for (let index = Math.min(from, to); index <= Math.max(from, to); ++index)
+                    next[rels[index]] = true
+                board.selected = next
+                return
+            }
+        }
+        if (add) {
+            const next = Object.assign({}, board.selected)
+            if (next[item.rel])
+                delete next[item.rel]
+            else
+                next[item.rel] = true
+            board.selected = next
+            board.anchorRel = item.rel
+            return
+        }
+        const next = {}
+        next[item.rel] = true
+        board.selected = next
+        board.anchorRel = item.rel
+    }
+
+    // One choice for every picked row, skipping the rows it cannot mean -- there is nothing to copy
+    // from a side that does not hold the file. The run would drop those decisions anyway; doing it
+    // here keeps the table honest about what the buttons did.
+    function applyToSelection(choice) {
+        const next = Object.assign({}, board.decisions)
+        let applied = 0
+        let skipped = 0
+        for (const rel in board.selected) {
+            const found = board.allItems.find(each => each.rel === rel)
+            if (found === undefined) {
+                ++skipped
+                continue
+            }
+            if (!board.optionNames(found).includes(choice)) {
+                ++skipped
+                continue
+            }
+            if (choice === "follow")
+                delete next[rel]
+            else
+                next[rel] = choice
+            ++applied
+        }
+        board.decisions = next
+        if (applied === 0)
+            board.toastRequested(qsTr("This choice does not apply to anything selected"), "warn")
+        else if (skipped > 0)
+            board.toastRequested(qsTr("%n change(s) made; the rest do not apply", "", applied), "info")
+    }
+
+    // Only the choices that make sense for this row. The plan already answered which those are --
+    // a side that does not hold the file has nothing to copy, and a one-way pair forbids the copy
+    // that goes against it -- so the menu reads that answer instead of keeping a second copy of the
+    // rule. A row read before the answer existed still offers the safe one.
     function optionNames(item) {
         const out = ["follow"]
-        if (item.hasLocal)
-            out.push("push")
-        if (item.hasRemote)
-            out.push("pull")
-        if (item.hasLocal || item.hasRemote)
-            out.push("delete-both")
-        out.push("skip")
+        const offered = item.choices !== undefined ? item.choices : ["skip"]
+        for (const name of offered)
+            out.push(name)
         return out
     }
 
@@ -200,85 +301,138 @@ Dialog {
     }
 
     function rowHolds(item) {
-        return dialog.menuRel === item.rel
+        return board.menuRel === item.rel
     }
 
     function openChoices(item, anchor) {
-        dialog.menuRel = item.rel
+        board.menuRel = item.rel
         choiceMenu.popup(anchor, 0, anchor.height)
     }
 
-    onAccepted: {
-        // Nothing was read, or the read failed: the buttons did their job by closing the dialog, but
-        // there is no plan to run.
-        if (!dialog.ready || dialog.preview.problem !== "")
+    function run() {
+        // Nothing was read, or the read failed: there is no plan to run.
+        if (!board.ready || board.preview.problem !== "")
             return
-        const problem = FolderSync.syncChosen(dialog.pairId, dialog.choiceList())
-        if (problem !== "")
-            dialog.toastRequested(problem, "warn")
+        const problem = FolderSync.syncChosen(board.pairId, board.choiceList())
+        if (problem !== "") {
+            board.toastRequested(problem, "warn")
+            return
+        }
+        board.close()
     }
 
-    // A plain child column, the same shape the options dialog uses: the dialog owns the padding and
-    // the buttons, this only lays out the table.
-    Column {
+    Rectangle {
+        id: panel
+
+        anchors.fill: parent
+        radius: Theme.radius.lg
+        color: Theme.colors.bgRaised
+        border.width: Theme.size.stroke
+        border.color: Theme.colors.strokeSubtle
+    }
+
+    ColumnLayout {
         id: body
 
-        width: dialog.availableWidth
+        anchors.fill: parent
+        anchors.margins: board.inset
         spacing: Theme.space.md
 
-        Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            text: dialog.ready ? dialog.preview.pairName : qsTr("Reading both folders…")
-            color: Theme.colors.textPrimary
-            font.pixelSize: Theme.type.label.size
-            font.weight: Font.DemiBold
-            elide: Text.ElideRight
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.space.sm
+
+            Button {
+                objectName: "syncBoardBack"
+                text: qsTr("Back")
+                iconName: "arrow-left"
+                tone: "ghost"
+                onClicked: board.close()
+            }
+
+            Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: board.ready ? board.preview.pairName : qsTr("Reading both folders…")
+                color: Theme.colors.textPrimary
+                font.pixelSize: Theme.type.label.size
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+            }
+
+            Button {
+                objectName: "syncBoardRun"
+                text: qsTr("Run this plan")
+                iconName: "play"
+                tone: "primary"
+                enabled: board.ready && board.preview.problem === "" && !FolderSync.running
+                onClicked: board.run()
+            }
         }
 
-        Row {
-            width: parent.width
-            spacing: dialog.gap
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: board.gap
 
-            StatusPill {
-                text: qsTr("Copy %1").arg(dialog.counts.copies ?? 0)
-                tone: (dialog.counts.copies ?? 0) > 0 ? "live" : "idle"
+            GroupPill {
+                objectName: "syncFilterCopies"
+                label: qsTr("Copy %1").arg(board.counts.copies ?? 0)
+                tone: (board.counts.copies ?? 0) > 0 ? "live" : "idle"
+                group: "copy"
             }
 
-            StatusPill {
-                text: qsTr("Delete %1").arg(dialog.counts.removals ?? 0)
-                tone: (dialog.counts.removals ?? 0) > 0 ? "bad" : "idle"
+            GroupPill {
+                objectName: "syncFilterRemovals"
+                label: qsTr("Delete %1").arg(board.counts.removals ?? 0)
+                tone: (board.counts.removals ?? 0) > 0 ? "bad" : "idle"
+                group: "remove"
             }
 
-            StatusPill {
-                text: qsTr("Conflicts %1").arg(dialog.counts.conflicts ?? 0)
-                tone: (dialog.counts.conflicts ?? 0) > 0 ? "warn" : "idle"
+            GroupPill {
+                objectName: "syncFilterConflicts"
+                label: qsTr("Conflicts %1").arg(board.counts.conflicts ?? 0)
+                tone: (board.counts.conflicts ?? 0) > 0 ? "warn" : "idle"
+                group: "conflict"
             }
 
-            StatusPill {
-                text: qsTr("Same %1").arg(dialog.counts.same ?? 0)
+            GroupPill {
+                objectName: "syncFilterSame"
+                label: qsTr("Same %1").arg(board.counts.same ?? 0)
                 tone: "idle"
+                group: "same"
+            }
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            Text {
+                textFormat: Text.PlainText
+                visible: board.filterGroup !== ""
+                text: qsTr("%1 of %2 shown").arg(board.items.length).arg(board.allItems.length)
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.micro.size
             }
         }
 
         InlineAlert {
-            width: parent.width
-            visible: dialog.ready && dialog.preview.problem !== ""
+            Layout.fillWidth: true
+            visible: board.ready && board.preview.problem !== ""
             tone: "bad"
             title: qsTr("Nothing can be planned")
-            detail: dialog.preview.problem
+            detail: board.preview.problem
         }
 
         // The two folder names over their half of the table, so a row reads "this here, that there".
         Row {
-            width: parent.width
-            spacing: dialog.gap
-            visible: dialog.ready && dialog.preview.problem === ""
+            Layout.fillWidth: true
+            spacing: board.gap
+            visible: board.ready && board.preview.problem === ""
 
             Text {
-                width: dialog.nameWidth + dialog.sizeWidth + dialog.timeWidth + dialog.gap * 2
+                width: board.nameWidth + board.sizeWidth + board.timeWidth + board.gap * 2
                 textFormat: Text.PlainText
-                text: dialog.preview.local
+                text: board.preview.local
                 color: Theme.colors.textSecondary
                 font.pixelSize: Theme.type.caption.size
                 font.weight: Font.DemiBold
@@ -286,7 +440,7 @@ Dialog {
             }
 
             Text {
-                width: dialog.actionWidth
+                width: board.actionWidth
                 textFormat: Text.PlainText
                 text: qsTr("Action")
                 color: Theme.colors.textSecondary
@@ -296,9 +450,9 @@ Dialog {
             }
 
             Text {
-                width: dialog.nameWidth + dialog.sizeWidth + dialog.timeWidth + dialog.extWidth + dialog.gap * 2
+                width: board.nameWidth + board.sizeWidth + board.timeWidth + board.extWidth + board.gap * 2
                 textFormat: Text.PlainText
-                text: dialog.preview.remote
+                text: board.preview.remote
                 color: Theme.colors.textSecondary
                 font.pixelSize: Theme.type.caption.size
                 font.weight: Font.DemiBold
@@ -307,259 +461,318 @@ Dialog {
         }
 
         Row {
-            width: parent.width
-            spacing: dialog.gap
-            visible: dialog.ready && dialog.preview.problem === ""
+            Layout.fillWidth: true
+            spacing: board.gap
+            visible: board.ready && board.preview.problem === ""
 
-            Text {
-                width: dialog.nameWidth
-                textFormat: Text.PlainText
-                text: qsTr("Name")
-                color: Theme.colors.textTertiary
-                font.pixelSize: Theme.type.micro.size
+            HeadCell {
+                width: board.nameWidth
+                label: qsTr("Name")
             }
 
-            Text {
-                width: dialog.sizeWidth
-                textFormat: Text.PlainText
-                text: qsTr("Bytes")
-                color: Theme.colors.textTertiary
-                font.pixelSize: Theme.type.micro.size
-                horizontalAlignment: Text.AlignRight
+            HeadCell {
+                width: board.sizeWidth
+                label: qsTr("Bytes")
+                alignRight: true
             }
 
-            Text {
-                width: dialog.timeWidth
-                textFormat: Text.PlainText
-                text: qsTr("Modified")
-                color: Theme.colors.textTertiary
-                font.pixelSize: Theme.type.micro.size
+            HeadCell {
+                width: board.timeWidth
+                label: qsTr("Modified")
             }
 
             Item {
-                width: dialog.actionWidth
+                width: board.actionWidth
                 height: 1
             }
 
-            Text {
-                width: dialog.nameWidth
-                textFormat: Text.PlainText
-                text: qsTr("Name")
-                color: Theme.colors.textTertiary
-                font.pixelSize: Theme.type.micro.size
+            HeadCell {
+                width: board.nameWidth
+                label: qsTr("Name")
             }
 
-            Text {
-                width: dialog.sizeWidth
-                textFormat: Text.PlainText
-                text: qsTr("Bytes")
-                color: Theme.colors.textTertiary
-                font.pixelSize: Theme.type.micro.size
-                horizontalAlignment: Text.AlignRight
+            HeadCell {
+                width: board.sizeWidth
+                label: qsTr("Bytes")
+                alignRight: true
             }
 
-            Text {
-                width: dialog.timeWidth
-                textFormat: Text.PlainText
-                text: qsTr("Modified")
-                color: Theme.colors.textTertiary
-                font.pixelSize: Theme.type.micro.size
+            HeadCell {
+                width: board.timeWidth
+                label: qsTr("Modified")
             }
 
-            Text {
-                width: dialog.extWidth
-                textFormat: Text.PlainText
-                text: qsTr("Type")
-                color: Theme.colors.textTertiary
-                font.pixelSize: Theme.type.micro.size
+            HeadCell {
+                width: board.extWidth
+                label: qsTr("Type")
             }
         }
 
-        ListView {
-            id: rows
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
 
-            objectName: "syncPreviewList"
-            width: parent.width
-            height: dialog.ready ? Theme.size.listItem * 8 : 0
-            visible: dialog.ready && dialog.preview.problem === ""
-            clip: true
-            spacing: 1
-            boundsBehavior: Flickable.StopAtBounds
-            model: dialog.ready ? dialog.items : []
+            ListView {
+                id: rows
 
-            delegate: Item {
-                id: line
+                objectName: "syncPreviewList"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.rightMargin: board.railWidth
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                visible: board.ready && board.preview.problem === ""
+                clip: true
+                spacing: 1
+                boundsBehavior: Flickable.StopAtBounds
+                model: board.ready ? board.items : []
 
-                required property var modelData
-                required property int index
+                delegate: Item {
+                    id: line
 
-                readonly property bool changed: dialog.decided(line.modelData.rel) !== "follow"
+                    required property var modelData
+                    required property int index
 
-                width: ListView.view.width
-                height: Theme.size.listItem
+                    readonly property bool changed: board.decided(line.modelData.rel) !== "follow"
+                    readonly property bool picked: board.isSelected(line.modelData.rel)
 
-                Rectangle {
-                    anchors.fill: parent
-                    color: line.changed ? Theme.colors.accentSubtle : dialog.rowTint(line.modelData)
-                }
+                    width: ListView.view.width
+                    height: Theme.size.listItem
 
-                Row {
-                    anchors.fill: parent
-                    spacing: dialog.gap
+                    Rectangle {
+                        anchors.fill: parent
+                        color: line.picked ? Theme.colors.accentSubtle : board.rowTint(line.modelData)
+                    }
+
+                    // The picked rows say so on the left edge too, where the eye already is when it
+                    // runs down the list looking for what a bulk choice will touch.
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: Theme.size.edgeLine
+                        visible: line.picked
+                        color: Theme.colors.accentLine
+                    }
+
+                    // Picking is a click on the row anywhere but the action cell, which has its own
+                    // job. Declared first so the controls drawn over it win the click.
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton
+                        onClicked: mouse => board.pick(line.modelData, mouse.modifiers)
+                    }
 
                     Row {
-                        width: dialog.nameWidth
-                        height: parent.height
-                        spacing: Theme.space.xxs
-
-                        Icon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: line.modelData.directory
-                            name: "folder-open"
-                            size: Theme.type.caption.size
-                            color: Theme.colors.textTertiary
-                        }
-
-                        Text {
-                            width: parent.width - (line.modelData.directory ? Theme.type.caption.size : 0)
-                            anchors.verticalCenter: parent.verticalCenter
-                            textFormat: Text.PlainText
-                            text: dialog.nameText(line.modelData, "local")
-                            color: dialog.rowInk(line.modelData)
-                            font.pixelSize: Theme.type.caption.size
-                            elide: Text.ElideMiddle
-                        }
-                    }
-
-                    Text {
-                        width: dialog.sizeWidth
-                        anchors.verticalCenter: parent.verticalCenter
-                        textFormat: Text.PlainText
-                        text: dialog.sizeText(line.modelData.localSize, line.modelData.hasLocal)
-                        color: Theme.colors.textSecondary
-                        font.pixelSize: Theme.type.micro.size
-                        horizontalAlignment: Text.AlignRight
-                    }
-
-                    Text {
-                        width: dialog.timeWidth
-                        anchors.verticalCenter: parent.verticalCenter
-                        textFormat: Text.PlainText
-                        text: dialog.timeText(line.modelData.localMtime, line.modelData.hasLocal)
-                        color: Theme.colors.textSecondary
-                        font.pixelSize: Theme.type.micro.size
-                    }
-
-                    // The action cell is the one control on the row: it says what will happen and
-                    // opens the choices when it is clicked.
-                    Rectangle {
-                        id: actionCell
-
-                        width: dialog.actionWidth
-                        height: parent.height
-                        radius: Theme.radius.md
-                        color: actionTap.containsMouse || dialog.rowHolds(line.modelData)
-                               ? Theme.colors.stateHover : "transparent"
+                        anchors.fill: parent
+                        spacing: board.gap
 
                         Row {
-                            anchors.centerIn: parent
+                            width: board.nameWidth
+                            height: parent.height
                             spacing: Theme.space.xxs
 
                             Icon {
                                 anchors.verticalCenter: parent.verticalCenter
-                                name: dialog.actionIcon(line.modelData)
+                                visible: line.modelData.directory
+                                name: "folder-open"
                                 size: Theme.type.caption.size
-                                color: dialog.rowInk(line.modelData)
+                                color: Theme.colors.textTertiary
                             }
 
                             Text {
+                                width: parent.width - (line.modelData.directory ? Theme.type.caption.size : 0)
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: Math.min(implicitWidth, actionCell.width - Theme.type.caption.size * 2
-                                                           - Theme.space.xxs)
                                 textFormat: Text.PlainText
-                                text: dialog.actionText(line.modelData)
-                                color: dialog.rowInk(line.modelData)
-                                font.pixelSize: Theme.type.micro.size
-                                elide: Text.ElideRight
+                                text: board.nameText(line.modelData, "local")
+                                color: board.rowInk(line.modelData)
+                                font.pixelSize: Theme.type.caption.size
+                                elide: Text.ElideMiddle
                             }
                         }
 
-                        MouseArea {
-                            id: actionTap
-
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: dialog.openChoices(line.modelData, actionCell)
-                        }
-                    }
-
-                    Text {
-                        width: dialog.nameWidth
-                        anchors.verticalCenter: parent.verticalCenter
-                        textFormat: Text.PlainText
-                        text: dialog.nameText(line.modelData, "remote")
-                        color: dialog.rowInk(line.modelData)
-                        font.pixelSize: Theme.type.caption.size
-                        elide: Text.ElideMiddle
-                    }
-
-                    Text {
-                        width: dialog.sizeWidth
-                        anchors.verticalCenter: parent.verticalCenter
-                        textFormat: Text.PlainText
-                        text: dialog.sizeText(line.modelData.remoteSize, line.modelData.hasRemote)
-                        color: Theme.colors.textSecondary
-                        font.pixelSize: Theme.type.micro.size
-                        horizontalAlignment: Text.AlignRight
-                    }
-
-                    Text {
-                        width: dialog.timeWidth
-                        anchors.verticalCenter: parent.verticalCenter
-                        textFormat: Text.PlainText
-                        text: dialog.timeText(line.modelData.remoteMtime, line.modelData.hasRemote)
-                        color: Theme.colors.textSecondary
-                        font.pixelSize: Theme.type.micro.size
-                    }
-
-                    Row {
-                        width: dialog.extWidth
-                        height: parent.height
-                        spacing: Theme.space.xxs
-
                         Text {
+                            width: board.sizeWidth
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
-                            text: line.modelData.ext
-                            color: Theme.colors.textTertiary
+                            text: board.sizeText(line.modelData.localSize, line.modelData.hasLocal)
+                            color: Theme.colors.textSecondary
+                            font.pixelSize: Theme.type.micro.size
+                            horizontalAlignment: Text.AlignRight
+                        }
+
+                        Text {
+                            width: board.timeWidth
+                            anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
+                            text: board.timeText(line.modelData.localMtime, line.modelData.hasLocal)
+                            color: Theme.colors.textSecondary
                             font.pixelSize: Theme.type.micro.size
                         }
 
-                        Button {
-                            objectName: "syncCompareButton"
+                        // The action cell is the row's own decision: it says what will happen and
+                        // opens the choices when it is clicked.
+                        Rectangle {
+                            id: actionCell
+
+                            width: board.actionWidth
+                            height: parent.height
+                            radius: Theme.radius.md
+                            color: actionTap.containsMouse || board.rowHolds(line.modelData)
+                                   ? Theme.colors.stateHover : "transparent"
+
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: Theme.space.xxs
+
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: board.actionIcon(line.modelData)
+                                    size: Theme.type.caption.size
+                                    color: board.rowInk(line.modelData)
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.min(implicitWidth, actionCell.width - Theme.type.caption.size * 2
+                                                               - Theme.space.xxs)
+                                    textFormat: Text.PlainText
+                                    text: board.actionText(line.modelData)
+                                    color: board.rowInk(line.modelData)
+                                    font.pixelSize: Theme.type.micro.size
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            MouseArea {
+                                id: actionTap
+
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: board.openChoices(line.modelData, actionCell)
+                            }
+                        }
+
+                        Text {
+                            width: board.nameWidth
                             anchors.verticalCenter: parent.verticalCenter
-                            iconName: "file-diff"
-                            tone: "ghost"
-                            // Comparing needs both copies on this computer, so it is only offered
-                            // where both exist and a program was pointed at.
-                            visible: dialog.compares && line.modelData.hasLocal && line.modelData.hasRemote
-                            toolTip: qsTr("Compare both copies")
-                            Accessible.name: qsTr("Compare both copies")
-                            onClicked: {
-                                const problem = FolderSync.compareFile(dialog.pairId, line.modelData.rel)
-                                if (problem !== "")
-                                    dialog.toastRequested(problem, "warn")
+                            textFormat: Text.PlainText
+                            text: board.nameText(line.modelData, "remote")
+                            color: board.rowInk(line.modelData)
+                            font.pixelSize: Theme.type.caption.size
+                            elide: Text.ElideMiddle
+                        }
+
+                        Text {
+                            width: board.sizeWidth
+                            anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
+                            text: board.sizeText(line.modelData.remoteSize, line.modelData.hasRemote)
+                            color: Theme.colors.textSecondary
+                            font.pixelSize: Theme.type.micro.size
+                            horizontalAlignment: Text.AlignRight
+                        }
+
+                        Text {
+                            width: board.timeWidth
+                            anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
+                            text: board.timeText(line.modelData.remoteMtime, line.modelData.hasRemote)
+                            color: Theme.colors.textSecondary
+                            font.pixelSize: Theme.type.micro.size
+                        }
+
+                        Row {
+                            width: board.extWidth
+                            height: parent.height
+                            spacing: Theme.space.xxs
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
+                                text: line.modelData.ext
+                                color: Theme.colors.textTertiary
+                                font.pixelSize: Theme.type.micro.size
+                            }
+
+                            Button {
+                                objectName: "syncCompareButton"
+                                anchors.verticalCenter: parent.verticalCenter
+                                iconName: "file-diff"
+                                tone: "ghost"
+                                // Comparing needs both copies on this computer, so it is only offered
+                                // where both exist and a program was pointed at.
+                                visible: board.compares && line.modelData.hasLocal && line.modelData.hasRemote
+                                toolTip: qsTr("Compare both copies")
+                                Accessible.name: qsTr("Compare both copies")
+                                onClicked: {
+                                    const problem = FolderSync.compareFile(board.pairId, line.modelData.rel)
+                                    if (problem !== "")
+                                        board.toastRequested(problem, "warn")
+                                }
                             }
                         }
                     }
                 }
             }
+
+            ScrollRail {
+                anchors.top: rows.top
+                anchors.bottom: rows.bottom
+                anchors.right: parent.right
+                target: rows
+            }
+
+            Text {
+                anchors.centerIn: rows
+                width: rows.width - Theme.space.lg
+                horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
+                visible: board.ready && board.preview.problem === "" && board.items.length === 0
+                text: board.filterGroup === "" ? qsTr("Both folders are the same.") : qsTr("Nothing of this kind.")
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.body.size
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        // What a bulk choice will reach, and the way to reach it. It is only there when rows are
+        // picked, so the table stays a table until the person says they want to act on several.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.space.sm
+            visible: board.selectedCount > 0
+
+            Text {
+                textFormat: Text.PlainText
+                text: qsTr("%n file(s) selected", "", board.selectedCount)
+                color: Theme.colors.textPrimary
+                font.pixelSize: Theme.type.caption.size
+            }
+
+            Button {
+                objectName: "syncBulkChoice"
+                text: qsTr("Set them to…")
+                iconName: "sliders-horizontal"
+                onClicked: bulkMenu.popup()
+            }
+
+            Button {
+                objectName: "syncBulkClear"
+                text: qsTr("Clear selection")
+                tone: "ghost"
+                onClicked: board.clearSelection()
+            }
+
+            Item {
+                Layout.fillWidth: true
+            }
         }
 
         Text {
-            width: parent.width
+            Layout.fillWidth: true
             textFormat: Text.PlainText
-            visible: dialog.ready && dialog.preview.truncated
+            visible: board.ready && board.preview.truncated
             text: qsTr("Only the first rows are listed; the rest follows the plan.")
             color: Theme.colors.textTertiary
             font.pixelSize: Theme.type.micro.size
@@ -567,14 +780,63 @@ Dialog {
         }
 
         Text {
-            width: parent.width
+            Layout.fillWidth: true
             textFormat: Text.PlainText
-            text: qsTr("Click an action to decide about that file alone. Nothing is copied or removed "
-                       + "until Run this plan.")
+            text: qsTr("Click an action to decide about that file alone, or pick rows with Ctrl and Shift "
+                       + "to decide about several at once. Nothing is copied or removed until Run this plan.")
             color: Theme.colors.textTertiary
             font.pixelSize: Theme.type.micro.size
             wrapMode: Text.WordWrap
         }
+    }
+
+    // A count that is also a filter.
+    component GroupPill: Item {
+        id: pillItem
+
+        property string label
+        property string tone
+        property string group
+
+        readonly property bool active: board.filterGroup === pillItem.group
+
+        implicitWidth: pill.implicitWidth + Theme.size.stroke * 2
+        implicitHeight: pill.implicitHeight + Theme.size.stroke * 2
+
+        StatusPill {
+            id: pill
+
+            anchors.centerIn: parent
+            text: pillItem.label
+            tone: pillItem.tone
+        }
+
+        Rectangle {
+            anchors.fill: pill
+            radius: pill.radius
+            color: "transparent"
+            border.width: Theme.size.stroke
+            border.color: Theme.colors.accentLine
+            visible: pillItem.active
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            enabled: pillItem.tone !== "idle"
+            cursorShape: pillItem.tone !== "idle" ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: board.toggleGroup(pillItem.group)
+        }
+    }
+
+    component HeadCell: Text {
+        property string label
+        property bool alignRight: false
+
+        textFormat: Text.PlainText
+        text: label
+        color: Theme.colors.textTertiary
+        font.pixelSize: Theme.type.micro.size
+        horizontalAlignment: alignRight ? Text.AlignRight : Text.AlignLeft
     }
 
     // One menu for the whole list: it opens next to the action cell of whichever row was clicked.
@@ -585,19 +847,52 @@ Dialog {
 
         Instantiator {
             model: {
-                const found = dialog.items.find(item => item.rel === dialog.menuRel)
-                return found !== undefined ? dialog.optionNames(found) : []
+                const found = board.allItems.find(each => each.rel === board.menuRel)
+                return found !== undefined ? board.optionNames(found) : []
             }
             delegate: MenuItem {
                 required property string modelData
 
                 choice: true
-                chosen: dialog.decided(dialog.menuRel) === modelData
-                text: dialog.optionLabel(modelData)
-                onTriggered: dialog.decide(dialog.menuRel, modelData)
+                chosen: board.decided(board.menuRel) === modelData
+                text: board.optionLabel(modelData)
+                onTriggered: board.decide(board.menuRel, modelData)
             }
             onObjectAdded: (index, object) => choiceMenu.insertItem(index, object)
             onObjectRemoved: (index, object) => choiceMenu.removeItem(object)
+        }
+    }
+
+    Menu {
+        id: bulkMenu
+
+        objectName: "syncBulkChoices"
+
+        MenuItem {
+            text: board.optionLabel("push")
+            onTriggered: board.applyToSelection("push")
+        }
+
+        MenuItem {
+            text: board.optionLabel("pull")
+            onTriggered: board.applyToSelection("pull")
+        }
+
+        MenuItem {
+            text: board.optionLabel("delete-both")
+            onTriggered: board.applyToSelection("delete-both")
+        }
+
+        MenuItem {
+            text: board.optionLabel("skip")
+            onTriggered: board.applyToSelection("skip")
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            text: board.optionLabel("follow")
+            onTriggered: board.applyToSelection("follow")
         }
     }
 }

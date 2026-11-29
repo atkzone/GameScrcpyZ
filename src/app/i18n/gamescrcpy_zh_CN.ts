@@ -1411,6 +1411,13 @@
     </message>
 </context>
 <context>
+    <name>AppCommandHost</name>
+    <message>
+        <source>Syncing this phone&apos;s folder pairs</source>
+        <translation>正在同步这台手机的文件夹配对</translation>
+    </message>
+</context>
+<context>
     <name>AppsPage</name>
     <message>
         <source>Opening %1 on an independent display</source>
@@ -5325,7 +5332,7 @@
         <translation>分栏 方向 上下 左右 行 列</translation>
     </message>
     <message>
-        <source>Sync this phone's folders now</source>
+        <source>Sync this phone&apos;s folders now</source>
         <translation>立即同步这台手机的文件夹</translation>
     </message>
     <message>
@@ -6211,6 +6218,13 @@
     <message>
         <source>Could not install %1: %2</source>
         <translation>无法安装 %1：%2</translation>
+    </message>
+</context>
+<context>
+    <name>DropFolderSetting</name>
+    <message>
+        <source>Change…</source>
+        <translation>更改…</translation>
     </message>
 </context>
 <context>
@@ -7366,41 +7380,6 @@
     </message>
 </context>
 <context>
-    <name>FilePanes</name>
-    <message>
-        <source>there is no second pane</source>
-        <translation>当前没有第二个窗格</translation>
-    </message>
-    <message>
-        <source>this pane is not on screen</source>
-        <translation>这个窗格不在屏幕上</translation>
-    </message>
-    <message>
-        <source>the other pane is not open</source>
-        <translation>另一个窗格还没打开</translation>
-    </message>
-    <message>
-        <source>this pane is not connected</source>
-        <translation>这个窗格没有连上手机</translation>
-    </message>
-    <message>
-        <source>the other pane is not connected</source>
-        <translation>另一个窗格没有连上手机</translation>
-    </message>
-    <message>
-        <source>nothing is selected here</source>
-        <translation>这里还没有选中任何东西</translation>
-    </message>
-    <message>
-        <source>both panes are showing the same folder</source>
-        <translation>两个窗格显示的是同一个文件夹</translation>
-    </message>
-    <message>
-        <source>the other pane is showing another phone</source>
-        <translation>另一个窗格显示的是另一台手机</translation>
-    </message>
-</context>
-<context>
     <name>FilesPage</name>
     <message>
         <source>More</source>
@@ -7475,14 +7454,6 @@
     <message>
         <source>Game saves and files apps keep for themselves</source>
         <translation>应用自己保存的游戏存档与文件</translation>
-    </message>
-    <message>
-        <source>This phone does not let adb read this folder. Some ROMs restrict Android/data and Android/obb; the phone's own file manager can still open it.</source>
-        <translation>这台手机不允许 adb 读取此文件夹。部分系统会限制对 Android/data 与 Android/obb 的访问，请改用手机自带的文件管理器打开。</translation>
-    </message>
-    <message>
-        <source>This phone does not let adb write %1. Some ROMs restrict Android/data and Android/obb; the phone's own file manager can still open it.</source>
-        <translation>这台手机不允许 adb 写入 %1。部分系统会限制对 Android/data 与 Android/obb 的修改，请改用手机自带的文件管理器打开。</translation>
     </message>
     <message>
         <source>New tab</source>
@@ -7812,65 +7783,6 @@
     </message>
 </context>
 <context>
-    <name>FolderSyncService</name>
-    <message>
-        <source>%1 requested pair(s) cannot run</source>
-        <translation>有 %1 组跑不了</translation>
-    </message>
-    <message>
-        <source>nothing to sync</source>
-        <translation>没有要同步的内容</translation>
-    </message>
-    <message>
-        <source>no phone</source>
-        <translation>没连手机</translation>
-    </message>
-    <message>
-        <source>this phone has no sync pairs</source>
-        <translation>这台手机还没建同步组</translation>
-    </message>
-    <message>
-        <source>every pair of this phone is switched off</source>
-        <translation>这台手机的同步组都关着</translation>
-    </message>
-    <message>
-        <source>that pair is not in the list</source>
-        <translation>这一组不在列表里</translation>
-    </message>
-    <message>
-        <source>wait for the run that is already going</source>
-        <translation>等这一轮跑完再看</translation>
-    </message>
-    <message>
-        <source>that path is too long</source>
-        <translation>这个路径太长了</translation>
-    </message>
-    <message>
-        <source>there is no program at that path</source>
-        <translation>这个路径上没有程序</translation>
-    </message>
-    <message>
-        <source>no file is chosen</source>
-        <translation>没有选中文件</translation>
-    </message>
-    <message>
-        <source>set the path of the comparison program first</source>
-        <translation>先设置比较程序的路径</translation>
-    </message>
-    <message>
-        <source>cannot make room for the phone&apos;s copy</source>
-        <translation>腾不出地方放手机上的副本</translation>
-    </message>
-    <message>
-        <source>the comparison program did not start</source>
-        <translation>比较程序没能启动</translation>
-    </message>
-    <message>
-        <source>the local folder is missing</source>
-        <translation>电脑上这个文件夹不见了</translation>
-    </message>
-</context>
-<context>
     <name>FolderSyncPage</name>
     <message>
         <source>Tick at least one folder pair first</source>
@@ -8045,14 +7957,6 @@
         <translation>用来比较文件的程序</translation>
     </message>
     <message>
-        <source>Path to BCompare.exe</source>
-        <translation>BCompare.exe 的路径</translation>
-    </message>
-    <message>
-        <source>Browse</source>
-        <translation>浏览</translation>
-    </message>
-    <message>
         <source>Beyond Compare and anything else that takes two file paths will do. The phone&apos;s copy is fetched for the comparison, so the two can be read side by side.</source>
         <translation>Beyond Compare 或任何接受两个文件路径的程序都可以。比较时会先把手机上的那份取回来，两个版本可以并排看。</translation>
     </message>
@@ -8175,6 +8079,184 @@
     <message>
         <source>Keep times and permissions</source>
         <translation>保留时间与权限</translation>
+    </message>
+    <message>
+        <source>See the plan for this pair, then run it</source>
+        <translation>先看这一组的计划，再让它跑</translation>
+    </message>
+    <message>
+        <source>Run every ticked pair, one after another, without stopping at each plan</source>
+        <translation>把勾上的组一个接一个跑完，不在每一组的计划上停下来</translation>
+    </message>
+</context>
+<context>
+    <name>FolderSyncPreview</name>
+    <message>
+        <source>Run this plan</source>
+        <translation>照这个方案执行</translation>
+    </message>
+    <message>
+        <source>Copy to the phone</source>
+        <translation>复制到手机</translation>
+    </message>
+    <message>
+        <source>Copy here</source>
+        <translation>复制到电脑</translation>
+    </message>
+    <message>
+        <source>Delete both copies</source>
+        <translation>删除两份</translation>
+    </message>
+    <message>
+        <source>Leave it alone</source>
+        <translation>先不动它</translation>
+    </message>
+    <message>
+        <source>Follow the plan</source>
+        <translation>按方案处理</translation>
+    </message>
+    <message>
+        <source>Skipped</source>
+        <translation>跳过</translation>
+    </message>
+    <message>
+        <source>Reading both folders…</source>
+        <translation>正在读两边的文件夹…</translation>
+    </message>
+    <message>
+        <source>Nothing can be planned</source>
+        <translation>没法做出方案</translation>
+    </message>
+    <message>
+        <source>Compare both copies</source>
+        <translation>比较两个版本</translation>
+    </message>
+    <message>
+        <source>Both folders are the same.</source>
+        <translation>两边的文件夹完全一样。</translation>
+    </message>
+    <message>
+        <source>Nothing of this kind.</source>
+        <translation>这一类没有要处理的。</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n file(s) selected</source>
+        <translation>
+            <numerusform>已选中 %n 个文件</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Set them to…</source>
+        <translation>设为……</translation>
+    </message>
+    <message>
+        <source>Clear selection</source>
+        <translation>取消选择</translation>
+    </message>
+    <message>
+        <source>Only the first rows are listed; the rest follows the plan.</source>
+        <translation>只列出前一部分，其余按方案处理。</translation>
+    </message>
+    <message>
+        <source>Conflict</source>
+        <translation>冲突</translation>
+    </message>
+    <message>
+        <source>This choice does not apply to anything selected</source>
+        <translation>选中的文件都不适用这个选择</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n change(s) made; the rest do not apply</source>
+        <translation>
+            <numerusform>有 %n 项按此处理，其余不适用</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Delete here</source>
+        <translation>删除本地</translation>
+    </message>
+    <message>
+        <source>Delete on the phone</source>
+        <translation>删除手机上的</translation>
+    </message>
+    <message>
+        <source>Forgotten</source>
+        <translation>已不再记录</translation>
+    </message>
+    <message>
+        <source>Same on both</source>
+        <translation>两边一致</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>返回</translation>
+    </message>
+    <message>
+        <source>Copy %1</source>
+        <translation>复制 %1</translation>
+    </message>
+    <message>
+        <source>Delete %1</source>
+        <translation>删除 %1</translation>
+    </message>
+    <message>
+        <source>Conflicts %1</source>
+        <translation>冲突 %1</translation>
+    </message>
+    <message>
+        <source>Same %1</source>
+        <translation>一致 %1</translation>
+    </message>
+    <message>
+        <source>%1 of %2 shown</source>
+        <translation>显示 %1 / %2</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>动作</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <source>Bytes</source>
+        <translation>大小(字节)</translation>
+    </message>
+    <message>
+        <source>Modified</source>
+        <translation>修改时间</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>类型</translation>
+    </message>
+    <message>
+        <source>Click an action to decide about that file alone, or pick rows with Ctrl and Shift to decide about several at once. Nothing is copied or removed until Run this plan.</source>
+        <translation>点某一行的动作，只改这一个文件；按住 Ctrl 或 Shift 选中多行，可以一次改一批。点“运行这个计划”之前，什么都不会被复制或删除。</translation>
+    </message>
+</context>
+<context>
+    <name>FolderSyncService</name>
+    <message>
+        <source>%1 requested pair(s) cannot run</source>
+        <translation>有 %1 组跑不了</translation>
+    </message>
+    <message>
+        <source>nothing to sync</source>
+        <translation>没有要同步的内容</translation>
+    </message>
+    <message>
+        <source>no phone</source>
+        <translation>没连手机</translation>
+    </message>
+    <message>
+        <source>this phone has no sync pairs</source>
+        <translation>这台手机还没建同步组</translation>
+    </message>
+    <message>
+        <source>every pair of this phone is switched off</source>
+        <translation>这台手机的同步组都关着</translation>
     </message>
 </context>
 <context>
@@ -8430,7 +8512,7 @@
     </message>
     <message>
         <source>Back</source>
-        <translation>上一步</translation>
+        <translation>返回</translation>
     </message>
 </context>
 <context>
@@ -11922,18 +12004,6 @@
         <translation>关闭</translation>
     </message>
     <message>
-        <source>Drop to install on the phone</source>
-        <translation>松开即在手机上安装</translation>
-    </message>
-    <message>
-        <source>Drop to copy to the phone&apos;s Download folder</source>
-        <translation>松开即复制到手机的“下载”文件夹</translation>
-    </message>
-    <message>
-        <source>Drop to install the APKs and copy the other files to Download</source>
-        <translation>松开即安装 APK，其他文件复制到“下载”文件夹</translation>
-    </message>
-    <message>
         <source>The mirror window</source>
         <translation>投屏窗口</translation>
     </message>
@@ -12268,6 +12338,37 @@
     <message>
         <source>Enter a number</source>
         <translation>请输入数字</translation>
+    </message>
+</context>
+<context>
+    <name>PhoneFolderPicker</name>
+    <message>
+        <source>Choose a folder on the phone</source>
+        <translation>选择手机上的文件夹</translation>
+    </message>
+    <message>
+        <source>Use this folder</source>
+        <translation>使用这个文件夹</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Connect the phone first</source>
+        <translation>请先连接手机</translation>
+    </message>
+    <message>
+        <source>One folder up</source>
+        <translation>上一层文件夹</translation>
+    </message>
+    <message>
+        <source>This folder cannot be read</source>
+        <translation>这个文件夹读不出来</translation>
+    </message>
+    <message>
+        <source>No folder inside this one. Use it, or go up.</source>
+        <translation>这里没有子文件夹。可以直接用这个，或者往上一层。</translation>
     </message>
 </context>
 <context>
@@ -20979,7 +21080,7 @@
     </message>
     <message>
         <source>Back</source>
-        <translation>上一步</translation>
+        <translation>返回</translation>
     </message>
     <message>
         <source>Done</source>
@@ -23071,6 +23172,14 @@
         <translation>GameScrcpy 伴侣已在手机上停止</translation>
     </message>
     <message>
+        <source>Could not make %1 on the phone: %2</source>
+        <translation>无法在手机上新建 %1：%2</translation>
+    </message>
+    <message>
+        <source>No phone is connected that can be browsed</source>
+        <translation>没有可浏览的手机连接</translation>
+    </message>
+    <message>
         <source>Demo capture card</source>
         <translation>演示采集卡</translation>
     </message>
@@ -23646,6 +23755,41 @@
     </message>
 </context>
 <context>
+    <name>gs::app::FilePanes</name>
+    <message>
+        <source>there is no second pane</source>
+        <translation>当前没有第二个窗格</translation>
+    </message>
+    <message>
+        <source>this pane is not on screen</source>
+        <translation>这个窗格不在屏幕上</translation>
+    </message>
+    <message>
+        <source>the other pane is not open</source>
+        <translation>另一个窗格还没打开</translation>
+    </message>
+    <message>
+        <source>this pane is not connected</source>
+        <translation>这个窗格没有连上手机</translation>
+    </message>
+    <message>
+        <source>the other pane is not connected</source>
+        <translation>另一个窗格没有连上手机</translation>
+    </message>
+    <message>
+        <source>nothing is selected here</source>
+        <translation>这里还没有选中任何东西</translation>
+    </message>
+    <message>
+        <source>both panes are showing the same folder</source>
+        <translation>两个窗格显示的是同一个文件夹</translation>
+    </message>
+    <message>
+        <source>the other pane is showing another phone</source>
+        <translation>另一个窗格显示的是另一台手机</translation>
+    </message>
+</context>
+<context>
     <name>gs::app::FileTransfers</name>
     <message>
         <source>adb is not running</source>
@@ -23707,6 +23851,30 @@
 <context>
     <name>gs::app::FolderSyncService</name>
     <message>
+        <source>that pair is not in the list</source>
+        <translation>这一组不在列表里</translation>
+    </message>
+    <message>
+        <source>wait for the run that is already going</source>
+        <translation>等这一轮跑完再看</translation>
+    </message>
+    <message>
+        <source>that path is too long</source>
+        <translation>这个路径太长了</translation>
+    </message>
+    <message>
+        <source>there is no program at that path</source>
+        <translation>这个路径上没有程序</translation>
+    </message>
+    <message>
+        <source>no file is chosen</source>
+        <translation>没有选中文件</translation>
+    </message>
+    <message>
+        <source>set the path of the comparison program first</source>
+        <translation>先设置比较程序的路径</translation>
+    </message>
+    <message>
         <source>no phone is chosen</source>
         <translation>没有选择手机</translation>
     </message>
@@ -23727,24 +23895,16 @@
         <translation>这一组已经加过了</translation>
     </message>
     <message>
-        <source>%1 requested pair(s) cannot run</source>
-        <translation>有 %1 组不能跑</translation>
+        <source>the local folder is missing</source>
+        <translation>电脑上这个文件夹不见了</translation>
     </message>
     <message>
-        <source>nothing to sync</source>
-        <translation>没有可同步的组</translation>
+        <source>cannot make room for the phone&apos;s copy</source>
+        <translation>腾不出地方放手机上的副本</translation>
     </message>
     <message>
-        <source>no phone</source>
-        <translation>没有手机</translation>
-    </message>
-    <message>
-        <source>this phone has no sync pairs</source>
-        <translation>这台手机还没有同步组</translation>
-    </message>
-    <message>
-        <source>every pair of this phone is switched off</source>
-        <translation>这台手机的组全都关着</translation>
+        <source>the comparison program did not start</source>
+        <translation>比较程序没能启动</translation>
     </message>
 </context>
 <context>
@@ -23832,6 +23992,10 @@
         <translation>无法读取这个文件夹：%1</translation>
     </message>
     <message>
+        <source>This phone does not let adb read this folder. Some ROMs restrict Android/data and Android/obb; the phone&apos;s own file manager can still open it.</source>
+        <translation>这台手机不允许 adb 读取此文件夹。部分系统会限制对 Android/data 与 Android/obb 的访问，请改用手机自带的文件管理器打开。</translation>
+    </message>
+    <message>
         <source>Type a name</source>
         <translation>请输入名称</translation>
     </message>
@@ -23906,6 +24070,10 @@
     <message>
         <source>A temporary folder for dragging could not be made</source>
         <translation>无法创建拖出用的临时文件夹</translation>
+    </message>
+    <message>
+        <source>This phone does not let adb write %1. Some ROMs restrict Android/data and Android/obb; the phone&apos;s own file manager can still open it.</source>
+        <translation>这台手机不允许 adb 写入 %1。部分系统会限制对 Android/data 与 Android/obb 的修改，请改用手机自带的文件管理器打开。</translation>
     </message>
     <message>
         <source>Could not upload %1: %2</source>
@@ -24641,202 +24809,6 @@
     <message>
         <source>Color %1</source>
         <translation>颜色 %1</translation>
-    </message>
-</context>
-<context>
-    <name>FolderSyncPreview</name>
-    <message>
-        <source>Preview</source>
-        <translation>预览</translation>
-    </message>
-    <message>
-        <source>Run this plan</source>
-        <translation>照这个方案执行</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>取消</translation>
-    </message>
-    <message>
-        <source>Copy to the phone</source>
-        <translation>复制到手机</translation>
-    </message>
-    <message>
-        <source>Copy here</source>
-        <translation>复制到电脑</translation>
-    </message>
-    <message>
-        <source>Delete both copies</source>
-        <translation>删除两份</translation>
-    </message>
-    <message>
-        <source>Leave it alone</source>
-        <translation>先不动它</translation>
-    </message>
-    <message>
-        <source>Follow the plan</source>
-        <translation>按方案处理</translation>
-    </message>
-    <message>
-        <source>Both changed</source>
-        <translation>两边都改过</translation>
-    </message>
-    <message>
-        <source>Copy</source>
-        <translation>复制</translation>
-    </message>
-    <message>
-        <source>Delete</source>
-        <translation>删除</translation>
-    </message>
-    <message>
-        <source>Skipped</source>
-        <translation>跳过</translation>
-    </message>
-    <message>
-        <source>Same</source>
-        <translation>一致</translation>
-    </message>
-    <message>
-        <source>Reading both folders…</source>
-        <translation>正在读两边的文件夹…</translation>
-    </message>
-    <message>
-        <source>Nothing can be planned</source>
-        <translation>没法做出方案</translation>
-    </message>
-    <message>
-        <source>Only here</source>
-        <translation>仅电脑有</translation>
-    </message>
-    <message>
-        <source>Only on the phone</source>
-        <translation>仅手机有</translation>
-    </message>
-    <message>
-        <source>Conflicts</source>
-        <translation>冲突</translation>
-    </message>
-    <message>
-        <source>not here</source>
-        <translation>电脑上没有</translation>
-    </message>
-    <message>
-        <source>not on the phone</source>
-        <translation>手机上也没有</translation>
-    </message>
-    <message>
-        <source>Compare both copies</source>
-        <translation>比较两个版本</translation>
-    </message>
-    <message>
-        <source>Only the first rows are listed; the rest follows the plan.</source>
-        <translation>只列出前一部分，其余按方案处理。</translation>
-    </message>
-    <message>
-        <source>Conflict</source>
-        <translation>冲突</translation>
-    </message>
-    <message>
-        <source>Delete here</source>
-        <translation>删除本地</translation>
-    </message>
-    <message>
-        <source>Delete on the phone</source>
-        <translation>删除手机上的</translation>
-    </message>
-    <message>
-        <source>Forgotten</source>
-        <translation>已不再记录</translation>
-    </message>
-    <message>
-        <source>Same on both</source>
-        <translation>两边一致</translation>
-    </message>
-    <message>
-        <source>Copy %1</source>
-        <translation>复制 %1</translation>
-    </message>
-    <message>
-        <source>Delete %1</source>
-        <translation>删除 %1</translation>
-    </message>
-    <message>
-        <source>Conflicts %1</source>
-        <translation>冲突 %1</translation>
-    </message>
-    <message>
-        <source>Same %1</source>
-        <translation>一致 %1</translation>
-    </message>
-    <message>
-        <source>Action</source>
-        <translation>动作</translation>
-    </message>
-    <message>
-        <source>Name</source>
-        <translation>名称</translation>
-    </message>
-    <message>
-        <source>Bytes</source>
-        <translation>大小(字节)</translation>
-    </message>
-    <message>
-        <source>Modified</source>
-        <translation>修改时间</translation>
-    </message>
-    <message>
-        <source>Type</source>
-        <translation>类型</translation>
-    </message>
-    <message>
-        <source>Click an action to decide about that file alone. Nothing is copied or removed until Run this plan.</source>
-        <translation>点击动作可以只对这一个文件做决定。在按下执行之前，不会复制或删除任何东西。</translation>
-    </message>
-</context>
-<context>
-    <name>DropFolderSetting</name>
-    <message>
-        <source>Change…</source>
-        <translation>更改…</translation>
-    </message>
-</context>
-<context>
-    <name>PhoneFolderPicker</name>
-    <message>
-        <source>Choose a folder on the phone</source>
-        <translation>选择手机上的文件夹</translation>
-    </message>
-    <message>
-        <source>Use this folder</source>
-        <translation>使用这个文件夹</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>取消</translation>
-    </message>
-    <message>
-        <source>Connect the phone first</source>
-        <translation>请先连接手机</translation>
-    </message>
-    <message>
-        <source>One folder up</source>
-        <translation>上一层文件夹</translation>
-    </message>
-    <message>
-        <source>This folder cannot be read</source>
-        <translation>这个文件夹读不出来</translation>
-    </message>
-    <message>
-        <source>No folder inside this one. Use it, or go up.</source>
-        <translation>这里没有子文件夹。可以直接用这个，或者往上一层。</translation>
-    </message>
-</context>
-<context>
-    <name>AppCommandHost</name>
-    <message>
-        <source>Syncing this phone's folder pairs</source>
-        <translation>正在同步这台手机的文件夹配对</translation>
     </message>
 </context>
 </TS>

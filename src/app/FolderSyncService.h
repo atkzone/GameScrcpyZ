@@ -102,6 +102,11 @@ public:
 
     // Empty when the pair was queued, otherwise why nothing will run. The page shows that line,
     // because "I clicked Sync and nothing happened" is the worst possible answer.
+    //
+    // This runs a pair without asking. The page does not call it: a run is decided file by file on
+    // the plan board (previewPair, then syncChosen with the decisions made there), so "Sync this
+    // pair" opens the board rather than copying straight away. It stays for the batch paths and for
+    // a script that has already decided.
     Q_INVOKABLE QString syncPair(const QString& id);
     Q_INVOKABLE QString syncSelection(const QStringList& ids);
     // The capsule button: every enabled pair of this phone.

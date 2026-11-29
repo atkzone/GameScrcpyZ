@@ -1154,6 +1154,13 @@ void FolderSyncService::previewPairOnWorker(const Job& job)
                 one.insert(QStringLiteral("directory"),
                            here != nullptr ? here->directory : (there != nullptr && there->directory));
                 one.insert(QStringLiteral("ext"), syncExtensionOf(step.rel));
+                // The choices this row can actually carry out, so the menu that offers them and the
+                // bulk choice that is given to several rows read the same answer the run will use.
+                QStringList choices;
+                for (const SyncChoice choice : syncChoicesFor(here != nullptr, there != nullptr, pair.direction)) {
+                    choices.append(syncChoiceName(choice));
+                }
+                one.insert(QStringLiteral("choices"), choices);
                 items.append(one);
             }
             counts.insert(QStringLiteral("onlyLocal"), onlyLocal);

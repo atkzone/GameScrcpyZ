@@ -61,6 +61,7 @@ import com.gamescrcpy.server.video.VideoController;
 import com.gamescrcpy.server.wrappers.Apps;
 import com.gamescrcpy.server.wrappers.BatteryBroadcast;
 import com.gamescrcpy.server.wrappers.Clipboard;
+import com.gamescrcpy.server.wrappers.DisplayBrightness;
 import com.gamescrcpy.server.wrappers.DisplayPower;
 import com.gamescrcpy.server.wrappers.RotationLock;
 import com.gamescrcpy.server.wrappers.DisplayWatcher;
@@ -123,7 +124,16 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
         this.input = created;
         ScreenPower screenPower = null;
         try {
-            screenPower = new ScreenPower(DisplayPower.create());
+            final DisplayPower power = DisplayPower.create();
+            DisplayBrightness dim = null;
+            try {
+                dim = DisplayBrightness.create();
+            } catch (PlatformException e) {
+                // Not fatal: the display power mode still darkens the screen, it just costs the
+                // first touch or key after it on the phones whose input policy watches for one.
+                Log.i("the backlight cannot be dimmed here, the display is turned off instead");
+            }
+            screenPower = new ScreenPower(power, dim);
         } catch (PlatformException e) {
             Log.w("the screen cannot be turned off while mirroring", e);
         }

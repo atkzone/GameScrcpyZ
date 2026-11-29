@@ -78,6 +78,8 @@ QtObject {
     final readonly property int keyHintRing: 2
     final readonly property int keyHintRound: 34
     final readonly property int keyHintHalo: 4
+    final readonly property int scrollBar: 6
+    final readonly property int scrollThumb: 36
     final readonly property int keyHintEcho: 4
     final readonly property int keyHintTick: 6
     final readonly property int keyHintMouse: 16

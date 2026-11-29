@@ -17,10 +17,20 @@ You can also start from the files page: browse into the folder on the phone and 
 "Sync this folder…" from the "⋯" menu. The phone and its folder are filled in already; the only
 question left is which folder here to keep in step with.
 
+## The plan comes first
+
+"Sync this pair" no longer copies anything straight away. It opens the **plan board**: this computer's folder on the left, the phone's on the right, and one column between them saying what would happen to that row. The board is the pair's sync list -- the run happens after the table has been read line by line.
+
+- The four counts on top (copy, delete, conflict, same) are also filters: click one to see only those rows, click it again to see everything. Filtering changes what is on screen, never the plan.
+- Clicking a row's action changes that one file: copy to the phone, copy here, delete both copies, or leave it to the plan.
+- Hold <kbd>Ctrl</kbd> to add rows, <kbd>Shift</kbd> to take a run of them, then "Set them to..." gives the whole selection one action. Rows the action cannot mean stay as they were, and the board says how many it left alone.
+- The list has a scroll bar, so a long plan can be dragged through.
+- Nothing is copied or removed until "Run this plan"; "Back" changes nothing.
+
 ## Running it
 
 - Tick the pairs on the left and choose "Sync selected"; they run **one after another**, never at once. Tick all of them to run everything.
-- For one pair only, select it and choose "Sync this pair" in the details.
+- For one pair only, select it and choose "Sync this pair" in the details. It opens the plan board first (see below), so nothing is copied until you have looked.
 - "Include in Sync all" decides whether the capsule button in the mirror window picks this pair up; a pair switched off there still runs when you tick it by hand.
 - "Stop" ends the pair in flight only; the ones behind it still run.
 - Choosing Sync again for a pair that is running does nothing.

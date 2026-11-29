@@ -754,3 +754,68 @@ TEST_CASE("conflict policy names survive a round trip and an unknown name keeps 
     CHECK(parseSyncConflictPolicy(QStringLiteral("newest-wins")) == SyncConflictPolicy::KeepBoth);
     CHECK(parseSyncConflictPolicy(QString()) == SyncConflictPolicy::KeepBoth);
 }
+
+
+TEST_CASE("a row offers exactly the decisions its two copies allow")
+{
+    using gs::app::syncChoicesFor;
+
+    // This computer's copy only: it can go up, it can be removed on both sides, it can be left
+    // alone. There is nothing on the phone to copy here.
+    CHECK(syncChoicesFor(true, false, SyncDirection::TwoWay)
+          == std::vector<SyncChoice>{SyncChoice::Push, SyncChoice::DeleteBoth, SyncChoice::Skip});
+    CHECK(syncChoicesFor(false, true, SyncDirection::TwoWay)
+          == std::vector<SyncChoice>{SyncChoice::Pull, SyncChoice::DeleteBoth, SyncChoice::Skip});
+    CHECK(syncChoicesFor(true, true, SyncDirection::TwoWay)
+          == std::vector<SyncChoice>{SyncChoice::Push, SyncChoice::Pull, SyncChoice::DeleteBoth,
+                                     SyncChoice::Skip});
+
+    // A one-way pair does not offer the copy that goes against it, even when the file is on both
+    // sides: an entry that the run would silently drop is worse than no entry.
+    CHECK(syncChoicesFor(true, true, SyncDirection::Up)
+          == std::vector<SyncChoice>{SyncChoice::Push, SyncChoice::DeleteBoth, SyncChoice::Skip});
+    CHECK(syncChoicesFor(true, true, SyncDirection::Down)
+          == std::vector<SyncChoice>{SyncChoice::Pull, SyncChoice::DeleteBoth, SyncChoice::Skip});
+
+    // A path neither side holds has nothing to do but be left alone.
+    CHECK(syncChoicesFor(false, false, SyncDirection::TwoWay) == std::vector<SyncChoice>{SyncChoice::Skip});
+
+    // Following the plan is the absence of a decision, so it is never offered as one.
+    for (const SyncChoice choice : syncChoicesFor(true, true, SyncDirection::TwoWay)) {
+        CHECK(choice != SyncChoice::Follow);
+    }
+}
+
+TEST_CASE("the run refuses exactly what the menu does not offer")
+{
+    // One pair, read both ways: whatever syncChoicesFor leaves out is what applySyncChoices drops,
+    // because the two ask the same function. This is the test that keeps them from drifting apart.
+    const SyncPair up = pairOf(SyncDirection::Up);
+    const SyncTree local{{QStringLiteral("here.png"), file(10, 100)}};
+    const SyncTree remote{{QStringLiteral("there.png"), file(10, 100)}};
+    const std::vector<SyncStep> planned = planFolderSync(up, {}, {}, local, remote);
+
+    SyncChoices choices;
+    choices[QStringLiteral("here.png")] = SyncChoice::Pull; // nothing on the phone to pull
+    choices[QStringLiteral("there.png")] = SyncChoice::Push; // nothing here to push
+    const std::vector<SyncStep> decided = applySyncChoices(planned, choices, up, local, remote);
+
+    const SyncStep* here = stepFor(decided, QStringLiteral("here.png"));
+    REQUIRE(here != nullptr);
+    // The plan already wants this one on the phone, and "copy here" cannot apply to a row
+    // that has nothing on the phone, so the decision is dropped and the plan's answer stands.
+    CHECK(here->action == SyncAction::Push);
+
+    const SyncStep* there = stepFor(decided, QStringLiteral("there.png"));
+    REQUIRE(there != nullptr);
+    CHECK(there->action == SyncAction::Skipped);
+
+    // And what the menu does offer is carried out, so the rule is not simply "refuse everything".
+    SyncChoices allowed;
+    allowed[QStringLiteral("here.png")] = SyncChoice::Push;
+    const std::vector<SyncStep> pushed = applySyncChoices(planned, allowed, up, local, remote);
+    const SyncStep* pushedHere = stepFor(pushed, QStringLiteral("here.png"));
+    REQUIRE(pushedHere != nullptr);
+    CHECK(pushedHere->action == SyncAction::Push);
+    CHECK(pushedHere->reason == SyncReason::Chosen);
+}

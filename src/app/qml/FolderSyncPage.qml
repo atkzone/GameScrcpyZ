@@ -133,6 +133,12 @@ Item {
             page.toast(qsTr("The comparison program is set"), "ok")
     }
 
+    function openBoard(id) {
+        if (page.indexOf(id) < 0)
+            return
+        board.openFor(id)
+    }
+
     function requestSelected() {        const ids = page.selectedIds()
         if (ids.length === 0) {
             page.toast(qsTr("Tick at least one folder pair first"), "warn")
@@ -212,6 +218,7 @@ Item {
         anchors.fill: parent
         anchors.margins: Theme.space.lg
         spacing: Theme.space.md
+        visible: !board.showing
 
         // Toolbar: the page's own actions. Everything else lives in the per-pair row.
         RowLayout {
@@ -233,7 +240,9 @@ Item {
                 iconName: "refresh-cw"
                 tone: "primary"
                 enabled: page.selectedIds().length > 0 && !FolderSync.running && FolderSync.problem === ""
-                toolTip: qsTr("Run every ticked pair, one after another")
+                // The batch path runs without stopping at each board: the person ticked the pairs and
+                // said run, and stopping at every one of them is not what "run these" means.
+                toolTip: qsTr("Run every ticked pair, one after another, without stopping at each plan")
                 onClicked: page.requestSelected()
             }
 
@@ -401,6 +410,14 @@ Item {
                             }
                         }
                     }
+                }
+
+                ScrollRail {
+                    anchors.top: pairList.top
+                    anchors.bottom: pairList.bottom
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.space.xxs
+                    target: pairList
                 }
             }
 
@@ -817,7 +834,7 @@ Item {
                             iconName: "doc-page"
                             enabled: page.indexOf(page.detailId) >= 0 && !FolderSync.running
                             toolTip: qsTr("See what a run would do, file by file, before it does it")
-                            onClicked: previewDialog.openFor(page.detailId)
+                            onClicked: page.openBoard(page.detailId)
                         }
 
                         Button {
@@ -825,11 +842,10 @@ Item {
                             text: qsTr("Sync this pair")
                             iconName: "sync"
                             enabled: page.indexOf(page.detailId) >= 0 && !FolderSync.running
-                            onClicked: {
-                                const problem = FolderSync.syncPair(page.detailId)
-                                if (problem !== "")
-                                    page.toast(problem, "warn")
-                            }
+                            // The plan comes first: what is about to be copied or removed is worth
+                            // one screen before it happens, and it is the same screen either way.
+                            toolTip: qsTr("See the plan for this pair, then run it")
+                            onClicked: page.openBoard(page.detailId)
                         }
 
                         Switch {
@@ -1031,8 +1047,15 @@ Item {
         }
     }
 
+    // The board takes over the page instead of opening over it: a run is decided file by file, so
+    // the list of files is what this page is while a pair is being synced.
     FolderSyncPreview {
-        id: previewDialog
+        id: board
+
+        anchors.fill: parent
+        anchors.margins: Theme.space.lg
+        z: 2
+        visible: board.showing
 
         onToastRequested: function (message, tone) {
             page.toast(message, tone)

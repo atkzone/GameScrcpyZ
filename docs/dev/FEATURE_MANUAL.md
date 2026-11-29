@@ -2310,3 +2310,56 @@ translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警
 - 顺手记的：中文/英文帮助 `files.md` 都补了"排列顺序"一节；本轮没有新增任何 `qsTr` 串
   （表头三个词、以及 `FilePanes` 的排序都是复用已有的），所以 `.ts` 不用动。
 - 未做：真机验收（排序+筛选叠加、两窗格同一顺序）；Android 端零改动。
+
+## 2026-11-29（第十六轮）· 熄屏不再吃掉第一下输入，同步先看计划
+### 一、投屏：熄屏后 Home／最近任务／第一次滑动失灵
+- 报的现象（一加 15 / ColorOS 17）：熄屏后左右滑动有时没反应；有时右滑弹出负一屏（即使不在第一屏）；
+  Home 键原来能回第一屏，现在没反应；最近任务第一次按没反应、第二次直接打开最近的 app；点亮屏幕后全部正常。
+- 根因不在注入路径，在**熄屏方式**。`setDisplayPowerMode(token, POWER_MODE_OFF)` 不只是关背光，
+  它是告诉 Android“这块屏幕关了”。输入策略随后会把熄屏后的**第一个**触摸或按键当作“唤醒屏的那一下”
+  消费掉：`ACTION_DOWN` 被吞，后面的 move 落点变成手势起点（于是右滑被当成首页手势、滑出负一屏）；
+  Home／Recents 属于唤醒键，第一次按只用来点亮。第二次之所以生效，是因为第一次已经把系统唤醒。
+  这解释了全部四条症状，也解释了“点亮屏幕后正常”。
+- 改法：**保持 display 为 NORMAL，把背光归零**（`SurfaceControl.setDisplayBrightness(token, 0f)`，
+  Android 12+ 反射调用）。系统认为屏幕是亮的，输入走的就是亮屏那条路；面板是黑的，因为背后没点亮。
+  点亮时用 `-1f` 把背光交回系统策略；若期间用户按了电源键把显示关了，再补一次 power normal。
+- 回落：拿不到亮度接口（老系统、ROM 砍了）就还是 `POWER_MODE_OFF`，行为与之前一致——宁可丢第一下，
+  也不能不熄屏。
+- 代码：新增 `wrappers/DisplayBrightness.java`、`wrappers/DisplayTokens.java`（把 `DisplayPower` 里
+  那套 display token 取法抽出来，两处共用）；`ScreenPower` 改成三态 `None/Dimmed/PoweredOff`，
+  熄屏先保证 display 通电再压背光，失败回落 power off；`restore()` 两条路都能还原。
+- 测试：`ScreenPowerTest` 10 条——熄屏只有 `brightness:0.0`（**没有** `power:off`，这是本轮的核心断言）、
+  睡着时先 `power:on` 再压背光、无亮度接口回落、亮度被拒不炸并回落、点亮交回 `-1.0`、
+  期间睡着要补 power on、restore 只还原做过的事、还原失败不抛、power off 失败要报。
+- 未做：真机验收（需要重编 Android server，本轮出包后装上再试）。
+
+### 二、文件同步：预览就是列表，计数就是筛选
+- 需求原话四条：同步后直接出现预览界面、以它代替原来的界面；点“复制”等标签筛选列表；
+  Ctrl/Shift 多选批量改动作；列表加滚动条。
+- `FolderSyncPreview.qml` 从 `Dialog` 改成页面级 `Item`（计划板）。`FolderSyncPage` 里
+  “同步这一组”与“预览”**都**打开它，打开时页面主体让位（`visible: !board.showing`）。
+  只有“运行这个计划”会调 `syncChosen`，“返回”什么都不做。
+- 四个计数（复制／删除／冲突／相同）变成 `GroupPill`：点一下 `filterGroup` 收窄，再点一下回到全部。
+  **改筛选就清选中**——同上一轮文件列表的规则，批量动作只能落在看得见的东西上。
+- 多选：行任意位置 `MouseArea` 接管点击（`Ctrl` 加选、`Shift` 从锚点连选），动作单元格自己那一层在上，
+  仍然是“改这一行”。选中行有左边线 + 底色；底部出现“N 项选中 / 设为… / 清除选择”。
+  批量应用时**逐行问它能不能做**（`item.choices`），做不了就跳过并告诉你跳了几条。
+- `%1 of %2 shown`、计数筛选、批量菜单都在同一屏，所以列宽改成按可用宽度算（`board.nameWidth`），
+  列表填满剩余高度，右侧 `ScrollRail`。
+- 判据只有一份：以前 QML 自己抄了一遍“有 local 才能 push、有 remote 才能 pull”，而 C++ 的
+  `applySyncChoices` 还有方向限制。本轮把答案收到 C++：新增
+  `syncChoicesFor(hasLocal, hasRemote, direction)`，预览每行带 `choices`，QML 菜单与批量都读它；
+  `applySyncChoices` 也用同一个函数判“这条决定还能不能做”。两层不可能再漂移。
+- 滚动条：新增 `ScrollRail.qml`（`src/ui/controls`，只吃主题令牌），挂到文件页列表、同步页配对列表、
+  计划板列表。`Thumb` 高度按可见比例，可拖动；列表装得下时自己隐藏。令牌新增
+  `Theme.size.scrollBar / scrollThumb`。
+- 测试：
+  - `FolderSyncPlanTests` +2 条（17 断言）：六种 `(hasLocal, hasRemote, direction)` 组合的可选项、
+    单向配对不给逆向复制、两侧都没有只剩“不动”、`Follow` 永不出现在可选项里；
+    以及“菜单不给的，run 也不做”——同一对文件夹读两遍，被拒的决定保持计划原样，
+    可做的决定照做（`SyncReason::Chosen`）。
+  - `ScreenPowerTest` +10 条（Java/JUnit）。
+  - 咬合验证：把 `applySyncChoices` 里那段 `syncChoicesFor` 检查删掉 → 2 条断言红；`cp` 还原后全绿。
+- 文案：新增 10 条（`Back`、`%1 of %2 shown`、`Set them to…`、`Both folders are the same.`、
+  `Nothing of this kind.`、批量不适用的两条、长提示改写等），已填中文；`check_translations` 0 missing。
+- 帮助：中英 `folder-sync.md` 各加“先看计划，再让它跑 / The plan comes first”一节。

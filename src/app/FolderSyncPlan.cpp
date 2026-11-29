@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 
+#include <algorithm>
 #include <optional>
 #include <set>
 
@@ -326,6 +327,22 @@ std::vector<SyncStep> planFolderSync(const SyncPair& pair, const SyncTree& basel
     return steps;
 }
 
+std::vector<SyncChoice> syncChoicesFor(bool hasLocal, bool hasRemote, SyncDirection direction)
+{
+    std::vector<SyncChoice> out;
+    if (hasLocal && direction != SyncDirection::Down) {
+        out.push_back(SyncChoice::Push);
+    }
+    if (hasRemote && direction != SyncDirection::Up) {
+        out.push_back(SyncChoice::Pull);
+    }
+    if (hasLocal || hasRemote) {
+        out.push_back(SyncChoice::DeleteBoth);
+    }
+    out.push_back(SyncChoice::Skip);
+    return out;
+}
+
 std::vector<SyncStep> applySyncChoices(const std::vector<SyncStep>& steps, const SyncChoices& choices,
                                        const SyncPair& pair, const SyncTree& local, const SyncTree& remote)
 {
@@ -358,6 +375,14 @@ std::vector<SyncStep> applySyncChoices(const std::vector<SyncStep>& steps, const
             }
             continue;
         }
+        // The same answer the preview's menu was built from, asked once more because the folders may
+        // have moved on since it was drawn. A decision that no longer applies is dropped and the
+        // plan's own action stays, rather than a run inventing work.
+        const std::vector<SyncChoice> allowed = syncChoicesFor(localHas, remoteHas, pair.direction);
+        if (std::ranges::find(allowed, found->second) == allowed.end()) {
+            out.push_back(step);
+            continue;
+        }
         SyncStep decided = step;
         switch (found->second) {
         case SyncChoice::Follow:
@@ -368,16 +393,12 @@ std::vector<SyncStep> applySyncChoices(const std::vector<SyncStep>& steps, const
             decided.reason = SyncReason::Chosen;
             break;
         case SyncChoice::Push:
-            if (localHas && pair.direction != SyncDirection::Down) {
-                decided.action = SyncAction::Push;
-                decided.reason = SyncReason::Chosen;
-            }
+            decided.action = SyncAction::Push;
+            decided.reason = SyncReason::Chosen;
             break;
         case SyncChoice::Pull:
-            if (remoteHas && pair.direction != SyncDirection::Up) {
-                decided.action = SyncAction::Pull;
-                decided.reason = SyncReason::Chosen;
-            }
+            decided.action = SyncAction::Pull;
+            decided.reason = SyncReason::Chosen;
             break;
         }
         out.push_back(decided);

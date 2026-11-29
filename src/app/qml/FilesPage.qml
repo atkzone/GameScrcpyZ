@@ -1329,6 +1329,16 @@ Item {
         }
     }
 
+    // A folder of a thousand files gives no sign that nine hundred of them are further down.
+    ScrollRail {
+        id: listRail
+
+        anchors.top: list.top
+        anchors.bottom: list.bottom
+        x: list.x + list.width + Theme.space.sm
+        target: list
+    }
+
     Item {
         id: dragProxy
     }
