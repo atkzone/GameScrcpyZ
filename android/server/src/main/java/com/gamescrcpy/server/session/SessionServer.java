@@ -1,6 +1,7 @@
 package com.gamescrcpy.server.session;
 
 import com.gamescrcpy.protocol.Constants;
+import com.gamescrcpy.protocol.DecodeError;
 import com.gamescrcpy.protocol.DecodeException;
 import com.gamescrcpy.protocol.Enums.ChannelId;
 import com.gamescrcpy.protocol.Enums.ErrorCode;
@@ -12,6 +13,7 @@ import com.gamescrcpy.protocol.Messages.Ping;
 import com.gamescrcpy.protocol.Messages.Pong;
 import com.gamescrcpy.protocol.Messages.ServerGoodbye;
 import com.gamescrcpy.protocol.Messages.Welcome;
+import com.gamescrcpy.server.Log;
 import com.gamescrcpy.server.transport.ChannelRequest;
 import com.gamescrcpy.server.transport.FrameEndpoint;
 import com.gamescrcpy.server.transport.MediaEndpoint;
@@ -226,6 +228,15 @@ public final class SessionServer implements SessionTransport.Events {
                 }
             }
         } catch (DecodeException e) {
+            // A frame cut off halfway is a dropped connection, not a protocol mistake: the peer
+            // closed the stream between the header and the payload. Treat it like any other
+            // connection loss so the session lingers and resumes, instead of telling the client
+            // the phone ended the session. The remaining decode errors are real protocol faults
+            // and still end the session with an explanation.
+            if (e.error() == DecodeError.TRUNCATED) {
+                Log.w("control frame truncated mid-stream; lingering to resume the session");
+                return null;
+            }
             final ServerGoodbye goodbye = new ServerGoodbye();
             goodbye.reason = errorCodeFor(e);
             goodbye.message = "malformed control frame: " + e.error().specName();

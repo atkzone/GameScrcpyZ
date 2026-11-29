@@ -258,6 +258,32 @@ Item {
         }
     }
 
+    // What the action cell says once the person has spoken. A row the user changed reads its own
+    // choice; every other row reads the plan's answer. Keeping this in one place is what makes the
+    // cell follow the decision instead of staying stuck on the plan's default.
+    function effectiveText(item) {
+        const choice = board.decided(item.rel)
+        if (choice !== "follow")
+            return board.optionLabel(choice)
+        return board.actionText(item)
+    }
+
+    function effectiveIcon(item) {
+        const choice = board.decided(item.rel)
+        switch (choice) {
+        case "push":
+            return "chevron-right"
+        case "pull":
+            return "arrow-left"
+        case "delete-both":
+            return "trash-2"
+        case "skip":
+            return "minus"
+        default:
+            return board.actionIcon(item)
+        }
+    }
+
     function rowTint(item) {
         switch (item.group) {
         case "conflict":
@@ -627,7 +653,7 @@ Item {
 
                                 Icon {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    name: board.actionIcon(line.modelData)
+                                    name: board.effectiveIcon(line.modelData)
                                     size: Theme.type.caption.size
                                     color: board.rowInk(line.modelData)
                                 }
@@ -637,9 +663,10 @@ Item {
                                     width: Math.min(implicitWidth, actionCell.width - Theme.type.caption.size * 2
                                                                - Theme.space.xxs)
                                     textFormat: Text.PlainText
-                                    text: board.actionText(line.modelData)
+                                    text: board.effectiveText(line.modelData)
                                     color: board.rowInk(line.modelData)
                                     font.pixelSize: Theme.type.micro.size
+                                    font.weight: line.changed ? Font.DemiBold : Font.Normal
                                     elide: Text.ElideRight
                                 }
                             }

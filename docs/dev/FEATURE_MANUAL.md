@@ -2589,4 +2589,63 @@ const bool refused = !ok && closedAfterWrite(folder, detail);
 - `check_source_rules.py` 0 violation；`check_translations.py` 0 missing；`all_qmllint` 0 警告
   （新增多窗口投屏与置顶文案已补中英文）。
 
+## 2026-11-29（第十九轮）· 熄屏改系统设置压背光，应用列表断开修掉
+
+### 一、投屏熄屏：panel power off 也会冻结画面，改走系统亮度设置
+
+- 现象（用户第三轮反馈）：上一轮「回归 `setDisplayPowerMode` + stay-awake」真机仍失败——熄屏后
+  滑动、Home、最近任务，投屏画面还是不变（手机上切了，投屏不动）。
+- 根因：`POWER_MODE_OFF` 在 Android 17 / ColorOS 17 上同样让 compositor / SurfaceFlinger 停止出帧，
+  和「压背光到 0」是同一类「display 被当 off」的问题。scrcpy 的 `setDisplayPowerMode` 在它自己
+  支持的机型上工作，是因为它的编码路径和本仓库不同；本仓库走的是「保持 panel 通电、只压亮度」。
+- 最终方案（本轮）：
+  - 新增 `wrappers/Backlight.java`（接口 `dim()`/`restore()`）+ `wrappers/SettingsBacklight.java`
+    （实现）：`dim()` 先存 `screen_brightness`、`screen_brightness_mode` 原值，再
+    `putSystem(MODE, "0")`（切手动）+ `putSystem(BRIGHTNESS, "1")`（压到 1，**不是 0**，避免被当
+    zero-nit/off）；`restore()` 写回原值。走 `SystemSettings`（settings provider shell 路径），
+    而不是反射 `SurfaceControl.setDisplayBrightness`（Android 17 亮度闭环会盖掉）。
+  - `ScreenPower` 从「持有 DisplayPower」改成「持有 Backlight」：`turnOff()` 调 `backlight.dim()`、
+    `turnOn()`/`restore()` 调 `backlight.restore()`。panel 保持 NORMAL，画面持续出帧。
+  - `ServerSessionHandler` 接线：`new ScreenPower(new SettingsBacklight(SystemSettings.create()))`。
+    删掉 `DisplayPower.java`/`DisplayTokens.java`（panel power 方案废弃）。
+  - `SystemSettings` 提取 `SettingsBacklight.Store` 接口（`getSystem`/`putSystem`），`SystemSettings`
+    实现它，测试用 fake store 注入。
+- 亮度值下限 **1（不是 0）**：`0f` 被合成器当 zero-nit/off display 停帧（第十七轮已踩），所以
+  `DIM = "1"`。验收三条同时成立：第一下输入有效 + 第二下正常 + **画面持续刷新**。
+- 测试：`ScreenPowerTest` 重写 7 条（dim/restore 语义，`FakeBacklight`）；新增
+  `SettingsBacklightTest` 6 条（切手动+压 1、幂等、写回原值、缺原值、拒绝写不炸）。
+
+### 二、应用列表打开时主投屏被断开（#28）
+
+- 现象：打开主投屏 → 打开「应用」列出程序 → app 名称出现、图标还没加载完时，主投屏自动关闭，
+  提示「先投屏这台手机，才能查看和启动它的应用」，回设备列表显示「手机结束了会话」。
+- 根因链（全部确认）：
+  1. 「手机结束了会话」= 客户端收到 `ServerGoodbye`，`FailureKind::ServerEnded`。
+  2. server 端唯一主动发 goodbye 的地方是 `SessionServer.serve()` 的 `catch (DecodeException)`。
+  3. `DecodeException` 里 `TRUNCATED` 表示「帧头之后、payload 读到一半连接断了」——本质是断线，
+     却被当成协议错误直接 `PROTOCOL_ERROR` 结束会话（`run()` 里 `return ended`，不 LINGER 不重连）。
+  4. 而同样「连接断了」的 `IOException`（干净 EOF）却走 `return null` → LINGER → 重连。
+  5. 图标请求阶段（几百个 `RequestAppIcon` 高频发 control 帧）撞上 ColorOS 17 的传输抖动，某帧
+     半途截断 → TRUNCATED → 主投屏被杀。
+- 修复：`serve()` 里 `DecodeException(TRUNCATED)` 改走 `return null`（与 IOException 一致，LINGER
+  重连），**不调** `connectionLost()`（`run()` 统一调，避免双调）；其余 DecodeError 仍 goodbye +
+  `PROTOCOL_ERROR`。新增 `SessionServerTest.aFrameCutOffMidStreamLingersInsteadOfEndingTheSession`
+  （写半帧 `0x0307` 头声明 100 字节只写 10 字节 + 关 socket → 断言 LINGER 后同 token 重连成功
+  `resumed=true`，且不发 goodbye）。已做变异验证（回退修复 → 该测试变红）。
+
+### 三、同步计划板「动作」改后不刷新（#27）
+
+- 现象：计划板把一行动作从「跟随计划」改成「复制到手机」等，动作列文字/箭头不变，重新打开才刷新。
+- 根因：动作单元格只读 `item.action`（计划的默认值），没读 `board.decisions[rel]`（用户刚做的决定）。
+- 修复：`FolderSyncPreview.qml` 新增 `effectiveText(item)`/`effectiveIcon(item)`——先看
+  `board.decided(item.rel)`，非 `follow` 就返回该选项的标签/图标，否则回落计划的
+  `actionText`/`actionIcon`。动作单元格 `name`/`text` 改用它俩，`font.weight` 加粗标出「改过的行」。
+
+### 测试与门禁
+
+- Android `:server:testDebugUnitTest` 全绿（300 tests：`SessionServerTest` 16 条 + `SettingsBacklightTest`
+  6 条 + 其余）。
+- `check_source_rules.py` 0 violation；`check_translations.py` 0 missing（本轮无新文案）。
+- Windows release + CTest、出包见本轮交付记录。
+
 

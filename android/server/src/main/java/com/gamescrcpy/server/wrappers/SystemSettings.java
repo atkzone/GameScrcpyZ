@@ -10,7 +10,7 @@ import android.os.Process;
 import com.gamescrcpy.server.Log;
 import java.lang.reflect.Method;
 
-public final class SystemSettings {
+public final class SystemSettings implements SettingsBacklight.Store {
 
     private static final String AUTHORITY = "settings";
     private static final String TAG = "gamescrcpy";
@@ -80,6 +80,7 @@ public final class SystemSettings {
         }
     }
 
+    @Override
     public String getSystem(String name) throws PlatformException {
         final Bundle extras = new Bundle();
         extras.putInt(USER_KEY, USER_CURRENT);
@@ -87,6 +88,7 @@ public final class SystemSettings {
         return result == null ? null : result.getString(VALUE_KEY);
     }
 
+    @Override
     public void putSystem(String name, String value) throws PlatformException {
         final Bundle extras = new Bundle();
         extras.putInt(USER_KEY, USER_CURRENT);

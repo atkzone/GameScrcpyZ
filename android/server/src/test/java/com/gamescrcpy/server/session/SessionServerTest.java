@@ -517,6 +517,29 @@ class SessionServerTest {
     }
 
     @Test
+    void aFrameCutOffMidStreamLingersInsteadOfEndingTheSession() throws Exception {
+        start(fastConfig());
+        try (Client client = new Client(port())) {
+            client.clientHello(Constants.PROTOCOL_VERSION, TOKEN);
+            // A header that promises a 100-byte payload, followed by only ten bytes of it before
+            // the socket closes: the peer dropped the stream halfway through a frame, which is a
+            // lost connection, not a protocol mistake. The session must linger and let the same
+            // token resume, never send a goodbye.
+            final ByteArrayOutputStream half = new ByteArrayOutputStream();
+            half.write(new byte[] {0x03, 0x07, 0, 0, 0, 100});
+            half.write(new byte[10]);
+            client.writeRaw(half.toByteArray());
+        }
+        assertTrue(handler.lost.await(5, TimeUnit.SECONDS));
+        try (Client resumed = new Client(port())) {
+            final Welcome welcome = assertInstanceOf(Welcome.class, resumed.clientHello(Constants.PROTOCOL_VERSION, TOKEN));
+            assertTrue(welcome.resumed);
+            resumed.write(new Goodbye());
+        }
+        assertEquals(SessionServer.Outcome.GOODBYE, awaitOutcome());
+    }
+
+    @Test
     void theServerGivesUpWhenNobodyConnects() throws Exception {
         final SessionServer.Config config = fastConfig();
         config.firstConnectionTimeoutMillis = 200;
