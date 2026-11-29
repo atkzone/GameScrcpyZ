@@ -1171,3 +1171,67 @@ TEST_CASE("phone files: an order keeps what is selected and forgets where a rang
     model.select(2, Qt::ShiftModifier);
     CHECK(model.selectedNames() == QStringList{QStringLiteral("b.jpg")});
 }
+
+TEST_CASE("a write refused inside Android/data explains itself and stays on screen as a banner")
+{
+    // 8.4's third row: a single refused file used to be one toast and nothing else. The verdict is the
+    // one a refused listing already uses, so the folder is remembered as blocked and the banner that
+    // says why comes up instead of scrolling away with the toast.
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFolder("/sdcard/Android/data/com.example.game");
+    storage.refuseWrites("/sdcard/Android/data",
+                         "mkdir: '/sdcard/Android/data/com.example.game/saves': Permission denied");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    const bool online = true;
+    PhoneFiles files(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag");
+    files.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !files.loading(); }));
+    files.openFolder(QStringLiteral("/sdcard/Android/data/com.example.game"));
+    REQUIRE(waitUntil([&] { return !files.loading(); }));
+
+    QStringList said;
+    QObject::connect(&files, &PhoneFiles::notice,
+                     [&said](const QString& text, const QString&) { said.append(text); });
+
+    files.makeFolder(QStringLiteral("saves"));
+    REQUIRE(waitUntil([&] { return !files.busy(); }));
+
+    // The toast still names the folder that could not be made ...
+    REQUIRE_FALSE(said.isEmpty());
+    CHECK(said.front().contains(QStringLiteral("saves")));
+    CHECK(said.front().contains(QStringLiteral("denied")));
+    // ... and the reason is now on the page rather than only in a toast that disappears.
+    CHECK(files.alert().contains(QStringLiteral("Android/data")));
+    CHECK(files.alert().contains(QStringLiteral("file manager")));
+}
+
+TEST_CASE("a write refused in an ordinary folder is not blamed on scoped storage")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFolder("/sdcard/DCIM");
+    storage.refuseWrites("/sdcard/DCIM", "mkdir: '/sdcard/DCIM/album': Permission denied");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    const bool online = true;
+    PhoneFiles files(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag");
+    files.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !files.loading(); }));
+    files.openFolder(QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(waitUntil([&] { return !files.loading(); }));
+
+    QStringList said;
+    QObject::connect(&files, &PhoneFiles::notice,
+                     [&said](const QString& text, const QString&) { said.append(text); });
+    files.makeFolder(QStringLiteral("album"));
+    REQUIRE(waitUntil([&] { return !files.busy(); }));
+
+    REQUIRE_FALSE(said.isEmpty());
+    CHECK(said.front().contains(QStringLiteral("Permission denied")));
+    // No banner: a permission error outside Android/data is not evidence of scoped storage.
+    CHECK(files.alert().isEmpty());
+}

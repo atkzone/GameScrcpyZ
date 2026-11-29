@@ -306,30 +306,39 @@ TEST_CASE("the knobs keep their defaults, are pulled back into range and survive
     CHECK(old.tuning.lockRetries == 3);
     // Zero days keeps the quarantine until the user removes it, which is the safe way round.
     CHECK(old.tuning.quarantineDays == 0);
+    // Two seconds is what adb's whole-second mtimes need to stop a fresh copy looking changed.
+    CHECK(old.tuning.mtimeSlack == 2);
 
     // Values outside the range are pulled back rather than refused: a hand-edited file that asks for
     // five thousand reports should keep the maximum, not stop loading.
     const FolderSyncConfig wild = parseFolderSyncConfig(
         R"({"format":"gamescrcpy.folder-sync","version":1,"pairs":[],
-            "tuning":{"keepReports":5000,"lockRetries":-4,"quarantineDays":99999}})",
+            "tuning":{"keepReports":5000,"lockRetries":-4,"quarantineDays":99999,"mtimeSlack":900}})",
         &problem);
     CHECK(problem.isEmpty());
     CHECK(wild.tuning.keepReports == kMostKeptReports);
     CHECK(wild.tuning.lockRetries == 0);
     CHECK(wild.tuning.quarantineDays == kMostQuarantineDays);
+    CHECK(wild.tuning.mtimeSlack == kMostMtimeSlack);
 
     // Zero reports would leave the page with nothing to show, so it means one.
     CHECK(cleanSyncTuning(SyncTuning{.keepReports = 0, .lockRetries = 0, .quarantineDays = 0}).keepReports == 1);
     CHECK(cleanSyncTuning(SyncTuning{.keepReports = -7, .lockRetries = 99, .quarantineDays = -1}).lockRetries ==
           kMostLockRetries);
     CHECK(cleanSyncTuning(SyncTuning{.keepReports = 5, .lockRetries = 3, .quarantineDays = -1}).quarantineDays == 0);
+    // Zero seconds is a legitimate answer ("only identical times are the same file"), so it is kept;
+    // a negative one is not, and negative drift cannot be asked for by accident.
+    CHECK(cleanSyncTuning(SyncTuning{.mtimeSlack = 0}).mtimeSlack == 0);
+    CHECK(cleanSyncTuning(SyncTuning{.mtimeSlack = -3}).mtimeSlack == 0);
+    CHECK(cleanSyncTuning(SyncTuning{.mtimeSlack = 9999}).mtimeSlack == kMostMtimeSlack);
 
     FolderSyncConfig written;
     written.pairs = {samplePair()};
-    written.tuning = SyncTuning{.keepReports = 7, .lockRetries = 5, .quarantineDays = 30};
+    written.tuning = SyncTuning{.keepReports = 7, .lockRetries = 5, .quarantineDays = 30, .mtimeSlack = 9};
     const FolderSyncConfig back = parseFolderSyncConfig(writeFolderSyncConfig(written), &problem);
     CHECK(problem.isEmpty());
     CHECK(back.tuning == written.tuning);
+    CHECK(back.tuning.mtimeSlack == 9);
     CHECK(back.pairs == written.pairs);
 }
 
@@ -604,4 +613,65 @@ TEST_CASE("every deletion policy and the attribute switch survive a round trip")
     const FolderSyncConfig unknown = parseFolderSyncConfig(odd, nullptr);
     REQUIRE(unknown.pairs.size() == 1);
     CHECK(unknown.pairs.front().deletePolicy == SyncDeletePolicy::Quarantine);
+}
+
+TEST_CASE("a phone's clock is compared with the middle of the round trip, not with either end")
+{
+    // "date +%s" answers with a number and a newline; anything else is not a clock.
+    CHECK(parseClockSeconds(QStringLiteral("1764260000\n")) == 1764260000);
+    CHECK(parseClockSeconds(QStringLiteral("  1764260000  ")) == 1764260000);
+    CHECK(parseClockSeconds(QString()) == 0);
+    CHECK(parseClockSeconds(QStringLiteral("not a clock")) == 0);
+    CHECK(parseClockSeconds(QStringLiteral("-5")) == 0);
+    CHECK(parseClockSeconds(QStringLiteral("1764260000 1764260001")) == 0);
+
+    // Asked at one second, answered at three: the phone was read at two. Using either end would put
+    // half the adb lag into the difference and call two good clocks a second apart.
+    CHECK(clockReferenceMs(1000, 3000) == 2000);
+    CHECK(clockReferenceMs(5000, 5000) == 5000);
+
+    // The tolerance is what makes a clock worth correcting: within it, a fresh copy still counts as
+    // the same file, which is the whole point of the setting.
+    CHECK_FALSE(clockDriftMatters(1500, 2));
+    CHECK_FALSE(clockDriftMatters(-2000, 2));
+    CHECK(clockDriftMatters(3000, 2));
+    CHECK(clockDriftMatters(-3000, 2));
+    // A zero tolerance means only the same instant is the same file, so any drift at all matters.
+    CHECK_FALSE(clockDriftMatters(0, 0));
+    CHECK(clockDriftMatters(1, 0));
+    // And a wider tolerance forgives more, which is what it is for.
+    CHECK_FALSE(clockDriftMatters(3000, 5));
+}
+
+TEST_CASE("a copy of a pair keeps its settings and arrives switched off")
+{
+    SyncPair pair = samplePair();
+    pair.enabled = true;
+    pair.direction = SyncDirection::Up;
+    pair.include = QStringList{QStringLiteral("**")};
+    pair.conflictPolicy = SyncConflictPolicy::RemoteWins;
+
+    const SyncPair copy = copiedSyncPair(pair, QStringLiteral("second"), QStringLiteral("(copy)"));
+
+    CHECK(copy.id == QStringLiteral("second"));
+    // An unedited copy must not run the folder its original already runs.
+    CHECK_FALSE(copy.enabled);
+    CHECK(copy.lastRunAt == 0);
+    CHECK(copy.name == pair.name + QStringLiteral(" (copy)"));
+    // Everything the user set on the original travels with the copy.
+    CHECK(copy.local == pair.local);
+    CHECK(copy.remote == pair.remote);
+    CHECK(copy.serial == pair.serial);
+    CHECK(copy.direction == SyncDirection::Up);
+    CHECK(copy.conflictPolicy == SyncConflictPolicy::RemoteWins);
+    CHECK(copy.include == pair.include);
+    CHECK(copy.exclude == pair.exclude);
+    CHECK(copy.deletePolicy == pair.deletePolicy);
+    CHECK(copy.preserveAttributes == pair.preserveAttributes);
+
+    // A pair with no name still gets a name than can be told apart in the list.
+    SyncPair unnamed = samplePair();
+    unnamed.name.clear();
+    CHECK(copiedSyncPair(unnamed, QStringLiteral("third"), QStringLiteral("(copy)")).name ==
+          QStringLiteral("(copy)"));
 }

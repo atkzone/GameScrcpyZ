@@ -7722,8 +7722,16 @@
         <translation>添加同步组</translation>
     </message>
     <message>
+        <source>Change the folder pair</source>
+        <translation>修改文件夹配对</translation>
+    </message>
+    <message>
         <source>Add</source>
         <translation>添加</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -7770,6 +7778,10 @@
         <translation>名称</translation>
     </message>
     <message>
+        <source>Everything else about this pair stays as it is: direction, policies and filters. Pointing it at another folder starts it over, so the next run compares the two folders afresh instead of treating one as deleted.</source>
+        <translation>这一组的其他设置原样保留：方向、策略与筛选规则。改成另一个文件夹会让它从头开始，下一次运行会重新比对两侧的文件夹，而不是把其中一侧当成被删除。</translation>
+    </message>
+    <message>
         <source>Choose the folder to keep in step</source>
         <translation>选出要保持一致的那个文件夹</translation>
     </message>
@@ -7795,10 +7807,6 @@
     <message>
         <source>Sync selected</source>
         <translation>同步所选</translation>
-    </message>
-    <message>
-        <source>Run every ticked pair, one after another</source>
-        <translation>把勾上的组一个一个跑一遍</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -7849,6 +7857,42 @@
         <translation>详情</translation>
     </message>
     <message>
+        <source>Change the name, either folder or the phone; the rest of the pair stays as it is</source>
+        <translation>可改名称、任意一侧文件夹或手机；这一组的其他设置保持不变</translation>
+    </message>
+    <message>
+        <source>Phone clock</source>
+        <translation>手机时间</translation>
+    </message>
+    <message>
+        <source>Compare</source>
+        <translation>比对</translation>
+    </message>
+    <message>
+        <source>Read both clocks and say how far apart they are</source>
+        <translation>读一下两侧时间，并说出相差多少</translation>
+    </message>
+    <message>
+        <source>Use this computer&apos;s time</source>
+        <translation>用电脑的时间</translation>
+    </message>
+    <message>
+        <source>Set the phone&apos;s clock to this computer&apos;s</source>
+        <translation>把手机时间设成电脑的时间</translation>
+    </message>
+    <message>
+        <source>Use the phone&apos;s time</source>
+        <translation>用手机的时间</translation>
+    </message>
+    <message>
+        <source>Set this computer&apos;s clock to the phone&apos;s; Windows only allows that for an administrator</source>
+        <translation>把电脑时间设成手机的时间；Windows 只允许管理员这样做</translation>
+    </message>
+    <message>
+        <source>That is wider than the %1 s tolerance, so a file copied between them would look changed on every run until one of the clocks is put right.</source>
+        <translation>这已经超出 %1 秒的容差：两边之间复制过的文件每次运行都会看起来变过，直到把其中一个时间校准。</translation>
+    </message>
+    <message>
         <source>Up</source>
         <translation>上传</translation>
     </message>
@@ -7885,12 +7929,32 @@
         <translation>参与全部同步</translation>
     </message>
     <message>
+        <source>Copy</source>
+        <translation>复制为新的一组</translation>
+    </message>
+    <message>
+        <source>Start a second pair from this one, with the same settings and another pair of folders</source>
+        <translation>以这一组为模板再建一组：设置照抄，文件夹另选</translation>
+    </message>
+    <message>
         <source>Remove</source>
         <translation>移除</translation>
     </message>
     <message>
+        <source>Seconds apart that still mean the same file</source>
+        <translation>相差几秒仍算同一个文件</translation>
+    </message>
+    <message>
+        <source>Two copies whose times are this close count as one file. adb keeps whole seconds, so two is the smallest value that does not make every fresh copy look changed.</source>
+        <translation>时间相差在这个范围内的两份副本算同一个文件。adb 只保留整秒，所以 2 是不会让刚复制完的文件看起来变过的最小值。</translation>
+    </message>
+    <message>
         <source>Pair added</source>
         <translation>已添加</translation>
+    </message>
+    <message>
+        <source>Pair changed</source>
+        <translation>配对已修改</translation>
     </message>
     <message>
         <source>A pair is one folder here and one folder on the phone. Once it is set up, Sync copies what changed on either side.</source>
@@ -8007,6 +8071,42 @@
     <message>
         <source>Keep both</source>
         <translation>都保留</translation>
+    </message>
+    <message>
+        <source>%1 s</source>
+        <translation>%1 秒</translation>
+    </message>
+    <message>
+        <source>%1 min</source>
+        <translation>%1 分钟</translation>
+    </message>
+    <message>
+        <source>%1 h</source>
+        <translation>%1 小时</translation>
+    </message>
+    <message>
+        <source>The clocks have not been compared yet</source>
+        <translation>还没有比对过两侧时间</translation>
+    </message>
+    <message>
+        <source>The two clocks agree to the second</source>
+        <translation>两侧时间一致到秒</translation>
+    </message>
+    <message>
+        <source>The phone is %1 ahead of this computer</source>
+        <translation>手机比电脑快 %1</translation>
+    </message>
+    <message>
+        <source>The phone is %1 behind this computer</source>
+        <translation>手机比电脑慢 %1</translation>
+    </message>
+    <message>
+        <source>That pair could not be copied</source>
+        <translation>这一组没能复制</translation>
+    </message>
+    <message>
+        <source>Copied, switched off. Point it somewhere and switch it on.</source>
+        <translation>已复制，暂时关闭。改好文件夹后再打开它。</translation>
     </message>
     <message>
         <source>This computer wins</source>
@@ -8257,6 +8357,26 @@
     <message>
         <source>every pair of this phone is switched off</source>
         <translation>这台手机的同步组都关着</translation>
+    </message>
+    <message>
+        <source>this computer refused to have its clock set</source>
+        <translation>这台电脑拒绝修改时间</translation>
+    </message>
+    <message>
+        <source>only an administrator may set this computer&apos;s clock</source>
+        <translation>只有管理员才能修改这台电脑的时间</translation>
+    </message>
+    <message>
+        <source>this computer cannot have its clock set from here</source>
+        <translation>无法从这里修改这台电脑的时间</translation>
+    </message>
+    <message>
+        <source>the phone did not answer</source>
+        <translation>手机没有应答</translation>
+    </message>
+    <message>
+        <source>this phone does not let its clock be set</source>
+        <translation>这台手机不允许修改时间</translation>
     </message>
 </context>
 <context>
@@ -23895,8 +24015,20 @@
         <translation>这一组已经加过了</translation>
     </message>
     <message>
+        <source>(copy)</source>
+        <translation>（副本）</translation>
+    </message>
+    <message>
         <source>the local folder is missing</source>
         <translation>电脑上这个文件夹不见了</translation>
+    </message>
+    <message>
+        <source>the phone did not answer</source>
+        <translation>手机没有应答</translation>
+    </message>
+    <message>
+        <source>this phone does not report its clock</source>
+        <translation>这台手机不肯报告时间</translation>
     </message>
     <message>
         <source>cannot make room for the phone&apos;s copy</source>

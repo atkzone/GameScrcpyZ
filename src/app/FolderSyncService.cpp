@@ -20,11 +20,81 @@
 #include <optional>
 #include <system_error>
 
+#ifdef Q_OS_WIN
+// Only for setting this computer's clock, which Windows lets a process do only while it holds
+// SE_SYSTEMTIME_NAME. The build already defines NOMINMAX and WIN32_LEAN_AND_MEAN.
+#include <windows.h>
+#endif
+
 namespace gs::app {
 
 namespace {
 
 constexpr int kMostReportRowsForUi = 200;
+
+#ifdef Q_OS_WIN
+// True only when the process may change the system clock: an elevated one. Everything else --
+// a normal account, a policy that refuses -- comes back with the reason.
+bool setSystemClock(std::int64_t epochMs, QString* problem)
+{
+    HANDLE token = nullptr;
+    if (::OpenProcessToken(::GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token) == FALSE) {
+        *problem = QCoreApplication::translate("FolderSyncService", "this computer refused to have its clock set");
+        return false;
+    }
+    bool allowed = false;
+    LUID privilege{};
+    if (::LookupPrivilegeValueW(nullptr, SE_SYSTEMTIME_NAME, &privilege) != FALSE) {
+        TOKEN_PRIVILEGES change{};
+        change.PrivilegeCount = 1;
+        change.Privileges[0].Luid = privilege;
+        change.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        allowed = ::AdjustTokenPrivileges(token, FALSE, &change, 0, nullptr, nullptr) != FALSE
+                && ::GetLastError() == ERROR_SUCCESS;
+    }
+    ::CloseHandle(token);
+    if (!allowed) {
+        *problem = QCoreApplication::translate("FolderSyncService", "only an administrator may set this computer's clock");
+        return false;
+    }
+    // The epoch counts 100ns ticks from 1601 in FILETIME, and SetSystemTime takes UTC, so no time zone
+    // arithmetic is needed at all.
+    const ULONGLONG ticks = static_cast<ULONGLONG>(epochMs) * 10000ULL + 116444736000000000ULL;
+    const FILETIME fileTime{static_cast<DWORD>(ticks & 0xFFFFFFFFULL), static_cast<DWORD>(ticks >> 32)};
+    SYSTEMTIME systemTime{};
+    if (::FileTimeToSystemTime(&fileTime, &systemTime) == FALSE || ::SetSystemTime(&systemTime) == FALSE) {
+        *problem = QCoreApplication::translate("FolderSyncService", "this computer refused to have its clock set");
+        return false;
+    }
+    return true;
+}
+#else
+bool setSystemClock(std::int64_t, QString* problem)
+{
+    *problem = QCoreApplication::translate("FolderSyncService", "this computer cannot have its clock set from here");
+    return false;
+}
+#endif
+
+// Sets the phone's clock. `cmd alarm set-time` is the only way in from adb without root: it takes
+// milliseconds and needs SET_TIME, which adbd's shell user holds. Empty on success.
+QString setPhoneClock(const adb::AdbClient& adb, const QString& serial, std::int64_t epochMs)
+{
+    const QString command = QStringLiteral("cmd alarm set-time %1").arg(epochMs);
+    const adb::AdbResult<adb::ShellResult> answer = adb.shell(serial.toStdString(), command.toStdString());
+    if (!answer) {
+        return QCoreApplication::translate("FolderSyncService", "the phone did not answer");
+    }
+    if (answer->exitCode != 0) {
+        const QString said = QString::fromStdString(answer->err).trimmed();
+        const QString out = QString::fromStdString(answer->out).trimmed();
+        return said.isEmpty() ? (out.isEmpty() ? QCoreApplication::translate("FolderSyncService", "this phone does not let its clock be set")
+                                               : out)
+                              : said;
+    }
+    return {};
+}
+
 
 // What the shell says when `test -d` was told to fail with its own code. Comparing the number rather
 // than the device's own wording keeps the reading the same on every phone.
@@ -301,9 +371,11 @@ QVariantMap FolderSyncService::tuning() const
     out.insert(QStringLiteral("keepReports"), tuning.keepReports);
     out.insert(QStringLiteral("lockRetries"), tuning.lockRetries);
     out.insert(QStringLiteral("quarantineDays"), tuning.quarantineDays);
+    out.insert(QStringLiteral("mtimeSlack"), tuning.mtimeSlack);
     out.insert(QStringLiteral("mostKeepReports"), kMostKeptReports);
     out.insert(QStringLiteral("mostLockRetries"), kMostLockRetries);
     out.insert(QStringLiteral("mostQuarantineDays"), kMostQuarantineDays);
+    out.insert(QStringLiteral("mostMtimeSlack"), kMostMtimeSlack);
     return out;
 }
 
@@ -312,18 +384,24 @@ QVariantMap FolderSyncService::preview() const
     return m_preview;
 }
 
+QVariantMap FolderSyncService::clock() const
+{
+    return m_clock;
+}
+
 QString FolderSyncService::compareTool() const
 {
     std::lock_guard lock(m_mutex);
     return m_config.compareTool;
 }
 
-QString FolderSyncService::setTuning(int keepReports, int lockRetries, int quarantineDays)
+QString FolderSyncService::setTuning(int keepReports, int lockRetries, int quarantineDays, int mtimeSlack)
 {
     SyncTuning wanted;
     wanted.keepReports = keepReports;
     wanted.lockRetries = lockRetries;
     wanted.quarantineDays = quarantineDays;
+    wanted.mtimeSlack = mtimeSlack;
     wanted = cleanSyncTuning(wanted);
     {
         std::lock_guard lock(m_mutex);
@@ -637,6 +715,120 @@ QString FolderSyncService::setPairInclude(const QString& id, const QString& text
     return applyFilters(id, parseSyncIncludeList(text), std::nullopt);
 }
 
+QString FolderSyncService::updatePairTarget(const QString& id, const QString& name, const QString& local,
+                                            const QString& remote, const QString& serial)
+{
+    if (serial.trimmed().isEmpty()) {
+        return tr("no phone is chosen");
+    }
+    const std::optional<QString> localRoot = cleanSyncLocalRoot(local);
+    if (!localRoot) {
+        return tr("the local folder is not a full path");
+    }
+    std::error_code error;
+    if (!std::filesystem::is_directory(std::filesystem::path(localRoot->toStdWString()), error)) {
+        return tr("the local folder does not exist");
+    }
+    const std::optional<QString> remoteRoot = cleanSyncRemoteRoot(remote);
+    if (!remoteRoot) {
+        return tr("the phone folder must be under /sdcard");
+    }
+    QString label = name.trimmed();
+    if (label.isEmpty()) {
+        label = QDir(*localRoot).dirName();
+    }
+
+    bool moved = false;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto found = std::find_if(m_config.pairs.begin(), m_config.pairs.end(),
+                                        [&id](const SyncPair& each) { return each.id == id; });
+        if (found == m_config.pairs.end()) {
+            return tr("that pair is not in the list");
+        }
+        // Another pair already keeping these two folders in step would run the same files twice and
+        // fight over the same trash folder, so the same check as adding one applies here too.
+        for (const SyncPair& pair : m_config.pairs) {
+            if (pair.id != id && pair.serial == serial && pair.local == *localRoot &&
+                pair.remote == *remoteRoot) {
+                return tr("this pair is already set up");
+            }
+        }
+        moved = found->local != *localRoot || found->remote != *remoteRoot;
+        found->name = label;
+        found->serial = serial;
+        found->local = *localRoot;
+        found->remote = *remoteRoot;
+    }
+    // The baseline describes the two folders this pair used to keep in step. Carried over to a new
+    // folder it would read as "everything on that side was deleted", and the first run would then
+    // delete the very files the user just pointed the pair at.
+    if (moved) {
+        std::error_code ignored;
+        std::filesystem::remove(stateFile(id), ignored);
+    }
+    storeConfig();
+    emit pairsChanged();
+    rebuildPreviewIfOpen(id);
+    return {};
+}
+
+QString FolderSyncService::duplicatePair(const QString& id)
+{
+    QString copyId;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto found = std::find_if(m_config.pairs.begin(), m_config.pairs.end(),
+                                        [&id](const SyncPair& each) { return each.id == id; });
+        if (found == m_config.pairs.end()) {
+            return {};
+        }
+        SyncPair copy = copiedSyncPair(*found, QUuid::createUuid().toString(QUuid::WithoutBraces),
+                                       tr("(copy)"));
+        copyId = copy.id;
+        m_config.pairs.push_back(std::move(copy));
+    }
+    storeConfig();
+    emit pairsChanged();
+    return copyId;
+}
+
+QString FolderSyncService::queueClock(const QString& serial, Job::ClockWork work)
+{
+    const QString phone = serial.trimmed();
+    if (phone.isEmpty()) {
+        return tr("no phone is chosen");
+    }
+    {
+        std::lock_guard lock(m_mutex);
+        if (!m_runningId.isEmpty()) {
+            return tr("wait for the run that is already going");
+        }
+    }
+    Job job;
+    job.id = phone;
+    job.serial = phone;
+    job.clockOnly = true;
+    job.clock = work;
+    push(std::move(job));
+    return {};
+}
+
+QString FolderSyncService::checkClock(const QString& serial)
+{
+    return queueClock(serial, Job::ClockWork::Read);
+}
+
+QString FolderSyncService::correctPhoneClock(const QString& serial)
+{
+    return queueClock(serial, Job::ClockWork::Target);
+}
+
+QString FolderSyncService::correctLocalClock(const QString& serial)
+{
+    return queueClock(serial, Job::ClockWork::Source);
+}
+
 void FolderSyncService::storeConfig()
 {
     FolderSyncConfig snapshot;
@@ -720,7 +912,7 @@ void FolderSyncService::push(Job job)
         // one already queued. A comparison names a file, so it is never a duplicate of a run, and a
         // run carrying decisions is kept even when a plain run is queued, because dropping it would
         // quietly throw the user's choices away.
-        if (!job.planOnly && job.rel.isEmpty() && job.choices.empty()) {
+        if (!job.planOnly && !job.clockOnly && job.rel.isEmpty() && job.choices.empty()) {
             if (id == m_runningId) {
                 return;
             }
@@ -845,6 +1037,10 @@ void FolderSyncService::work(std::stop_token alive)
 
 void FolderSyncService::runJob(const Job& job)
 {
+    if (job.clockOnly) {
+        clockOnWorker(job);
+        return;
+    }
     if (job.planOnly) {
         previewPairOnWorker(job);
         return;
@@ -923,9 +1119,9 @@ void FolderSyncService::runPair(const Job& job)
         if (problem.isEmpty()) {
             QString baselineProblem;
             FolderSyncState baseline = loadFolderSyncState(stateFile(pair.id), &baselineProblem);
-            const std::vector<SyncStep> planned = planFolderSync(pair, baselineLocalTree(baseline),
-                                                                 baselineRemoteTree(baseline), local.tree,
-                                                                 remote.tree);
+            const std::vector<SyncStep> planned = planFolderSync(
+                pair, baselineLocalTree(baseline), baselineRemoteTree(baseline), local.tree, remote.tree,
+                SyncPlanOptions{.mtimeSlack = tuning.mtimeSlack});
             // The decisions made on the preview screen come first; without a preview this is the
             // plan unchanged.
             const std::vector<SyncStep> steps =
@@ -960,7 +1156,8 @@ void FolderSyncService::runPair(const Job& job)
 
             // The baseline records what both sides hold now, not what they held before: the next run
             // compares against the agreement, and only the kind of action says which side wrote it.
-            const std::int64_t now = QDateTime::currentSecsSinceEpoch();            for (const SyncRunItem& item : result.items) {
+            const std::int64_t now = QDateTime::currentSecsSinceEpoch();
+            for (const SyncRunItem& item : result.items) {
                 if (item.outcome != SyncOutcome::Done) {
                     continue;
                 }
@@ -1052,6 +1249,7 @@ void FolderSyncService::runPair(const Job& job)
 void FolderSyncService::previewPairOnWorker(const Job& job)
 {
     SyncPair pair;
+    SyncTuning tuning;
     {
         std::lock_guard lock(m_mutex);
         const auto found = std::find_if(m_config.pairs.begin(), m_config.pairs.end(),
@@ -1060,6 +1258,9 @@ void FolderSyncService::previewPairOnWorker(const Job& job)
             return;
         }
         pair = *found;
+        // The preview has to read the times the run will read, otherwise it shows a conflict the run
+        // then decides differently.
+        tuning = m_config.tuning;
     }
 
     QVariantMap out;
@@ -1091,9 +1292,9 @@ void FolderSyncService::previewPairOnWorker(const Job& job)
         if (problem.isEmpty()) {
             QString baselineProblem;
             const FolderSyncState baseline = loadFolderSyncState(stateFile(pair.id), &baselineProblem);
-            const std::vector<SyncStep> steps = planFolderSync(pair, baselineLocalTree(baseline),
-                                                               baselineRemoteTree(baseline), local.tree,
-                                                               remote.tree);
+            const std::vector<SyncStep> steps = planFolderSync(
+                pair, baselineLocalTree(baseline), baselineRemoteTree(baseline), local.tree, remote.tree,
+                SyncPlanOptions{.mtimeSlack = tuning.mtimeSlack});
             int onlyLocal = 0;
             int onlyRemote = 0;
             int conflicts = 0;
@@ -1184,6 +1385,83 @@ void FolderSyncService::previewPairOnWorker(const Job& job)
             emit previewChanged();
         },
         Qt::QueuedConnection);
+}
+
+std::int64_t FolderSyncService::readPhoneClock(const QString& serial, std::int64_t* referenceMs,
+                                               QString* problem)
+{
+    // Both ends of the round trip are read here, not before and after the whole job: the answer is
+    // only comparable to this computer's clock at the moment the phone was asked.
+    const std::int64_t before = QDateTime::currentMSecsSinceEpoch();
+    const adb::AdbResult<adb::ShellResult> answer =
+        m_adb.shell(serial.toStdString(), "date +%s");
+    const std::int64_t after = QDateTime::currentMSecsSinceEpoch();
+    *referenceMs = clockReferenceMs(before, after);
+    if (!answer) {
+        *problem = tr("the phone did not answer");
+        return 0;
+    }
+    const QString out = QString::fromStdString(answer->out);
+    const std::int64_t seconds = parseClockSeconds(out);
+    if (answer->exitCode != 0 || seconds == 0) {
+        const QString said = QString::fromStdString(answer->err).trimmed();
+        *problem = said.isEmpty() ? tr("this phone does not report its clock") : said;
+        return 0;
+    }
+    return seconds;
+}
+
+void FolderSyncService::clockOnWorker(const Job& job)
+{
+    QVariantMap out;
+    out.insert(QStringLiteral("serial"), job.serial);
+
+    std::int64_t reference = 0;
+    QString problem;
+    std::int64_t phoneSeconds = readPhoneClock(job.serial, &reference, &problem);
+
+    if (problem.isEmpty() && job.clock == Job::ClockWork::Target) {
+        // The phone is set to this computer's clock as it is at the moment of writing, not to the
+        // reading: a second or two goes by between asking and answering, and carrying that over would
+        // bake the round trip into the phone's clock.
+        const QString wrote = setPhoneClock(m_adb, job.serial, QDateTime::currentMSecsSinceEpoch());
+        if (!wrote.isEmpty()) {
+            problem = wrote;
+        } else {
+            phoneSeconds = readPhoneClock(job.serial, &reference, &problem);
+        }
+    } else if (problem.isEmpty() && job.clock == Job::ClockWork::Source) {
+        // The other direction: the phone's reading is carried forward to now, because a second has
+        // passed since it was taken, then written to this computer.
+        const std::int64_t now = QDateTime::currentMSecsSinceEpoch();
+        const std::int64_t target = phoneSeconds * 1000 + (now - reference);
+        QString why;
+        if (!setSystemClock(target, &why)) {
+            problem = why;
+        } else {
+            phoneSeconds = readPhoneClock(job.serial, &reference, &problem);
+        }
+    }
+
+    int slack = kSyncMtimeSlack;
+    {
+        std::lock_guard lock(m_mutex);
+        slack = m_config.tuning.mtimeSlack;
+    }
+    const std::int64_t localMs = problem.isEmpty() ? reference : 0;
+    const std::int64_t phoneMs = problem.isEmpty() ? phoneSeconds * 1000 : 0;
+    const std::int64_t offsetMs = phoneMs - localMs;
+    out.insert(QStringLiteral("checked"), problem.isEmpty());
+    out.insert(QStringLiteral("problem"), problem);
+    out.insert(QStringLiteral("localMs"), static_cast<qint64>(localMs));
+    out.insert(QStringLiteral("phoneMs"), static_cast<qint64>(phoneMs));
+    out.insert(QStringLiteral("offsetMs"), static_cast<qint64>(offsetMs));
+    out.insert(QStringLiteral("drift"), static_cast<int>((offsetMs + (offsetMs < 0 ? -500 : 500)) / 1000));
+    out.insert(QStringLiteral("matters"), problem.isEmpty() && clockDriftMatters(offsetMs, slack));
+    out.insert(QStringLiteral("slack"), slack);
+
+    QMetaObject::invokeMethod(
+        this, [this, out] { m_clock = out; emit clockChanged(); }, Qt::QueuedConnection);
 }
 
 void FolderSyncService::compareOnWorker(const Job& job)

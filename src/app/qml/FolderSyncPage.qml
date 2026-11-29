@@ -39,6 +39,72 @@ Item {
         return value !== undefined ? value : fallback
     }
 
+    readonly property string detailSerial: page.pairField(page.detailId, "serial", "")
+
+    // The clock reading only speaks for the phone it was taken from, so a pair of another phone
+    // shows nothing rather than a number about somebody else's device.
+    function clockFor(id) {
+        const reading = FolderSync.clock
+        if (reading.checked === undefined || reading.serial !== page.pairField(id, "serial", ""))
+            return null
+        return reading
+    }
+
+    function durationText(seconds) {
+        if (seconds < 60)
+            return qsTr("%1 s").arg(seconds)
+        const minutes = Math.round(seconds / 60)
+        if (minutes < 60)
+            return qsTr("%1 min").arg(minutes)
+        return qsTr("%1 h").arg(Math.round(minutes / 60))
+    }
+
+    function clockText(id) {
+        const reading = page.clockFor(id)
+        if (reading === null)
+            return qsTr("The clocks have not been compared yet")
+        if (!reading.checked)
+            return reading.problem
+        const drift = Math.abs(reading.drift)
+        if (drift === 0)
+            return qsTr("The two clocks agree to the second")
+        return reading.drift > 0
+                ? qsTr("The phone is %1 ahead of this computer").arg(page.durationText(drift))
+                : qsTr("The phone is %1 behind this computer").arg(page.durationText(drift))
+    }
+
+    function checkClock(id) {
+        const problem = FolderSync.checkClock(page.pairField(id, "serial", ""))
+        if (problem !== "")
+            page.toast(problem, "warn")
+    }
+
+    function fixPhoneClock(id) {
+        const problem = FolderSync.correctPhoneClock(page.pairField(id, "serial", ""))
+        if (problem !== "")
+            page.toast(problem, "warn")
+        else
+            page.checkClock(id)
+    }
+
+    function fixLocalClock(id) {
+        const problem = FolderSync.correctLocalClock(page.pairField(id, "serial", ""))
+        if (problem !== "")
+            page.toast(problem, "warn")
+    }
+
+    function duplicatePair(id) {
+        const copy = FolderSync.duplicatePair(id)
+        if (copy === "") {
+            page.toast(qsTr("That pair could not be copied"), "warn")
+            return
+        }
+        page.detailId = copy
+        FolderSync.showLastReport(copy)
+        page.refreshHistory()
+        page.toast(qsTr("Copied, switched off. Point it somewhere and switch it on."), "ok")
+    }
+
     // The stored names are the ones in folder-sync.json; these are the ones a person reads. Index 0
     // of each list is the default, so an unknown value from a hand-edited file lands on it.
     readonly property var directionNames: ["two-way", "up", "down"]
@@ -431,16 +497,32 @@ Item {
                     anchors.margins: Theme.space.lg
                     spacing: Theme.space.md
 
-                    Text {
+                    RowLayout {
                         Layout.fillWidth: true
-                        textFormat: Text.PlainText
-                        text: {
-                            const index = page.indexOf(page.detailId)
-                            return index >= 0 ? page.rows[index].name : qsTr("Details")
+                        spacing: Theme.space.sm
+
+                        Text {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: {
+                                const index = page.indexOf(page.detailId)
+                                return index >= 0 ? page.rows[index].name : qsTr("Details")
+                            }
+                            color: Theme.colors.textPrimary
+                            font.pixelSize: Theme.type.subtitle.size
+                            font.weight: Theme.type.subtitle.weight
+                            elide: Text.ElideRight
                         }
-                        color: Theme.colors.textPrimary
-                        font.pixelSize: Theme.type.subtitle.size
-                        font.weight: Theme.type.subtitle.weight
+
+                        Button {
+                            objectName: "syncPairChange"
+                            text: qsTr("Change…")
+                            iconName: "pencil"
+                            enabled: page.indexOf(page.detailId) >= 0 && !FolderSync.running
+                            toolTip: qsTr("Change the name, either folder or the phone; the rest of "
+                                          + "the pair stays as it is")
+                            onClicked: addDialog.startEditing(page.detailId)
+                        }
                     }
 
                     Text {
@@ -456,6 +538,97 @@ Item {
                         color: Theme.colors.textSecondary
                         font.pixelSize: Theme.type.caption.size
                         elide: Text.ElideMiddle
+                    }
+
+                    // A phone whose clock is off makes every fresh copy look changed, because "the
+                    // same file" is decided by its time. Reading both clocks side by side is the only
+                    // way to tell that apart from a real change, and either side can be corrected
+                    // from the other.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.space.sm
+                        visible: page.indexOf(page.detailId) >= 0
+
+                        Text {
+                            Layout.minimumWidth: 0
+                            textFormat: Text.PlainText
+                            text: qsTr("Phone clock")
+                            color: Theme.colors.textTertiary
+                            font.pixelSize: Theme.type.micro.size
+                            elide: Text.ElideRight
+                        }
+
+                        Button {
+                            objectName: "syncClockCompare"
+                            text: qsTr("Compare")
+                            iconName: "refresh-cw"
+                            enabled: !FolderSync.running && page.detailSerial !== ""
+                            toolTip: qsTr("Read both clocks and say how far apart they are")
+                            onClicked: page.checkClock(page.detailId)
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: page.clockText(page.detailId)
+                            color: {
+                                const reading = page.clockFor(page.detailId)
+                                if (reading === null)
+                                    return Theme.colors.textTertiary
+                                if (!reading.checked || reading.matters)
+                                    return Theme.colors.warningText
+                                return Theme.colors.textSecondary
+                            }
+                            font.pixelSize: Theme.type.caption.size
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.space.sm
+                        visible: {
+                            const reading = page.clockFor(page.detailId)
+                            return reading !== null && reading.checked && reading.drift !== 0
+                        }
+
+                        Button {
+                            objectName: "syncClockPhoneFromLocal"
+                            text: qsTr("Use this computer's time")
+                            enabled: !FolderSync.running
+                            toolTip: qsTr("Set the phone's clock to this computer's")
+                            onClicked: page.fixPhoneClock(page.detailId)
+                        }
+
+                        Button {
+                            objectName: "syncClockLocalFromPhone"
+                            text: qsTr("Use the phone's time")
+                            enabled: !FolderSync.running
+                            toolTip: qsTr("Set this computer's clock to the phone's; Windows only "
+                                          + "allows that for an administrator")
+                            onClicked: page.fixLocalClock(page.detailId)
+                        }
+
+                        Item {
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        visible: {
+                            const reading = page.clockFor(page.detailId)
+                            return reading !== null && reading.matters
+                        }
+                        text: qsTr("That is wider than the %1 s tolerance, so a file copied between "
+                                   + "them would look changed on every run until one of the clocks "
+                                   + "is put right.")
+                                  .arg(page.clockFor(page.detailId) !== null
+                                       ? page.clockFor(page.detailId).slack : 2)
+                        color: Theme.colors.warningText
+                        font.pixelSize: Theme.type.micro.size
+                        wrapMode: Text.WordWrap
                     }
 
                     // How far this pair is allowed to bend. Both are stored as soon as they are
@@ -870,6 +1043,16 @@ Item {
                         }
 
                         Button {
+                            objectName: "duplicatePairButton"
+                            text: qsTr("Copy")
+                            iconName: "copy"
+                            enabled: page.indexOf(page.detailId) >= 0 && !FolderSync.running
+                            toolTip: qsTr("Start a second pair from this one, with the same settings "
+                                          + "and another pair of folders")
+                            onClicked: page.duplicatePair(page.detailId)
+                        }
+
+                        Button {
                             objectName: "removePairButton"
                             text: qsTr("Remove")
                             iconName: "trash-2"
@@ -914,7 +1097,8 @@ Item {
                 value: FolderSync.tuning.keepReports
                 Accessible.name: qsTr("Reports kept for each pair")
                 onSubmitted: value => FolderSync.setTuning(value, FolderSync.tuning.lockRetries,
-                                                           FolderSync.tuning.quarantineDays)
+                                                           FolderSync.tuning.quarantineDays,
+                                                           FolderSync.tuning.mtimeSlack)
             }
 
             Text {
@@ -945,7 +1129,41 @@ Item {
                 word: value === 0 ? qsTr("Once, no waiting") : ""
                 Accessible.name: qsTr("Tries before a file open elsewhere is skipped")
                 onSubmitted: value => FolderSync.setTuning(FolderSync.tuning.keepReports, value,
-                                                           FolderSync.tuning.quarantineDays)
+                                                           FolderSync.tuning.quarantineDays,
+                                                           FolderSync.tuning.mtimeSlack)
+            }
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("Seconds apart that still mean the same file")
+                color: Theme.colors.textSecondary
+                font.pixelSize: Theme.type.caption.size
+            }
+
+            NumberField {
+                objectName: "syncMtimeSlack"
+                width: parent.width
+                numbers: NumberScale {
+                    minimum: 0
+                    maximum: FolderSync.tuning.mostMtimeSlack
+                }
+                value: FolderSync.tuning.mtimeSlack
+                Accessible.name: qsTr("Seconds apart that still mean the same file")
+                onSubmitted: value => FolderSync.setTuning(FolderSync.tuning.keepReports,
+                                                           FolderSync.tuning.lockRetries,
+                                                           FolderSync.tuning.quarantineDays, value)
+            }
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("Two copies whose times are this close count as one file. adb keeps "
+                           + "whole seconds, so two is the smallest value that does not make every "
+                           + "fresh copy look changed.")
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.micro.size
+                wrapMode: Text.WordWrap
             }
 
             Text {
@@ -967,7 +1185,8 @@ Item {
                 word: value === 0 ? qsTr("Keep until removed by hand") : ""
                 Accessible.name: qsTr("Days the quarantine keeps deleted files")
                 onSubmitted: value => FolderSync.setTuning(FolderSync.tuning.keepReports,
-                                                           FolderSync.tuning.lockRetries, value)
+                                                           FolderSync.tuning.lockRetries, value,
+                                                           FolderSync.tuning.mtimeSlack)
             }
 
             Text {
@@ -1041,7 +1260,7 @@ Item {
 
         onAdded: function (message) {
             if (message === "")
-                page.toast(qsTr("Pair added"), "ok")
+                page.toast(addDialog.editing ? qsTr("Pair changed") : qsTr("Pair added"), "ok")
             else
                 page.toast(message, "warn")
         }

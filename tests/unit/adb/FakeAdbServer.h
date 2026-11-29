@@ -212,6 +212,15 @@ public:
         m_nodes[path].reportedSize = size;
     }
 
+    // Makes every shell command that mentions `path` fail with `message`, the way a ROM answers a
+    // write inside Android/data. Enough to drive the "this phone does not let adb write" path without
+    // a real phone.
+    void refuseWrites(const std::string& path, std::string message)
+    {
+        const std::lock_guard lock(m_mutex);
+        m_refused.push_back({path, std::move(message)});
+    }
+
     [[nodiscard]] std::optional<Node> node(const std::string& path) const
     {
         const std::lock_guard lock(m_mutex);
@@ -572,6 +581,11 @@ private:
     {
         const std::vector<std::string> args = words(command);
         const std::lock_guard lock(m_mutex);
+        for (const auto& [path, message] : m_refused) {
+            if (command.find(path) != std::string::npos) {
+                return {1, message};
+            }
+        }
         if (args.size() >= 2 && args[0] == "rm" && args[1] == "-rf") {
             for (std::size_t i = 2; i < args.size(); ++i) {
                 std::erase_if(m_nodes, [&](const auto& entry) {
@@ -641,6 +655,7 @@ private:
     std::string m_features;
     bool m_stall = false;
     std::map<std::string, Node> m_nodes;
+    std::vector<std::pair<std::string, std::string>> m_refused;
     std::vector<std::string> m_requests;
     std::vector<std::string> m_commands;
     std::vector<std::uint32_t> m_sentChunks;

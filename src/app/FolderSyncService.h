@@ -50,6 +50,11 @@ class FolderSyncService : public QObject
     Q_PROPERTY(QVariantMap preview READ preview NOTIFY previewChanged FINAL)
     // The comparison program the user pointed at, or empty when none is set.
     Q_PROPERTY(QString compareTool READ compareTool NOTIFY compareToolChanged FINAL)
+    // The phone's clock against this computer's: `checked`, `serial`, `localMs`, `phoneMs`,
+    // `offsetMs` (positive means the phone is ahead), `drift` (seconds, rounded), `matters` (whether
+    // the drift is wider than the tolerance the comparison uses) and `problem`. Empty until a phone's
+    // clock is read, and cleared again when the reading is no longer about the phone on screen.
+    Q_PROPERTY(QVariantMap clock READ clock NOTIFY clockChanged FINAL)
 
 public:
     explicit FolderSyncService(QObject* parent = nullptr);
@@ -72,6 +77,7 @@ public:
     [[nodiscard]] QVariantMap tuning() const;
     [[nodiscard]] QVariantMap preview() const;
     [[nodiscard]] QString compareTool() const;
+    [[nodiscard]] QVariantMap clock() const;
 
     // Reads folder-sync.json again. Called once by the page and after any change from here.
     Q_INVOKABLE void reload();
@@ -100,6 +106,29 @@ public:
     // than a blank that could later be mistaken for "nothing".
     Q_INVOKABLE QString setPairInclude(const QString& id, const QString& text);
 
+    // Where a pair points: its name, both folders and the phone. Everything else about the pair --
+    // direction, policies, filters, whether it is switched on -- is left exactly as it was, which is
+    // what makes re-pointing a pair cheaper than removing it and adding it again. Moving either folder
+    // starts the pair over: the baseline recorded against the old folder would otherwise read as a
+    // folder-wide deletion on the next run.
+    Q_INVOKABLE QString updatePairTarget(const QString& id, const QString& name, const QString& local,
+                                         const QString& remote, const QString& serial);
+    // A copy of the pair under its own id, switched off so nothing runs twice by accident, and with a
+    // name that can be told apart in the list. Returns the new id, or empty when there was nothing to
+    // copy.
+    Q_INVOKABLE QString duplicatePair(const QString& id);
+
+    // Reads the phone's clock against this computer's; the answer arrives in `clock`, and the return
+    // value is only why nothing could be read. Queued like a run, because it is one more adb round
+    // trip and must not overtake the one that is going.
+    Q_INVOKABLE QString checkClock(const QString& serial);
+    // Sets one side's clock to the other's. Empty when it was set -- and the reading is taken again
+    // afterwards, because "the command said ok" is not a clock that is right. A phone that refuses
+    // (no SET_TIME, an old ROM that spells it differently) says so; this computer needs to run as
+    // administrator to set its own clock and says that too, rather than pretending.
+    Q_INVOKABLE QString correctPhoneClock(const QString& serial);
+    Q_INVOKABLE QString correctLocalClock(const QString& serial);
+
     // Empty when the pair was queued, otherwise why nothing will run. The page shows that line,
     // because "I clicked Sync and nothing happened" is the worst possible answer.
     //
@@ -124,7 +153,7 @@ public:
     Q_INVOKABLE bool openReport(const QString& pairId, const QString& name);
     // Empty when the values were stored, otherwise why not. Out-of-range values are pulled back into
     // range rather than refused; the caller reads `tuning` back to show what was actually stored.
-    Q_INVOKABLE QString setTuning(int keepReports, int lockRetries, int quarantineDays);
+    Q_INVOKABLE QString setTuning(int keepReports, int lockRetries, int quarantineDays, int mtimeSlack);
 
     // Reads both folders and fills `preview` with the actions a run would take. Nothing is copied or
     // removed: the preview is the "what would happen" screen, and the run that follows it carries the
@@ -147,6 +176,7 @@ signals:
     void tuningChanged();
     void previewChanged();
     void compareToolChanged();
+    void clockChanged();
     // Why a comparison could not be opened; empty never arrives.
     void compareProblem(const QString& problem);
 
@@ -156,8 +186,13 @@ private:
     struct Job {
         QString id;
         QString rel;         // a comparison names the file it opens
+        QString serial;      // a clock reading names the phone, not a pair
         SyncChoices choices; // a run that came from the preview carries the decisions made there
         bool planOnly = false;
+        bool clockOnly = false;
+        // Empty reads the clock; `Target` writes the phone's clock from this computer's, `Source`
+        // writes this computer's from the phone's.
+        enum class ClockWork : std::uint8_t { Read, Target, Source } clock = ClockWork::Read;
     };
 
     void work(std::stop_token alive);
@@ -165,6 +200,14 @@ private:
     void runPair(const Job& job);
     void previewPairOnWorker(const Job& job);
     void compareOnWorker(const Job& job);
+    void clockOnWorker(const Job& job);
+    // Queues one clock reading (or one clock write) for the worker; the shared front of the three
+    // public entry points, which differ only in what the worker is asked to do.
+    [[nodiscard]] QString queueClock(const QString& serial, Job::ClockWork work);
+    // Reads the phone's clock and hands the answer to the main thread. Zero seconds means the phone
+    // did not answer, and `problem` says what it said instead.
+    [[nodiscard]] std::int64_t readPhoneClock(const QString& serial, std::int64_t* referenceMs,
+                                              QString* problem);
     void enqueue(const QStringList& ids);
     void push(Job job);
     // A preview left open was built from the pair as it was; once something it reads changes, reading
@@ -196,6 +239,7 @@ private:
     // the event loop.
     QVariantMap m_lastReport;
     QVariantMap m_preview;
+    QVariantMap m_clock;
 
     static inline FolderSyncService* s_instance = nullptr;
 };

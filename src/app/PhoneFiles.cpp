@@ -1196,17 +1196,24 @@ void PhoneFiles::operate(std::function<adb::AdbResult<void>(const AdbFileBackend
     ++m_busy;
     emit stateChanged();
     const QString serial = m_serial;
-    post([this, serial, operation = std::move(operation), success, failure = std::move(failure),
+    const QString folder = m_folder;
+    post([this, serial, folder, operation = std::move(operation), success, failure = std::move(failure),
           done = std::move(done)] {
         const adb::AdbResult<void> result = operation(m_backend, serial.toStdString());
         const bool ok = result.has_value();
-        const QString text = ok ? success : failure(QString::fromStdString(result.error().message));
+        const QString detail = ok ? QString() : QString::fromStdString(result.error().message);
+        const QString text = ok ? success : failure(detail);
+        // A refusal inside Android/data or Android/obb is the ROM's doing rather than the file's, and
+        // it is the same verdict a refused listing uses: the folder is remembered as blocked, so the
+        // banner that explains it comes up instead of one toast that scrolls away.
+        const bool refused = !ok && closedAfterWrite(folder, detail);
         QMetaObject::invokeMethod(
-            this, [this, serial, ok, text, done] { operated(serial, ok, text, done); }, Qt::QueuedConnection);
+            this, [this, serial, ok, text, refused, done] { operated(serial, ok, text, refused, done); },
+            Qt::QueuedConnection);
     });
 }
 
-void PhoneFiles::operated(const QString& serial, bool ok, const QString& text,
+void PhoneFiles::operated(const QString& serial, bool ok, const QString& text, bool refused,
                           const std::function<void(bool)>& done)
 {
     m_busy = std::max(0, m_busy - 1);
@@ -1215,6 +1222,9 @@ void PhoneFiles::operated(const QString& serial, bool ok, const QString& text,
     }
     if (serial == m_serial && !m_serial.isEmpty()) {
         emit notice(text, ok ? QStringLiteral("ok") : QStringLiteral("bad"));
+        if (refused) {
+            rememberAccess(FolderAccess::Blocked);
+        }
         list(false);
     }
     if (done) {

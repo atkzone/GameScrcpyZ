@@ -359,7 +359,8 @@ private:
     void operate(std::function<adb::AdbResult<void>(const AdbFileBackend&, const std::string&)> operation,
                  const QString& success, std::function<QString(const QString&)> failure,
                  std::function<void(bool)> done = {});
-    void operated(const QString& serial, bool ok, const QString& text, const std::function<void(bool)>& done);
+    void operated(const QString& serial, bool ok, const QString& text, bool refused,
+                  const std::function<void(bool)>& done);
     // Why a folder could not be read, in the user's words, or empty when there is nothing worth
     // saying beyond the generic problem line.
     [[nodiscard]] QString accessHint(FolderAccess access) const;

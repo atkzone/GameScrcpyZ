@@ -819,3 +819,35 @@ TEST_CASE("the run refuses exactly what the menu does not offer")
     CHECK(pushedHere->action == SyncAction::Push);
     CHECK(pushedHere->reason == SyncReason::Chosen);
 }
+
+TEST_CASE("how far two times may drift before a file counts as changed is the pair's setting")
+{
+    // One side was copied four seconds later than the other. With the default tolerance of two
+    // seconds that is a change; with five it is the same file. The setting is only worth storing if
+    // it reaches this decision, which is what this test pins down.
+    const SyncPair pair = pairOf();
+    const SyncTree baseLocal{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree baseRemote{{QStringLiteral("a.png"), file(10, 100)}};
+    const SyncTree local{{QStringLiteral("a.png"), file(10, 104)}};
+    const SyncTree remote{{QStringLiteral("a.png"), file(10, 100)}};
+
+    const std::vector<SyncStep> tight =
+        planFolderSync(pair, baseLocal, baseRemote, local, remote, SyncPlanOptions{.mtimeSlack = 2});
+    REQUIRE(tight.size() == 1);
+    CHECK(tight.front().action == SyncAction::Push);
+    CHECK(tight.front().reason == SyncReason::ChangedLocal);
+
+    const std::vector<SyncStep> loose =
+        planFolderSync(pair, baseLocal, baseRemote, local, remote, SyncPlanOptions{.mtimeSlack = 5});
+    REQUIRE(loose.size() == 1);
+    CHECK(loose.front().action == SyncAction::None);
+    CHECK(loose.front().reason == SyncReason::Unchanged);
+
+    // Zero is a legitimate setting: only the very same second counts as the same file, so a one
+    // second difference is already a change.
+    const SyncTree close{{QStringLiteral("a.png"), file(10, 101)}};
+    const std::vector<SyncStep> exact =
+        planFolderSync(pair, baseLocal, baseRemote, close, remote, SyncPlanOptions{.mtimeSlack = 0});
+    REQUIRE(exact.size() == 1);
+    CHECK(exact.front().action == SyncAction::Push);
+}

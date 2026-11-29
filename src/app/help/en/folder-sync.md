@@ -8,7 +8,7 @@ Choose "Add pair" at the top right, then:
 
 - **Phone**: only phones that are already connected are listed, and a pair belongs to one phone.
 - **Folder on this computer**: choose a folder here.
-- **Folder on the phone**: type the path, such as `/sdcard/DCIM/Screenshots`. It has to be under `/sdcard`.
+- **Folder on the phone**: choose it by browsing the phone; it has to be under `/sdcard`, and the browser opens at `/sdcard/DCIM`.
 - **Name**: optional; the folder's own name is used when left empty.
 
 The same phone with the same two folders is not added twice.
@@ -16,6 +16,13 @@ The same phone with the same two folders is not added twice.
 You can also start from the files page: browse into the folder on the phone and choose
 "Sync this folder…" from the "⋯" menu. The phone and its folder are filled in already; the only
 question left is which folder here to keep in step with.
+
+## Changing a pair, or copying one
+
+Two buttons sit at the top right of a pair's details:
+
+- **Change…** opens the same dialog as adding a pair, already filled in: the name, either folder, or another phone. **Everything else stays put** -- direction, conflict rule, delete rule, the exclude and include lists, and keeping times and permissions. Changing a folder clears this pair's old baseline, so the next run compares the new folder in full instead of reading it as "the other side deleted everything".
+- **Copy** makes a second pair from this one, settings and all, switched off. Handy for "same phone, same rules, another folder" without filling the dialog in again. The copy has its own id and history; changing it leaves the original alone.
 
 ## The plan comes first
 
@@ -55,15 +62,29 @@ an earlier run. The last twenty are kept; the options at the top right change th
 
 ## Options
 
-The gear at the top right holds three numbers, all of them taking effect at once:
+The gear at the top right holds four numbers, all of them taking effect at once:
 
 | Option | Default | What it does |
 |---|---|---|
 | Reports kept for each pair | 20 | Older reports are deleted after the next sync, newest kept. |
 | Tries before a file open elsewhere is skipped | 3 | The wait doubles each time, starting at 0.2 seconds. "Once, no waiting" reports the file as locked at once. |
 | Days the quarantine keeps deleted files | Until removed by hand | With a number set, every sync also clears the days that fell out of the window. |
+| Seconds apart that still mean the same file | 2 | Times within this many seconds count as unchanged (0 to 60). |
 
 Both sides are cleaned: after every run the days outside the window go from this computer's quarantine and from the phone's. The report says how many day folders went from the phone, and why when one of them refused.
+
+## The two clocks
+
+Sync decides "changed" from the modified time and the size, so whatever the two clocks disagree by, that much is added to the question "is this the same file?". When the phone is minutes off, every run keeps re-copying the same handful of files -- sync is not broken, the times simply do not line up.
+
+A pair's details have a "Phone clock" row:
+
+- **Compare** reads this computer's time and that phone's right now and says the answer: "the two clocks agree to the second", "the phone is 3 min ahead of this computer", "the phone is 47 s behind this computer". It reads the phone's time before and after talking to adb and takes the midpoint, so adb's own delay is not counted as drift.
+- When the gap is wider than the tolerance above, two buttons appear and you choose which side to correct:
+  - **Use this computer's time** sets the phone's clock from this one (through `cmd alarm set-time`; the phone has to allow adb to set the time, which most do).
+  - **Use the phone's time** sets this computer's clock from the phone. Windows only allows an administrator to do that; without one it says "only an administrator may set this computer's clock" and leaves the time alone.
+
+The reading belongs to one phone: point the pair at another phone and the row says it has not been compared yet rather than showing a number about the previous one. After a correction it compares again, so you can see that it took.
 
 ## Conflicts
 
@@ -88,7 +109,7 @@ Empty it yourself once you are sure. Nothing is deleted automatically unless a n
 ## What gets synced
 
 - Everything, by default. The `.gamescrcpy-sync` folder is always left out, so the quarantine and the lock never sync.
-- Only size and modified time are compared, with a two-second slack, and file contents are never read; that keeps a scan of large files quick.
+- Only size and modified time are compared, with the slack set in the options (two seconds by default), and file contents are never read; that keeps a scan of large files quick.
 - A folder is followed 32 levels down and up to 200,000 entries; past that it stops and says so rather than grinding on.
 - Permissions and modified times travel with the file. A failed attribute is noted and does not count as a failed file.
 

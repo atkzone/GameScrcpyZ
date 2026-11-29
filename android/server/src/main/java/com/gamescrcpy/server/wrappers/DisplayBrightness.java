@@ -11,10 +11,20 @@ import java.lang.reflect.Method;
 // is a swipe that does nothing, a Home that needs pressing twice and a Recents that opens the last
 // app on the second press. Darkening the backlight leaves the display powered, so every event takes
 // the path it takes with the screen on.
+//
+// A backlight of exactly zero is the one value that must never be sent: zero nits is how the
+// compositor spells "this display is off", and a display it considers off is not composed at all --
+// the mirrored picture then stays on the last frame while the phone itself keeps working (OnePlus 15
+// / ColorOS 17, 2026-11-29). `DARKEST` is therefore the floor, roughly the bottom of the brightness
+// slider, which is a barely lit panel rather than a dark one, but the one that keeps frames coming.
 public final class DisplayBrightness {
 
     // -1 hands the backlight back to the system's own policy, whatever it was before.
     private static final float RESTORE = -1f;
+
+    // The bottom of the brightness scale on an OLED phone: dim enough to be unreadable in a lit room,
+    // still above the value that means "off" to SurfaceFlinger.
+    static final float DARKEST = 0.02f;
 
     private final Method setDisplayBrightness;
     private final DisplayTokens.Tokens tokens;
@@ -37,11 +47,20 @@ public final class DisplayBrightness {
         }
     }
 
-    // 0 is dark, -1 gives the backlight back. Anything else is clamped into the range a display
-    // accepts; the system's own scale is 0 to 1.
+    // 0 asks for the darkest picture the panel can show, -1 gives the backlight back. Anything else
+    // is clamped into the range a display accepts; the system's own scale is 0 to 1. The single place
+    // that decides how dark "dark" may be, so no caller can freeze the mirror by asking for nothing.
+    static float clamp(float value) {
+        if (value < 0f) {
+            return RESTORE;
+        }
+        return Math.min(1f, Math.max(DARKEST, value));
+    }
+
+    // 0 is dark, -1 gives the backlight back.
     @SuppressLint({"PrivateApi", "DiscouragedPrivateApi"})
     public void set(float value) throws PlatformException {
-        final float level = value < 0f ? RESTORE : Math.min(1f, value);
+        final float level = clamp(value);
         try {
             for (IBinder token : tokens.get()) {
                 setDisplayBrightness.invoke(null, token, level);

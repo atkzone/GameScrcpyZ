@@ -10,11 +10,17 @@ Dialog {
     id: dialog
 
     objectName: "folderSyncDialog"
-    title: qsTr("Add a folder pair")
-    acceptText: qsTr("Add")
+    title: dialog.editing ? qsTr("Change the folder pair") : qsTr("Add a folder pair")
+    acceptText: dialog.editing ? qsTr("Save") : qsTr("Add")
 
-    // Empty when the pair was added, otherwise the sentence to show the user.
+    // Empty when the pair was added or changed, otherwise the sentence to show the user. The name is
+    // old, but "saved" would have to be told apart from "added" by every caller for no reason.
     signal added(string message)
+
+    // The pair being changed. Empty while adding one: the same dialog does both, because the fields
+    // are the same and "change" is the add form with the answers already in it.
+    property string editingId: ""
+    readonly property bool editing: editingId !== ""
 
     property string serial: ""
     property string localFolder: ""
@@ -25,11 +31,19 @@ Dialog {
     // files page: the dialog then only asks for the other side.
     property string presetSerial: ""
     property string presetRemote: ""
-    readonly property var serials: DeviceManager.onlineSerials
+    // A pair may point at a phone that is switched off or out of reach right now; it still belongs in
+    // the list, otherwise changing that pair's folders would silently move it to another phone.
+    readonly property var serials: {
+        const online = DeviceManager.onlineSerials
+        if (dialog.serial === "" || online.indexOf(dialog.serial) >= 0)
+            return online
+        return [dialog.serial].concat(online)
+    }
     readonly property bool ready: localFolder !== "" && serial !== "" && remoteFolder.trim() !== ""
 
     function start() {
         dialog.problem = ""
+        dialog.editingId = ""
         dialog.localFolder = ""
         dialog.pairLabel = ""
         dialog.remoteFolder = dialog.presetRemote !== "" ? dialog.presetRemote : "/sdcard/DCIM"
@@ -39,11 +53,31 @@ Dialog {
         dialog.open()
     }
 
+    // Fills the same fields from the pair the page is showing. Everything the dialog does not ask for
+    // -- direction, policies, filters, whether it is switched on -- is left alone by the service.
+    function startEditing(id) {
+        const index = FolderSync.pairs.findIndex(each => each.id === id)
+        if (index < 0)
+            return
+        const pair = FolderSync.pairs[index]
+        dialog.problem = ""
+        dialog.editingId = id
+        dialog.serial = pair.serial
+        dialog.localFolder = pair.local
+        dialog.remoteFolder = pair.remote
+        dialog.pairLabel = pair.name
+        dialog.open()
+    }
+
     function submit() {
         if (!dialog.ready)
             return
-        const message = FolderSync.addPair(dialog.localFolder, dialog.remoteFolder, dialog.pairLabel,
-                                           dialog.serial)
+        const message = dialog.editing
+                          ? FolderSync.updatePairTarget(dialog.editingId, dialog.pairLabel,
+                                                       dialog.localFolder, dialog.remoteFolder,
+                                                       dialog.serial)
+                          : FolderSync.addPair(dialog.localFolder, dialog.remoteFolder, dialog.pairLabel,
+                                               dialog.serial)
         if (message === "") {
             dialog.close()
             dialog.added("")
@@ -72,7 +106,7 @@ Dialog {
             Button {
                 objectName: "accept"
                 tone: "primary"
-                text: qsTr("Add")
+                text: dialog.acceptText
                 enabled: dialog.ready
                 onClicked: dialog.submit()
             }
@@ -192,6 +226,18 @@ Dialog {
                 dialog.problem = ""
             }
             onAccepted: dialog.submit()
+        }
+
+        Text {
+            width: parent.width
+            textFormat: Text.PlainText
+            visible: dialog.editing
+            text: qsTr("Everything else about this pair stays as it is: direction, policies and "
+                       + "filters. Pointing it at another folder starts it over, so the next run "
+                       + "compares the two folders afresh instead of treating one as deleted.")
+            color: Theme.colors.textTertiary
+            font.pixelSize: Theme.type.micro.size
+            wrapMode: Text.WordWrap
         }
 
         Text {

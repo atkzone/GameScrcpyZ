@@ -70,6 +70,9 @@ class ScreenPowerTest {
 
         // The one assertion this whole change is about: no power mode change, so Android never
         // learns the display went off and never treats the next touch as the one that wakes it.
+        // The value is 0 because that is how this layer spells "as dark as it goes"; the floor that
+        // keeps the panel a display rather than an off screen lives in DisplayBrightness (clamp),
+        // which DisplayBrightnessTest pins down.
         assertEquals(List.of("brightness:0.0"), calls.calls);
     }
 

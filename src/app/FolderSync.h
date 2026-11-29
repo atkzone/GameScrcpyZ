@@ -123,14 +123,33 @@ inline constexpr int kMostSyncFilters = 40;
 inline constexpr int kMostKeptReports = 200;
 inline constexpr int kMostLockRetries = 10;
 inline constexpr int kMostQuarantineDays = 3650;
+// How far two copies' modification times may drift and still be the same file. adb reports whole
+// seconds and a phone's clock is its own, so the default of two seconds is what keeps a freshly
+// copied file from looking changed on the next run; a phone whose clock is off wants more.
+inline constexpr int kMostMtimeSlack = 60;
 
 struct SyncTuning {
     int keepReports = 20;   // 1..200, older reports are deleted after a run
     int lockRetries = 3;    // 0..10, how often a busy file is tried again
     int quarantineDays = 0; // 0 keeps the trash until the user removes it
+    int mtimeSlack = 2;     // 0..60 seconds, "the same file" means the times are this close
 
     friend bool operator==(const SyncTuning&, const SyncTuning&) = default;
 };
+
+// The knob that decides what "the same file" means on both sides, and the one thing that can defeat
+// it: a phone whose clock is minutes off makes every fresh copy look changed.
+//
+// "date +%s" on the phone, in seconds, or zero when the answer is not a number. Zero is also what an
+// unreadable clock reports, which is why the caller treats it as "nothing could be read".
+[[nodiscard]] std::int64_t parseClockSeconds(const QString& text);
+// The local instant that a phone reading is compared against. The reading is taken during a round
+// trip, so the middle of the trip is the closest thing to "at the same moment"; either end would fold
+// the lag into the difference.
+[[nodiscard]] std::int64_t clockReferenceMs(std::int64_t beforeMs, std::int64_t afterMs);
+// Whether the drift is worth a warning. Two copies count as the same file when their times are within
+// `slackSeconds` of each other, so a clock further off than that makes copies look changed for ever.
+[[nodiscard]] bool clockDriftMatters(std::int64_t offsetMs, int slackSeconds);
 
 // Values outside the allowed range are pulled back rather than rejected: a hand-edited file that asks
 // for 5000 reports should keep twenty, not refuse to load. Zero reports would leave nothing to look
@@ -161,6 +180,12 @@ inline constexpr qsizetype kMostCompareToolLength = 512;
 [[nodiscard]] FolderSyncConfig loadFolderSyncConfig(const std::filesystem::path& file, QString* problem);
 // Written beside the target and renamed into place, so a crash mid-write leaves the old file whole.
 [[nodiscard]] bool saveFolderSyncConfig(const std::filesystem::path& file, const FolderSyncConfig& config);
+
+// The copy of a pair, as "copy this one" makes it: the same settings under a new id, a name that can
+// be told apart in the list, switched off and with no last run, so an unedited copy cannot quietly
+// run the folder its original already runs. `suffix` is the word the page shows for a copy, passed in
+// so this stays free of translation and can be tested.
+[[nodiscard]] SyncPair copiedSyncPair(const SyncPair& pair, const QString& id, const QString& suffix);
 
 // `adb push` keeps neither the mode nor the mtime, so both are set afterwards (manual K5). The mode
 // mapping works both ways: the same numbers describe a pull into this computer.

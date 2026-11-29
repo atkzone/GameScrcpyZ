@@ -532,6 +532,7 @@ public:
 - `deletePolicy`: `quarantine`（默认，进隔离区）| `propagate`（直接删对面）| `keep`（不传播删除，只报告）
 - `preserveAttributes`: 副本是否沿用对面的修改时间与权限；手机时钟不准、或同步目录放在会被 NAS 改写的盘上时关掉
 - `id`：创建时生成，本地唯一，不复用
+- 顶层还有一个 `tuning` 对象：`keepReports` / `lockRetries` / `quarantineDays` / `mtimeSlack`（第九轮新增，默认 2，`clamp` 到 `0..60`）。老文件里没有这个对象，逐键回落默认值；`cleanSyncTuning()` 是唯一夹取点。
 
 以上四项都能在配对详情里改（`deletePolicy` 与 `preserveAttributes` 见第十一轮），手改文件仍然有效，两边读同一把尺子。
 
@@ -2332,6 +2333,8 @@ translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警
   睡着时先 `power:on` 再压背光、无亮度接口回落、亮度被拒不炸并回落、点亮交回 `-1.0`、
   期间睡着要补 power on、restore 只还原做过的事、还原失败不抛、power off 失败要报。
 - 未做：真机验收（需要重编 Android server，本轮出包后装上再试）。
+- **追记（第十七轮）**：上面那句“把背光归零”是错的——`0f` 在 ColorOS 上等于“零亮度／关屏”，
+  合成器停止出帧，投屏画面冻结。背光必须有下限，见第十七轮第一节。
 
 ### 二、文件同步：预览就是列表，计数就是筛选
 - 需求原话四条：同步后直接出现预览界面、以它代替原来的界面；点“复制”等标签筛选列表；
@@ -2363,3 +2366,128 @@ translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警
 - 文案：新增 10 条（`Back`、`%1 of %2 shown`、`Set them to…`、`Both folders are the same.`、
   `Nothing of this kind.`、批量不适用的两条、长提示改写等），已填中文；`check_translations` 0 missing。
 - 帮助：中英 `folder-sync.md` 各加“先看计划，再让它跑 / The plan comes first”一节。
+
+## 2026-11-29（第十七轮）· 背光要有下限，同步要能对表
+
+### 一、投屏：把背光压到 0，画面就冻住了
+
+- 现象：上一轮的熄屏修复后，输入恢复了，但**熄屏时滑动桌面变了、投屏画面不变**；Home 和最近任务
+  看着也是“按了没反应”（其实手机上已经切了，投屏还停在原帧）。
+- 根因：`SurfaceControl.setDisplayBrightness(token, 0f)` 在 ColorOS 17 上被当成 **zero-nit display**，
+  合成器按“这块屏关掉了”处理，停止出帧。display 的 power mode 仍是 `NORMAL`、输入路径完全正常，
+  所以症状看起来只像“画面卡住”，不像“屏幕关了”。
+- 判据是三条同时成立：第一下输入有效、第二下正常、**画面持续刷新**。上一轮只验了前两条。
+- 改法：给背光加下限。
+
+```java
+static final float DARKEST = 0.02f;
+
+static float clamp(float value) {
+    if (value < 0f) {
+        return RESTORE;                      // 负值 = 交还背光给系统策略
+    }
+    return Math.min(1f, Math.max(DARKEST, value));
+}
+```
+
+  `ScreenPower` 那边**不改**：它仍然向 `Brightness` 传 `0f` 表示“尽可能暗”，这是层间意图；
+  安全下限放在唯一发得出去的地方（`DisplayBrightness.set()`）。这样“谁来决定多暗”和
+  “多暗才是安全的”各只有一处。
+- 人眼仍是黑的：`0.02` 在 OLED 上基本不可见，但它让 SurfaceFlinger 认为 display 是 active。
+- 测试：新增 `DisplayBrightnessTest` 5 条——`0` 被抬到下限、`0.01` 也被抬、正常值原样透传、
+  `-1` 仍是交还、`1.5` 被夹回 `1`。`ScreenPowerTest` 那条 `brightness:0.0` 的断言保留（它断言的是
+  层间意图，不是最终值），注释里点名去 `DisplayBrightnessTest` 看下限。
+
+### 二、同步：“差几秒算同一个文件”变成配置
+
+- 以前 `planFolderSync()` 里写死 2 秒（adb 只报到整秒，1 秒容差会让每份刚拷的文件立刻显得改过）。
+  现在 `SyncTuning.mtimeSlack`，默认 `2`，`clamp` 到 `0..60`（`kMostMtimeSlack`）。
+- **预览和执行必须吃同一个数**：`previewPairOnWorker()` 与 `runPair()` 都写
+  `SyncPlanOptions{.mtimeSlack = tuning.mtimeSlack}`。以前这类参数各写一份，最容易出的错是
+  “计划说冲突、跑起来又说没事”，用户没法判断哪个是真的。
+- 落盘：`tuning.mtimeSlack`；老配置没有这个键就回落默认（`readTuning()` 逐键 `toInt(default)`）。
+- 测试：`FolderSyncPlanTests` 一条用例跑三遍同一个夹具——`slack=2` 时 4 秒差是 `Push/ChangedLocal`；
+  `slack=5` 时同一情况是 `None/Unchanged`；`slack=0` 时 1 秒差也算 `Push`。
+  `FolderSyncConfigTests` 补默认值、夹取、roundtrip。
+
+### 三、同步：两边时钟比对，按任一侧修正
+
+- 手机时钟偏几分钟，同步就会每轮反复搬同一批文件——因为“同一个文件”是时间判的。用户看不出这是
+  时钟问题还是真的改过，所以要把两个读数并排摆出来。
+- 读手机时间：`adb shell date +%s`。**不能直接用返回值**：adb 往返本身要几十到几百毫秒。
+  改成在命令前后各取一次本机时间，取中点：
+
+```cpp
+std::int64_t clockReferenceMs(std::int64_t beforeMs, std::int64_t afterMs)
+{
+    return beforeMs + (afterMs - beforeMs) / 2;
+}
+```
+
+  手机报的秒 - 中点 = 偏移。这样偶发的慢一次 adb 不会变成几百毫秒的假漂移。
+- 修正手机：`cmd alarm set-time <毫秒>`（Android 的 `AlarmManager` shell 接口，比 `date -s` 在
+  非 root 下可用）。失败时读 stderr 的第一行当理由，而不是笼统一句“失败”。
+- 修正电脑：Windows 走 `OpenProcessToken` + `AdjustTokenPrivileges(SE_SYSTEMTIME_NAME)` +
+  `SetSystemTime`。**不开管理员也能打开进程令牌**，所以必须分开报三种失败：拿不到权限（明确说
+  “只有管理员能改这台电脑的时间”）、令牌调整失败、`SetSystemTime` 被拒。混成一句“改不了”
+  用户会以为是程序坏了。
+- 排班：时钟读取/修正和 preview、compare、run 共用**同一个 adb 工作线程**（`Job` 加
+  `clockOnly` + `ClockWork{Read, Target, Source}`），不并发摸手机——两台 adb 同时说话时，
+  谁先把 server 拉起来是不确定的。
+- 结果是一个 map（`checked/problem/localMs/phoneMs/offsetMs/drift/matters/slack`），QML 只负责措辞。
+  `drift` 是整秒，`matters` = `clockDriftMatters(offsetMs, mtimeSlack)`，即“这个差已经超出容差，
+  会真的造成反复搬运”。
+- **读数只代表那台手机**：map 里带 `serial`，QML 的 `clockFor(id)` 拿它和当前配对的 `serial` 比，
+  不同就返回 `null`（显示“还没有比对过”），不会拿上一台手机的漂移去解释这一对。
+- 改完时间会自动再读一次（`fixPhoneClock()` 里 `checkClock()`），否则界面上还挂着旧漂移，
+  用户不知道到底成没成。
+- 测试：`parseClockSeconds()`（前后空白、非数字、负数）、`clockReferenceMs()`（中点、零长度）、
+  `clockDriftMatters()`（边界正好等于容差时不算）。
+
+### 四、同步：配对能改，也能复制
+
+- `updatePairTarget(id, name, local, remote, serial)` 只动这四个字段，其余（方向、冲突策略、
+  删除策略、`include`/`exclude`、`preserveAttributes`、`enabled`）原样保留——这正是“其他设置不变”
+  的实现方式：**不读、不写、不重建那个对象**，只在原对象上改四个键。
+- 改了文件夹就删掉 `<pairId>.state.json`。不清的话，新文件夹的每个文件都会被旧基线读成
+  “对面删了整个目录”，第一次运行就往外搬一堆隔离文件。
+- 手机下拉里要包含**当前这一对用的 serial，即使它现在没连上**，否则对话框一打开就把配对悄悄
+  挪到列表里第一台手机上。
+- `duplicatePair(id)` 用 `copiedSyncPair(pair, newId, suffix)`：新 id、名字加后缀、**`enabled = false`**。
+  复制出来的组默认关着，是因为两组指向同一批文件时同时跑会互相打架；让用户自己决定什么时候开。
+- 对话框一个实例两种模式（`editingId` 空 = 新增），`submit()` 分派到 `addPair` / `updatePairTarget`，
+  标题与确认按钮文案跟着换（`Pair added` / `Pair changed`）。
+
+### 五、Android/data 写单个文件被拒，也要留住说明
+
+- 上一轮只把“批量上传被拒”接到了横幅，单个文件的 `operate()` 仍然只有一条 toast。
+- 现在 `operate()` 里算一次：
+
+```cpp
+const bool refused = !ok && closedAfterWrite(folder, detail);
+```
+
+  然后 `operated(serial, ok, text, refused, done)`；`refused` 为真时 `rememberAccess(Blocked)`，
+  横幅就挂上了。判据仍然是 `PhoneFileBackend::closedAfterWrite()` 一处（保护目录 + 权限字样），
+  普通目录里的 `Permission denied` 不会被说成“部分系统限制 Android/data”。
+- 测试：`FakeAdbServer` 新增 `refuseWrites(path, message)`（命中的 shell 命令直接回 `{1, message}`），
+  `PhoneFilesTests` 两条——`/sdcard/Android/data/...` 被拒后有 toast 也有 `alert()`；
+  `/sdcard/DCIM` 被拒时只有 toast，没有 scoped storage 那套说辞（防止把结论记脏）。
+
+### 六、两个构建期坑
+
+- **`WIN32_LEAN_AND_MEAN` 重复定义**：工程的编译选项里已经定义了它和 `NOMINMAX`，源码里再
+  `#define` 一次就是 `C4005`，而 `/WX` 下直接变成 `C2220`。要用 `<windows.h>` 就只 `#include`。
+- **`QCoreApplication::translate()` 不能包进 helper**：为了少写几个字写了个
+  `translated(const char*)`，结果 `lupdate` 扫不到字面量，新文案全部不进 `.ts`；而
+  `check_translations.py` 只查“条目在不在”，查不出来。必须在调用点写字面量。
+  修完 `update_translations` 又产出 34 条 `unfinished`（`source rules` 才查这个），逐条补中文。
+
+### 测试与门禁
+
+- `msvc-debug` 编译通过；`gs_app_tests` **1338 用例 / 49488 断言全绿**。
+- Android `:server:test` 通过（`BUILD SUCCESSFUL`，含新增的 `DisplayBrightnessTest`）。
+- `all_qmllint` 0 警告；`check_source_rules.py` 0 violation；`check_translations.py` 0 missing。
+- 帮助：中英 `folder-sync.md` 各加“两边的时间 / The two clocks”与“改一组，或者复制一组 /
+  Changing a pair, or copying one”，选项表从三个数变四个数；顺手把“手机上的文件夹手填路径”
+  改成实际行为（从手机文件夹浏览器里挑）。

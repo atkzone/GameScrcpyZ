@@ -14,6 +14,7 @@
 #include <QStringView>
 
 #include <algorithm>
+#include <cstdlib>
 #include <set>
 #include <utility>
 namespace gs::app {
@@ -39,6 +40,7 @@ SyncTuning readTuning(const QJsonObject& stored)
     tuning.keepReports = stored.value(QStringLiteral("keepReports")).toInt(tuning.keepReports);
     tuning.lockRetries = stored.value(QStringLiteral("lockRetries")).toInt(tuning.lockRetries);
     tuning.quarantineDays = stored.value(QStringLiteral("quarantineDays")).toInt(tuning.quarantineDays);
+    tuning.mtimeSlack = stored.value(QStringLiteral("mtimeSlack")).toInt(tuning.mtimeSlack);
     return cleanSyncTuning(tuning);
 }
 
@@ -447,6 +449,7 @@ QByteArray writeFolderSyncConfig(const FolderSyncConfig& config)
     tuning.insert(QStringLiteral("keepReports"), config.tuning.keepReports);
     tuning.insert(QStringLiteral("lockRetries"), config.tuning.lockRetries);
     tuning.insert(QStringLiteral("quarantineDays"), config.tuning.quarantineDays);
+    tuning.insert(QStringLiteral("mtimeSlack"), config.tuning.mtimeSlack);
     root.insert(QStringLiteral("tuning"), tuning);
     if (!config.compareTool.isEmpty()) {
         root.insert(QStringLiteral("compareTool"), config.compareTool);
@@ -606,11 +609,44 @@ QStringList staleSyncTrashDays(const QStringList& names, int keepDays, std::int6
     return stale;
 }
 
+std::int64_t parseClockSeconds(const QString& text)
+{
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty()) {
+        return 0;
+    }
+    bool ok = false;
+    const qint64 seconds = trimmed.toLongLong(&ok);
+    return ok && seconds > 0 ? static_cast<std::int64_t>(seconds) : 0;
+}
+
+std::int64_t clockReferenceMs(std::int64_t beforeMs, std::int64_t afterMs)
+{
+    return beforeMs + (afterMs - beforeMs) / 2;
+}
+
+bool clockDriftMatters(std::int64_t offsetMs, int slackSeconds)
+{
+    const std::int64_t slackMs = static_cast<std::int64_t>(std::max(slackSeconds, 0)) * 1000;
+    return std::llabs(offsetMs) > slackMs;
+}
+
+SyncPair copiedSyncPair(const SyncPair& pair, const QString& id, const QString& suffix)
+{
+    SyncPair copy = pair;
+    copy.id = id;
+    copy.name = pair.name.trimmed().isEmpty() ? suffix : pair.name + u' ' + suffix;
+    copy.enabled = false;
+    copy.lastRunAt = 0;
+    return copy;
+}
+
 SyncTuning cleanSyncTuning(SyncTuning tuning) noexcept
 {
     tuning.keepReports = std::clamp(tuning.keepReports, 1, kMostKeptReports);
     tuning.lockRetries = std::clamp(tuning.lockRetries, 0, kMostLockRetries);
     tuning.quarantineDays = std::clamp(tuning.quarantineDays, 0, kMostQuarantineDays);
+    tuning.mtimeSlack = std::clamp(tuning.mtimeSlack, 0, kMostMtimeSlack);
     return tuning;
 }
 
