@@ -192,6 +192,13 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>%n app window(s)</source>
+        <translation>
+            <numerusform>%n app window</numerusform>
+            <numerusform>%n app windows</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>%n mirroring</source>
         <translation>
             <numerusform>%n mirroring</numerusform>

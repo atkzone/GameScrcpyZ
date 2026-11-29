@@ -1098,7 +1098,9 @@ Item {
                 Accessible.name: qsTr("Reports kept for each pair")
                 onSubmitted: value => FolderSync.setTuning(value, FolderSync.tuning.lockRetries,
                                                            FolderSync.tuning.quarantineDays,
-                                                           FolderSync.tuning.mtimeSlack)
+                                                           FolderSync.tuning.mtimeSlack,
+                                                           FolderSync.tuning.versioning,
+                                                           FolderSync.tuning.keepVersions)
             }
 
             Text {
@@ -1130,7 +1132,9 @@ Item {
                 Accessible.name: qsTr("Tries before a file open elsewhere is skipped")
                 onSubmitted: value => FolderSync.setTuning(FolderSync.tuning.keepReports, value,
                                                            FolderSync.tuning.quarantineDays,
-                                                           FolderSync.tuning.mtimeSlack)
+                                                           FolderSync.tuning.mtimeSlack,
+                                                           FolderSync.tuning.versioning,
+                                                           FolderSync.tuning.keepVersions)
             }
 
             Text {
@@ -1152,7 +1156,9 @@ Item {
                 Accessible.name: qsTr("Seconds apart that still mean the same file")
                 onSubmitted: value => FolderSync.setTuning(FolderSync.tuning.keepReports,
                                                            FolderSync.tuning.lockRetries,
-                                                           FolderSync.tuning.quarantineDays, value)
+                                                           FolderSync.tuning.quarantineDays, value,
+                                                           FolderSync.tuning.versioning,
+                                                           FolderSync.tuning.keepVersions)
             }
 
             Text {
@@ -1186,7 +1192,9 @@ Item {
                 Accessible.name: qsTr("Days the quarantine keeps deleted files")
                 onSubmitted: value => FolderSync.setTuning(FolderSync.tuning.keepReports,
                                                            FolderSync.tuning.lockRetries, value,
-                                                           FolderSync.tuning.mtimeSlack)
+                                                           FolderSync.tuning.mtimeSlack,
+                                                           FolderSync.tuning.versioning,
+                                                           FolderSync.tuning.keepVersions)
             }
 
             Text {
@@ -1194,6 +1202,68 @@ Item {
                 textFormat: Text.PlainText
                 text: qsTr("Both sides are cleaned: this computer's quarantine and the phone's, "
                            + "after each run.")
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.micro.size
+                wrapMode: Text.WordWrap
+            }
+
+            Switch {
+                id: versioningSwitch
+
+                objectName: "syncVersioningSwitch"
+                text: qsTr("Keep a version of every file that is overwritten")
+                checked: FolderSync.tuning.versioning
+                onToggled: {
+                    FolderSync.setTuning(FolderSync.tuning.keepReports,
+                                         FolderSync.tuning.lockRetries,
+                                         FolderSync.tuning.quarantineDays,
+                                         FolderSync.tuning.mtimeSlack,
+                                         versioningSwitch.checked,
+                                         FolderSync.tuning.keepVersions)
+                    versioningSwitch.checked = Qt.binding(() => FolderSync.tuning.versioning)
+                }
+            }
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("The copy a run is about to overwrite is parked under the sync folder's "
+                           + "versions tree first, so a mistaken overwrite can be undone.")
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.micro.size
+                wrapMode: Text.WordWrap
+            }
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("Versions kept for each file")
+                color: Theme.colors.textSecondary
+                font.pixelSize: Theme.type.caption.size
+            }
+
+            NumberField {
+                objectName: "syncKeepVersions"
+                width: parent.width
+                enabled: FolderSync.tuning.versioning
+                numbers: NumberScale {
+                    minimum: 1
+                    maximum: FolderSync.tuning.mostKeepVersions
+                }
+                value: FolderSync.tuning.keepVersions
+                Accessible.name: qsTr("Versions kept for each file")
+                onSubmitted: value => FolderSync.setTuning(FolderSync.tuning.keepReports,
+                                                           FolderSync.tuning.lockRetries,
+                                                           FolderSync.tuning.quarantineDays,
+                                                           FolderSync.tuning.mtimeSlack,
+                                                           FolderSync.tuning.versioning, value)
+            }
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("The oldest versions of a file are dropped after a run that parked a "
+                           + "new one.")
                 color: Theme.colors.textTertiary
                 font.pixelSize: Theme.type.micro.size
                 wrapMode: Text.WordWrap

@@ -127,12 +127,22 @@ inline constexpr int kMostQuarantineDays = 3650;
 // seconds and a phone's clock is its own, so the default of two seconds is what keeps a freshly
 // copied file from looking changed on the next run; a phone whose clock is off wants more.
 inline constexpr int kMostMtimeSlack = 60;
+// How many past versions of one file the versioning keeps before the oldest are dropped. The floor
+// of one keeps the single newest history, which is the smallest "versioning" that still means
+// anything; the ceiling keeps the folder from growing without a bound.
+inline constexpr int kMostKeptVersions = 50;
 
 struct SyncTuning {
     int keepReports = 20;   // 1..200, older reports are deleted after a run
     int lockRetries = 3;    // 0..10, how often a busy file is tried again
     int quarantineDays = 0; // 0 keeps the trash until the user removes it
     int mtimeSlack = 2;     // 0..60 seconds, "the same file" means the times are this close
+    // When on, every time a run overwrites one side's copy of a file, the copy that is about to be
+    // lost is parked under `.gamescrcpy-sync/versions/` first, so a mistaken overwrite can be undone.
+    // Off by default, because it doubles the storage of every changed file.
+    bool versioning = false;
+    // How many versions of one file the park keeps, newest first. Only read when `versioning` is on.
+    int keepVersions = 5; // 1..50
 
     friend bool operator==(const SyncTuning&, const SyncTuning&) = default;
 };
@@ -207,6 +217,16 @@ inline constexpr qsizetype kMostCompareToolLength = 512;
 [[nodiscard]] QString syncTrashFolder(std::int64_t when);
 [[nodiscard]] QString syncTrashPath(const QString& rel, std::int64_t when);
 
+// Versioning parks the copy a run is about to overwrite under the sync folder, so a mistake can be
+// undone. One file keeps its own subfolder (`versions/<rel>/`) with one entry per overwrite, named
+// `<yyyyMMdd-HHmmss>-<name>`, which sorts the history oldest first and cannot collide across two
+// overwrites in the same second.
+[[nodiscard]] QString syncVersionsRoot();
+// The folder that holds every past copy of one file, relative to the pair's root.
+[[nodiscard]] QString syncVersionsFolder(const QString& rel);
+// The path of the parked copy made at `when`, relative to the pair's root.
+[[nodiscard]] QString syncVersionPath(const QString& rel, std::int64_t when);
+
 // Which of the day folders in a trash listing fall outside the window. Kept apart from the two
 // sweeps because this computer reads a QDir and the phone reads an adb listing, while the answer is
 // the same question: names that are not a day of this program's writing are never touched.
@@ -217,5 +237,10 @@ inline constexpr qsizetype kMostCompareToolLength = 512;
 // deleting something the user might want back is worse than a large folder. Folders not named after a
 // day are left alone. The caller decides when housekeeping runs; returns how many day folders went.
 [[nodiscard]] int pruneSyncTrash(const std::filesystem::path& localRoot, int keepDays, std::int64_t now);
+
+// Drops every past version of a file beyond the newest `keep`, walking the versions tree. One entry
+// per overwrite adds up quietly, and a folder that grows without a limit is the kind of thing nobody
+// notices until it is large. Returns how many version files went.
+[[nodiscard]] int pruneSyncVersions(const std::filesystem::path& localRoot, int keep);
 
 }

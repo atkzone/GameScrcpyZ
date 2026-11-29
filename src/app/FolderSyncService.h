@@ -153,7 +153,8 @@ public:
     Q_INVOKABLE bool openReport(const QString& pairId, const QString& name);
     // Empty when the values were stored, otherwise why not. Out-of-range values are pulled back into
     // range rather than refused; the caller reads `tuning` back to show what was actually stored.
-    Q_INVOKABLE QString setTuning(int keepReports, int lockRetries, int quarantineDays, int mtimeSlack);
+    Q_INVOKABLE QString setTuning(int keepReports, int lockRetries, int quarantineDays, int mtimeSlack,
+                                  bool versioning, int keepVersions);
 
     // Reads both folders and fills `preview` with the actions a run would take. Nothing is copied or
     // removed: the preview is the "what would happen" screen, and the run that follows it carries the

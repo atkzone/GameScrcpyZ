@@ -66,6 +66,51 @@ bool isRemoval(SyncAction action)
            action == SyncAction::TrashRemote || action == SyncAction::DeleteRemote;
 }
 
+// A step that overwrites one side's copy. The copy about to be lost is what versioning parks, so
+// only these count: a Push with nothing on the phone is a fresh copy, not an overwrite.
+bool overwritesRemote(const SyncRunContext& context, const QString& rel)
+{
+    return context.versioning && context.remote.find(rel) != context.remote.end();
+}
+
+bool overwritesLocal(const SyncRunContext& context, const QString& rel)
+{
+    return context.versioning && context.local.find(rel) != context.local.end();
+}
+
+// Park the copy a run is about to overwrite, if the pair asked for versioning. Returns empty on
+// success (or when versioning is off), a readable reason otherwise. The parked copy lives under the
+// sync folder's versions tree, which is ignored by the scan, so it never travels.
+QString parkLocalVersion(const SyncRunContext& context, const QString& rel)
+{
+    const std::filesystem::path source = localOf(context.localRoot, rel);
+    const std::filesystem::path target = localOf(context.localRoot, syncVersionPath(rel, context.now));
+    std::error_code error;
+    std::filesystem::create_directories(target.parent_path(), error);
+    if (error) {
+        return QStringLiteral("cannot park the old version: %1").arg(QString::fromStdString(error.message()));
+    }
+    std::filesystem::copy_file(source, target, std::filesystem::copy_options::overwrite_existing, error);
+    if (error) {
+        return QStringLiteral("cannot park the old version: %1").arg(QString::fromStdString(error.message()));
+    }
+    return QString();
+}
+
+// The phone's copy of a file a Push is about to overwrite. Pulled into the versions tree so the old
+// phone copy survives too, not just the local one.
+QString parkRemoteVersion(const SyncRunContext& context, const QString& rel, const SyncTransport& transport,
+                          std::stop_token stop)
+{
+    const std::filesystem::path target = localOf(context.localRoot, syncVersionPath(rel, context.now));
+    std::error_code error;
+    std::filesystem::create_directories(target.parent_path(), error);
+    if (error) {
+        return QStringLiteral("cannot park the old version: %1").arg(QString::fromStdString(error.message()));
+    }
+    return transport.pull(remoteOf(context.pair.remote, rel), pathText(target), stop);
+}
+
 // The plan already decided to skip; the report still has to say why, in words a person can read.
 QString skipDetail(SyncReason reason)
 {
@@ -412,6 +457,16 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
                 item.detail = QStringLiteral("open in another program");
                 break;
             }
+            // A Push over a copy the phone already holds is the one overwrite that would lose the
+            // phone's version; park it first when the pair keeps versions.
+            if (overwritesRemote(context, step->rel)) {
+                const QString parked = parkRemoteVersion(context, step->rel, transport, stop);
+                if (!parked.isEmpty()) {
+                    item.outcome = SyncOutcome::Failed;
+                    item.detail = parked;
+                    break;
+                }
+            }
             const QString problem = transport.push(pathText(localPath), remotePath, stop);
             if (!problem.isEmpty()) {
                 item.outcome = SyncOutcome::Failed;
@@ -447,6 +502,16 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
                 item.outcome = SyncOutcome::Failed;
                 item.detail = QStringLiteral("cannot create folder: %1").arg(QString::fromStdString(error.message()));
                 break;
+            }
+            // A Pull over a copy this computer already holds loses the local version; park it first
+            // when the pair keeps versions.
+            if (overwritesLocal(context, step->rel)) {
+                const QString parked = parkLocalVersion(context, step->rel);
+                if (!parked.isEmpty()) {
+                    item.outcome = SyncOutcome::Failed;
+                    item.detail = parked;
+                    break;
+                }
             }
             const QString problem = transport.pull(remotePath, pathText(localPath), stop);
             if (!problem.isEmpty()) {

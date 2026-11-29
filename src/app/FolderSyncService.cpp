@@ -372,10 +372,13 @@ QVariantMap FolderSyncService::tuning() const
     out.insert(QStringLiteral("lockRetries"), tuning.lockRetries);
     out.insert(QStringLiteral("quarantineDays"), tuning.quarantineDays);
     out.insert(QStringLiteral("mtimeSlack"), tuning.mtimeSlack);
+    out.insert(QStringLiteral("versioning"), tuning.versioning);
+    out.insert(QStringLiteral("keepVersions"), tuning.keepVersions);
     out.insert(QStringLiteral("mostKeepReports"), kMostKeptReports);
     out.insert(QStringLiteral("mostLockRetries"), kMostLockRetries);
     out.insert(QStringLiteral("mostQuarantineDays"), kMostQuarantineDays);
     out.insert(QStringLiteral("mostMtimeSlack"), kMostMtimeSlack);
+    out.insert(QStringLiteral("mostKeepVersions"), kMostKeptVersions);
     return out;
 }
 
@@ -395,13 +398,16 @@ QString FolderSyncService::compareTool() const
     return m_config.compareTool;
 }
 
-QString FolderSyncService::setTuning(int keepReports, int lockRetries, int quarantineDays, int mtimeSlack)
+QString FolderSyncService::setTuning(int keepReports, int lockRetries, int quarantineDays, int mtimeSlack,
+                                     bool versioning, int keepVersions)
 {
     SyncTuning wanted;
     wanted.keepReports = keepReports;
     wanted.lockRetries = lockRetries;
     wanted.quarantineDays = quarantineDays;
     wanted.mtimeSlack = mtimeSlack;
+    wanted.versioning = versioning;
+    wanted.keepVersions = keepVersions;
     wanted = cleanSyncTuning(wanted);
     {
         std::lock_guard lock(m_mutex);
@@ -1131,7 +1137,9 @@ void FolderSyncService::runPair(const Job& job)
                                          .remote = remote.tree,
                                          .localRoot = localRoot,
                                          .now = startedAt,
-                                         .lockRetries = tuning.lockRetries};
+                                         .lockRetries = tuning.lockRetries,
+                                         .versioning = tuning.versioning,
+                                         .keepVersions = tuning.keepVersions};
             const SyncTransport transport = makeAdbSyncTransport(m_adb, pair.serial);
             result = executeSyncPlan(context, steps, transport, stop);
 
@@ -1224,6 +1232,11 @@ void FolderSyncService::runPair(const Job& job)
     // line: the report already says what the run did.
     (void)pruneSyncReports(logFolder(), pair.id, tuning.keepReports);
     (void)pruneSyncTrash(localRoot, tuning.quarantineDays, startedAt);
+    // Versioning keeps the newest `keepVersions` per file; the oldest are dropped after the run that
+    // parked a new one. Nothing to do when versioning is off, because the versions tree is empty then.
+    if (tuning.versioning) {
+        (void)pruneSyncVersions(localRoot, tuning.keepVersions);
+    }
 
     {
         std::lock_guard lock(m_mutex);

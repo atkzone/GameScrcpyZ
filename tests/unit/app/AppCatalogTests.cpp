@@ -35,6 +35,9 @@ struct FakePhone {
     bool refuseIcons = false;
     std::vector<std::tuple<quint64, PackageAction, QString>> acts;
     std::vector<std::pair<quint64, QString>> installs;
+    QStringList pinnedPackages;
+    QStringList pinnedCalls;
+    QStringList unpinnedCalls;
     quint64 lastJob = 0;
 
     AppCatalog::Actions actions()
@@ -73,7 +76,10 @@ struct FakePhone {
                     launches.append(QStringLiteral("%1 %2 %3 %4")
                                         .arg(serial, package, label,
                                              tablet ? u"tablet" : independent ? u"independent" : u"phone"));
-                }};
+                },
+                .pinned = [this](const QString&) { return pinnedPackages; },
+                .pin = [this](const QString&, const QString& package) { pinnedCalls.append(package); },
+                .unpin = [this](const QString&, const QString& package) { unpinnedCalls.append(package); }};
     }
 };
 
@@ -373,6 +379,44 @@ TEST_CASE("launching names the app, and an independent display only where the ph
                                         QStringLiteral("A com.game Game independent"),
                                         QStringLiteral("A com.game Game tablet"),
                                         QStringLiteral("A com.game Game phone")});
+}
+
+TEST_CASE("pinned apps come back in pin order and pinning asks the source")
+{
+    QTemporaryDir dir;
+    FakePhone phone;
+    AppCatalog catalog(pathOf(dir), phone.source());
+    catalog.open(QStringLiteral("A"));
+    catalog.listed(QStringLiteral("A"), phone.lists[0],
+                   {entry("com.browser", "Browser", 1), entry("com.notes", "Notes", 1),
+                    entry("com.game", "Game", 1, true)});
+
+    CHECK(catalog.pinned().isEmpty());
+    CHECK_FALSE(catalog.currentPinned());
+
+    // Pinning an unknown app does nothing.
+    catalog.togglePinned(QStringLiteral("com.unknown"));
+    CHECK(phone.pinnedCalls.isEmpty());
+    CHECK(phone.unpinnedCalls.isEmpty());
+
+    catalog.setCurrent(QStringLiteral("com.browser"));
+    catalog.togglePinned(QStringLiteral("com.browser"));
+    catalog.setCurrent(QStringLiteral("com.notes"));
+    catalog.togglePinned(QStringLiteral("com.notes"));
+    CHECK(phone.pinnedCalls == QStringList{QStringLiteral("com.browser"), QStringLiteral("com.notes")});
+
+    // The source now reports them pinned; the catalog returns them in pin order with labels.
+    phone.pinnedPackages = QStringList{QStringLiteral("com.browser"), QStringLiteral("com.notes")};
+    const QVariantList pinned = catalog.pinned();
+    REQUIRE(pinned.size() == 2);
+    CHECK(pinned[0].toMap().value(QStringLiteral("package")).toString() == u"com.browser");
+    CHECK(pinned[0].toMap().value(QStringLiteral("label")).toString() == u"Browser");
+    CHECK(pinned[1].toMap().value(QStringLiteral("label")).toString() == u"Notes");
+    CHECK(catalog.currentPinned());
+
+    // Toggling again unpins.
+    catalog.togglePinned(QStringLiteral("com.notes"));
+    CHECK(phone.unpinnedCalls == QStringList{QStringLiteral("com.notes")});
 }
 
 TEST_CASE("the catalog's filter and query reach the grid")

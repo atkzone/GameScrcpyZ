@@ -34,6 +34,11 @@ Item {
                                 : qsTr("Opening %1 on an independent display").arg(selectedLabel), "info")
     }
 
+    function castPinned(packageName: string) {
+        AppCatalog.current = packageName
+        appMenu.popup()
+    }
+
     // One window per selected app, all at once: several apps can be watched side by side, each on a
     // display of its own, so switching between them on the phone is not needed.
     function castChecked(tablet) {
@@ -239,6 +244,14 @@ Item {
                         enabled: page.canLaunch && AppCatalog.independentDisplays
                         onTriggered: page.launch(true, true)
                     }
+                    MenuItem {
+                        objectName: "pinApp"
+                        iconName: "pin"
+                        text: AppCatalog.currentPinned ? qsTr("Unpin from the casting list")
+                                                       : qsTr("Pin to the casting list")
+                        enabled: page.canLaunch
+                        onTriggered: AppCatalog.togglePinned(AppCatalog.current)
+                    }
                     MenuSeparator {
                     }
                     MenuItem {
@@ -304,12 +317,46 @@ Item {
         onActivated: index => AppCatalog.filter = index
     }
 
+    Row {
+        id: pinnedBar
+
+        objectName: "pinnedBar"
+        x: Theme.size.panelPaddingH
+        anchors.top: tabs.bottom
+        anchors.topMargin: Theme.space.md
+        visible: AppCatalog.pinned.length > 0 && !AppCatalog.selecting
+        spacing: Theme.space.sm
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: qsTr("Pinned")
+            color: Theme.colors.textTertiary
+            font.pixelSize: Theme.type.caption.size
+        }
+
+        Repeater {
+            model: AppCatalog.pinned
+
+            delegate: Button {
+                required property var modelData
+
+                objectName: "pinnedApp"
+                small: true
+                tone: "ghost"
+                iconName: "pin"
+                text: modelData.label
+                onClicked: page.castPinned(modelData.package)
+            }
+        }
+    }
+
     InlineAlert {
         id: alert
 
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: tabs.bottom
+        anchors.top: pinnedBar.visible ? pinnedBar.bottom : tabs.bottom
         anchors.leftMargin: Theme.size.panelPaddingH
         anchors.rightMargin: Theme.size.panelPaddingH
         anchors.topMargin: Theme.space.md
@@ -456,7 +503,8 @@ Item {
         objectName: "appGrid"
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: selectionBar.visible ? selectionBar.bottom : alert.visible ? alert.bottom : tabs.bottom
+        anchors.top: selectionBar.visible ? selectionBar.bottom : alert.visible ? alert.bottom
+                                          : pinnedBar.visible ? pinnedBar.bottom : tabs.bottom
         anchors.bottom: parent.bottom
         anchors.leftMargin: Theme.size.panelPaddingH
         anchors.rightMargin: Theme.size.panelPaddingH

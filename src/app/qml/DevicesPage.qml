@@ -58,6 +58,7 @@ Item {
         required property bool listed
         property alias wireless: wirelessSection
         readonly property var others: DeviceManager.otherVideoDevices
+        readonly property var castDisplays: DeviceManager.appDisplays
 
         topPadding: footer.listed && footer.others.length > 0 ? Theme.space.sm + Theme.space.xxs : 0
         spacing: Theme.space.xxl + Theme.space.xxs
@@ -186,6 +187,124 @@ Item {
 
             width: footer.width
             topPadding: footer.listed && footer.others.length === 0 ? Theme.space.xxl + Theme.space.xxs : 0
+        }
+
+        Card {
+            id: castSection
+
+            objectName: "castSection"
+            width: footer.width
+            visible: footer.castDisplays.length > 0
+            topPadding: Theme.space.sm + Theme.space.xxs
+            bottomPadding: Theme.space.sm + Theme.space.xxs
+            horizontalPadding: Theme.space.lg
+
+            ColumnLayout {
+                width: castSection.availableWidth
+                spacing: Theme.space.sm
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space.md
+
+                    Tile {
+                        iconName: "windows-tile"
+                    }
+
+                    Text {
+                        textFormat: Text.PlainText
+                        text: qsTr("Multi-window casting")
+                        color: Theme.colors.textPrimary
+                        font.pixelSize: Theme.type.label.size
+                        font.weight: Font.DemiBold
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: qsTr("%n app window(s)", "", footer.castDisplays.length)
+                        color: Theme.colors.textTertiary
+                        font.pixelSize: Theme.type.caption.size
+                        elide: Text.ElideRight
+                    }
+                }
+
+                Repeater {
+                    model: footer.castDisplays
+
+                    delegate: Item {
+                        id: castEntry
+
+                        required property var modelData
+
+                        objectName: "castAppWindow"
+                        Layout.fillWidth: true
+                        implicitHeight: castRow.implicitHeight + Theme.space.sm
+
+                        Rectangle {
+                            width: parent.width
+                            height: Theme.size.stroke
+                            color: Theme.colors.strokeSubtle
+                        }
+
+                        RowLayout {
+                            id: castRow
+
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            spacing: Theme.space.md
+
+                            Item {
+                                implicitWidth: Theme.size.tile
+                                implicitHeight: Theme.size.controlSmall
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: castEntry.modelData.tablet === true ? "monitor" : "smartphone"
+                                    size: Theme.size.iconSmall
+                                    color: Theme.colors.textSecondary
+                                }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                textFormat: Text.PlainText
+                                text: castEntry.modelData.label
+                                color: Theme.colors.textPrimary
+                                font.pixelSize: Theme.type.label.size
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                visible: castEntry.modelData.tablet === true
+                                textFormat: Text.PlainText
+                                text: qsTr("Tablet")
+                                color: Theme.colors.textTertiary
+                                font.pixelSize: Theme.type.caption.size
+                            }
+
+                            Button {
+                                objectName: "castFocus"
+                                small: true
+                                tone: "ghost"
+                                iconName: "monitor"
+                                text: qsTr("Focus")
+                                onClicked: DeviceManager.showWindow(castEntry.modelData.serial)
+                            }
+
+                            Button {
+                                objectName: "castClose"
+                                small: true
+                                tone: "ghost"
+                                iconName: "x"
+                                text: qsTr("Close")
+                                onClicked: DeviceManager.disconnectDevice(castEntry.modelData.serial)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -1472,6 +1472,14 @@
         <translation>在独立显示器上启动</translation>
     </message>
     <message>
+        <source>Unpin from the casting list</source>
+        <translation>从投屏列表取消置顶</translation>
+    </message>
+    <message>
+        <source>Pin to the casting list</source>
+        <translation>置顶到投屏列表</translation>
+    </message>
+    <message>
         <source>Force stop</source>
         <translation>强行停止</translation>
     </message>
@@ -1502,6 +1510,10 @@
     <message>
         <source>System</source>
         <translation>系统</translation>
+    </message>
+    <message>
+        <source>Pinned</source>
+        <translation>已置顶</translation>
     </message>
     <message>
         <source>Try again</source>
@@ -6069,6 +6081,28 @@
         <source>Their names do not look like a capture card, so virtual cameras and webcams start out here. Choose Treat as capture card to bring one back.</source>
         <translation>它们的名称看起来不像采集卡，所以虚拟摄像头和网络摄像头先放在这里。选“当作采集卡”可以把某一个找回来。</translation>
     </message>
+    <message>
+        <source>Multi-window casting</source>
+        <translation>多窗口投屏</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n app window(s)</source>
+        <translation>
+            <numerusform>%n 个应用窗口</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Tablet</source>
+        <translation>平板</translation>
+    </message>
+    <message>
+        <source>Focus</source>
+        <translation>聚焦</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
     <message numerus="yes">
         <source>%n mirroring</source>
         <translation>
@@ -7947,6 +7981,22 @@
     <message>
         <source>Two copies whose times are this close count as one file. adb keeps whole seconds, so two is the smallest value that does not make every fresh copy look changed.</source>
         <translation>时间相差在这个范围内的两份副本算同一个文件。adb 只保留整秒，所以 2 是不会让刚复制完的文件看起来变过的最小值。</translation>
+    </message>
+    <message>
+        <source>Keep a version of every file that is overwritten</source>
+        <translation>为每个被覆盖的文件保留一个版本</translation>
+    </message>
+    <message>
+        <source>The copy a run is about to overwrite is parked under the sync folder&apos;s versions tree first, so a mistaken overwrite can be undone.</source>
+        <translation>运行即将覆盖的副本会先存入同步文件夹的版本树，以便撤销一次误覆盖。</translation>
+    </message>
+    <message>
+        <source>Versions kept for each file</source>
+        <translation>每个文件保留的版本数</translation>
+    </message>
+    <message>
+        <source>The oldest versions of a file are dropped after a run that parked a new one.</source>
+        <translation>一次存入新版本的运行结束后，会删除每个文件最旧的版本。</translation>
     </message>
     <message>
         <source>Pair added</source>

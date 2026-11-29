@@ -10,6 +10,7 @@
 
 #include <filesystem>
 #include <stop_token>
+#include <system_error>
 
 namespace {
 
@@ -178,6 +179,83 @@ TEST_CASE("pulling a file brings the mode and the time along")
     CHECK(result.items[0].attributeSkipped);
     CHECK(fake.saw(QStringLiteral("pull /sdcard/DCIM/readme.txt")));
     CHECK(countSyncItems(result.items).addedDown == 1);
+}
+
+TEST_CASE("versioning parks the local copy a pull is about to overwrite")
+{
+    Fixture fixture;
+    fixture.writeFile(QStringLiteral("a.txt"), "old-local");
+    fixture.context.local[QStringLiteral("a.txt")] =
+        SyncEntry{.size = 9, .mtime = 1795817600, .mode = 0644, .directory = false};
+    fixture.context.remote[QStringLiteral("a.txt")] =
+        SyncEntry{.size = 5, .mtime = 1795817700, .mode = 0644, .directory = false};
+    fixture.context.versioning = true;
+    fixture.context.keepVersions = 5;
+
+    FakeTransport fake;
+    const SyncRunResult result = fixture.run(
+        {SyncStep{.rel = QStringLiteral("a.txt"), .action = SyncAction::Pull, .reason = SyncReason::ChangedRemote}},
+        fake.transport);
+
+    CHECK(result.ok());
+    REQUIRE(result.items.size() == 1);
+    CHECK(result.items[0].outcome == SyncOutcome::Done);
+    // The old local copy was parked under the versions tree before the pull replaced it.
+    const std::filesystem::path parked =
+        fixture.root / L".gamescrcpy-sync" / L"versions" / L"20261127-221500-a.txt";
+    std::error_code error;
+    CHECK(std::filesystem::exists(parked, error));
+    CHECK(fake.saw(QStringLiteral("pull /sdcard/DCIM/a.txt")));
+}
+
+TEST_CASE("versioning pulls the phone's copy before a push overwrites it")
+{
+    Fixture fixture;
+    fixture.writeFile(QStringLiteral("a.txt"), "new-local");
+    fixture.context.local[QStringLiteral("a.txt")] =
+        SyncEntry{.size = 9, .mtime = 1795817700, .mode = 0644, .directory = false};
+    fixture.context.remote[QStringLiteral("a.txt")] =
+        SyncEntry{.size = 5, .mtime = 1795817600, .mode = 0644, .directory = false};
+    fixture.context.versioning = true;
+    fixture.context.keepVersions = 5;
+
+    FakeTransport fake;
+    const SyncRunResult result = fixture.run(
+        {SyncStep{.rel = QStringLiteral("a.txt"), .action = SyncAction::Push, .reason = SyncReason::ChangedLocal}},
+        fake.transport);
+
+    CHECK(result.ok());
+    REQUIRE(result.items.size() == 1);
+    CHECK(result.items[0].outcome == SyncOutcome::Done);
+    // The phone's old copy is pulled into the versions tree before the push replaces it.
+    CHECK(fake.saw(QStringLiteral("pull /sdcard/DCIM/a.txt")));
+    CHECK(fake.saw(QStringLiteral("push ")));
+    const int pullAt = fake.indexOf(QStringLiteral("pull /sdcard/DCIM/a.txt"));
+    const int pushAt = fake.indexOf(QStringLiteral("push "));
+    CHECK(pullAt >= 0);
+    CHECK(pushAt >= 0);
+    CHECK(pullAt < pushAt);
+}
+
+TEST_CASE("a fresh copy parks nothing, even with versioning on")
+{
+    Fixture fixture;
+    fixture.writeFile(QStringLiteral("a.txt"), "brand-new");
+    // Only the local side knows the file: this is a fresh copy, not an overwrite.
+    fixture.context.local[QStringLiteral("a.txt")] =
+        SyncEntry{.size = 9, .mtime = 1795817700, .mode = 0644, .directory = false};
+    fixture.context.versioning = true;
+    fixture.context.keepVersions = 5;
+
+    FakeTransport fake;
+    const SyncRunResult result = fixture.run(
+        {SyncStep{.rel = QStringLiteral("a.txt"), .action = SyncAction::Push, .reason = SyncReason::NewLocal}},
+        fake.transport);
+
+    CHECK(result.ok());
+    // No pull parks a phone copy that does not exist, and no local version is parked either.
+    CHECK_FALSE(fake.saw(QStringLiteral("pull ")));
+    CHECK(fake.saw(QStringLiteral("push ")));
 }
 
 TEST_CASE("a conflict keeps both copies and ends in one pass")

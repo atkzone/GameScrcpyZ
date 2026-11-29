@@ -2491,3 +2491,102 @@ const bool refused = !ok && closedAfterWrite(folder, detail);
 - 帮助：中英 `folder-sync.md` 各加“两边的时间 / The two clocks”与“改一组，或者复制一组 /
   Changing a pair, or copying one”，选项表从三个数变四个数；顺手把“手机上的文件夹手填路径”
   改成实际行为（从手机文件夹浏览器里挑）。
+
+## 2026-11-29（第十八轮）· 熄屏回归 panel power off，同步加全量版本化
+
+### 一、投屏：压背光这条路整个是错的，回归 scrcpy 的做法
+
+- 现象（用户连报两次）：熄屏后滑动桌面、Home、最近任务在手机上真的切了，投屏画面却不变。
+  一加 15 从 ColorOS 16 升到 ColorOS 17（**Android 17**）之后才出现；Mate40 Pro（HarmonyOS 4.2，
+  Android 12）投屏后根本不熄屏。
+- 上一轮的方向是「压背光到 0.02」。真机证明**连这个下限都不行**：Android 17 的亮度策略会闭环，
+  把任何被压过的亮度反射回来，或者干脆把 display 判成 zero-nit／off 而停止出帧。压背光这条路
+  走不通，不是下限没找对，是方法本身错了。
+- 结论（和 scrcpy 一致）：**保持 `POWER_MODE_OFF` 关 panel power，同时让设备保持 awake**。
+  scrcpy 源码里 `USE_ANDROID_15_DISPLAY_POWER = false`——Android 15 的 `requestDisplayPower`
+  因为「不如预期」被禁用。我们照做：不碰亮度，只关 panel power，再补一个 stay-awake。
+- 代码（本轮）：
+  - **删掉 `wrappers/DisplayBrightness.java` 和它的测试**——上一轮的方向已废弃。
+  - `PowerState.userActivity()`：反射 `IPowerManager.userActivity`（`USER_ACTIVITY_EVENT_OTHER = 0`，
+    隐藏常量，自己写死），`SDK_INT >= 31` 用 4 参签名，老系统用 3 参。作用是**重置休眠计时器**，
+    让手机在投屏/熄屏期间不 doze——一旦 doze，下一记 touch/key 就被当「唤醒键」吞掉，正是最初的 bug。
+  - `ServerSessionHandler` 起一个 `ScheduledExecutorService`，每 20 秒调一次 `userActivity()`，
+    `controlConnected()` 启动、`connectionLost()` 停。
+  - `ScreenPower` 回归纯 `setDisplayPowerMode`：`set(false)` 只 `power.set(false)`（panel off）；
+    若设备已睡着先 `power.set(true)` 再 `power.set(false)`；`restore()`/`turnOn()` 只恢复 panel power。
+- 为什么这样能修好：输入策略只在「设备 doze」时才把下一记 touch/key 当唤醒键；panel 单独关掉
+  不影响输入路径，`userActivity()` 又保证设备不 doze。Home／最近任务／桌面滑动走的是同一条
+  注入路径，所以同一个根因一次修完。
+- 测试：`ScreenPowerTest` 重写为 7 条，核心断言是 `set(false)` 只产生 `power:off`（**没有**先
+  `power:on`，设备是醒着的）；睡着时才是 `power:on` 再 `power:off`；点亮只 `power:on`；已亮的
+  屏不动作；`restore()` 只撤自己做过的事；给不回去不炸；关不掉要报出来。
+- ⚠️ 真机仍需验证：一加 15 / ColorOS 17 熄屏后滑动、Home、最近任务、画面持续刷新；
+  Mate40 Pro / HarmonyOS 4.2 投屏后能否熄屏。`userActivity()` 是 shell 用户反射，个别 ROM 可能
+  拒掉（此时退回 `interactive()` 读 `PowerManager.isInteractive()` 的旧路径，行为不变但 doze 后
+  第一下可能仍被吞）。
+
+### 二、同步：全量版本化（开关 + 保留策略）
+
+- 语义：每个配对共用一个全局开关 `versioning` + 保留份数 `keepVersions`。开的时候，一次 run 里
+  每次要覆盖掉某一边的副本，都先把「即将被覆盖的旧版」存进 `.gamescrcpy-sync/versions/` 再覆盖，
+  这样一次误覆盖能撤销。
+- 落盘与字段：`SyncTuning` 加 `versioning = false`、`keepVersions = 5`（`clamp` 到 `1..kMostKeptVersions`
+  =50）。`readTuning()`/`writeFolderSyncConfig()` 逐键读写，老配置没有这些键就回落默认。
+- 版本目录结构：
+  ```text
+  .gamescrcpy-sync/versions/<父目录>/<yyyyMMdd-HHmmss>-<文件名>
+  例如 .gamescrcpy-sync/versions/DCIM/20261129-143000-a.png
+  ```
+  一个文件一个子目录，历史按时间戳（UTC）排最旧在前，同一秒两次覆盖也不会撞名。`versions` 树
+  被扫描层当 sync folder 自己的书签忽略，永远不会被同步回去。
+- 执行层（`FolderSyncRun.cpp`）：`overwritesRemote()` / `overwritesLocal()` 判断「这一步是不是覆盖」，
+  只有覆盖才存旧版——Push 到手机已有文件时先把手机旧版 pull 下来存进 versions（`parkRemoteVersion`），
+  Pull 到本机已有文件时先把本机旧版 `copy_file` 进 versions（`parkLocalVersion`）。全新文件（对边
+  没有）不存，因为没有被覆盖掉的东西。
+- 清理：`pruneSyncVersions(localRoot, keep)` 按子目录分组，每组按版本文件名排序删最旧的超量项。
+  `runPair()` 收尾时只在 `versioning` 开的情况下调它。
+- UI（`FolderSyncPage.qml` 选项对话框）：一个 `Switch`（版本控制开关）+ 一个 `NumberField`
+  （每个文件保留份数，开关关掉时禁用）。`setTuning(...)` 的签名从 4 参扩到 6 参（加 `versioning`、
+  `keepVersions`），四处 `onSubmitted` 全部补齐新参。
+- 测试：`FolderSyncConfigTests` 补版本路径命名与 `pruneSyncVersions` 清理；roundtrip 用例加
+  `versioning`/`keepVersions` 的默认、越界拉回、序列化往返；`FolderSyncRunTests` 加三条——Pull
+  覆盖前本机旧版已落盘、Push 覆盖前手机旧版先 pull（顺序断言）、全新文件不存任何旧版。
+
+### 三、多窗口投屏（设备列表内分组 + 按设备置顶）
+
+- 结论先行：**「同时投多个程序」和「平板模式」本来就在**。每个独立 app 投屏就是一个 `Row`
+  （serial 形如 `phoneSerial#N`，`row.host == 真机 serial`、`row.appPackage` 非空），
+  `DeviceManager::openAppDisplay()` 每次开一个新 `SessionController` + 新窗口；Apps 页的
+  「Cast each…」批量入口本来就会对每个勾选 app 各开一个窗口。平板模式 = 同一个 `VirtualDisplay`
+  给 `1280×800@160dpi`，app 读到宽屏就画平板布局（浏览器标签横排、地址栏变矮）。术语统一
+  「平板模式」，不用「电脑模式」。
+- 本轮补的是两个**管理缺口**：
+  1. **设备列表内的「多窗口投屏」区段**（`DevicesPage.qml` footer 里，排在「其他视频设备」之后）：
+     列出当前打开的程序投屏窗口，每项一个「聚焦」按钮（`showWindow` 把窗口带到前台）和一个
+     「关闭」按钮（`disconnectDevice` 收掉这个 app display）。数据来自新增的
+     `DeviceManager.appDisplays`（QVariantList，`openAppDisplay`/`endAppDisplay` 维护并
+     `emit appDisplaysChanged`），每项 `{serial, host, package, label, tablet}`。平板窗口显示
+     「平板」标签。
+  2. **置顶常用程序（按设备记）**：`DeviceSettings` 加 `pinnedApps`（`std::vector<std::string>`，
+     复用 `closedStarts` 的 textList 序列化，缺失键回落空、无需版本迁移）。`DeviceManager`
+     暴露 `pinnedApps(serial)`/`pinApp`/`unpinApp`（按 `deviceId` 持久化），`AppCatalog` 通过
+     Source 的 `pinned`/`pin`/`unpin` 回调转发，QML 侧唯一入口是 `AppCatalog.pinned`（QVariantList，
+     `{package, label, icon}`）与 `AppCatalog.togglePinned(package)`。
+- UI 落点：
+  - Apps 页顶部（Tabs 下）加「已置顶」横条，点一个弹出现有 `appMenu`（独立屏 / 平板模式 /
+    本机启动）。
+  - 当前选中 app 的「Launch」菜单（`launchMenu`）加「置顶到投屏列表 / 从投屏列表取消置顶」，
+    图标 `pin`，随 `AppCatalog.currentPinned` 切换文案。
+- 新增 role：`DeviceManager` 的 `AppPackageRole`/`AppLabelRole`/`AppTabletRole` + roleNames 的
+  `appPackage`/`appLabel`/`appTablet`，供 QML 识别 app display 行（`host` 本来就有 `HostRole`）。
+- 测试：`SettingsTests` 加 `pinnedApps` 序列化往返；`AppCatalogTests` 加「置顶返回顺序、置顶调
+  用 pin 回调、再次切换调 unpin、未知 app 无操作」。
+
+### 测试与门禁
+
+- `msvc-debug` 编译通过；`gs_app_tests` 全绿（版本化 + 置顶新增用例）。
+- Android `:server:test` 通过（`ScreenPowerTest` 7 条重写，`DisplayBrightnessTest` 已删）。
+- `check_source_rules.py` 0 violation；`check_translations.py` 0 missing；`all_qmllint` 0 警告
+  （新增多窗口投屏与置顶文案已补中英文）。
+
+

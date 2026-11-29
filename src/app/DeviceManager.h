@@ -149,6 +149,7 @@ class DeviceManager : public QAbstractListModel
     Q_PROPERTY(QStringList onlineSerials READ onlineSerials NOTIFY countsChanged FINAL)
     Q_PROPERTY(QVariantMap leadDevice READ leadDevice NOTIFY countsChanged FINAL)
     Q_PROPERTY(QVariantList mirrors READ mirrors NOTIFY mirrorsChanged FINAL)
+    Q_PROPERTY(QVariantList appDisplays READ appDisplays NOTIFY appDisplaysChanged FINAL)
     Q_PROPERTY(QVariantList taskRuns READ taskRuns NOTIFY taskRunsChanged FINAL)
     Q_PROPERTY(QVariantList taskHistory READ taskHistory NOTIFY taskRunsChanged FINAL)
     Q_PROPERTY(gs::app::DeviceBatch* batch READ batch CONSTANT FINAL)
@@ -191,6 +192,9 @@ public:
         DeviceIdRole,
         GuideRole,
         HostRole,
+        AppPackageRole,
+        AppLabelRole,
+        AppTabletRole,
         FactsRole,
         HelpRole,
         CaptureRole,
@@ -223,6 +227,7 @@ public:
     [[nodiscard]] QStringList onlineSerials() const;
     [[nodiscard]] QVariantMap leadDevice() const;
     [[nodiscard]] QVariantList mirrors() const;
+    [[nodiscard]] QVariantList appDisplays() const;
     [[nodiscard]] std::vector<DeviceFacts> facts() const;
     [[nodiscard]] std::optional<DeviceFacts> facts(const QString& serial) const;
     void retranslate();
@@ -317,6 +322,11 @@ public:
     Q_INVOKABLE void setPhoneStatus(const QString& serial, bool on);
     Q_INVOKABLE QStringList noPictureLimits(const QString& serial = {}) const;
     Q_INVOKABLE QVariantMap phoneDetails(const QString& deviceId) const;
+    // Pinned apps for the multi-window casting list: a per-device list of packages the user wants to
+    // keep handy. `serial` is the phone's own serial (not an app display's).
+    Q_INVOKABLE QStringList pinnedApps(const QString& serial) const;
+    Q_INVOKABLE void pinApp(const QString& serial, const QString& package);
+    Q_INVOKABLE void unpinApp(const QString& serial, const QString& package);
     Q_INVOKABLE QString openVisionWorkbench(const QString& serial, const QString& profileId);
     QString requestMaterials(const QString& client, const QString& serial, const QString& profileId,
                              const QString& profileName, const QString& folder, const QVariantList& items,
@@ -396,6 +406,7 @@ signals:
     void countsChanged();
     void devicePanelWanted(const QString& extension, const QString& panel, const QString& device, const QString& name);
     void mirrorsChanged();
+    void appDisplaysChanged();
     void filterBudgetExceeded(const QString& serial, const QString& filter, double frameMs);
     void appCommandRequested(const QString& command, const QString& serial);
     void installUpdated(const QVariantMap& job);

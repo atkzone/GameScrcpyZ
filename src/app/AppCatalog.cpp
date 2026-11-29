@@ -415,6 +415,7 @@ void AppCatalog::open(const QString& serial)
         emit currentChanged();
         emit selectionChanged();
         emit workChanged();
+        emit pinnedChanged();
     }
     m_wantList = !serial.isEmpty();
     m_listFailed = false;
@@ -646,6 +647,49 @@ void AppCatalog::toggleChecked(const QString& package)
     }
     m_model.setChecked(package, !m_model.isChecked(package));
     emit selectionChanged();
+}
+
+QVariantList AppCatalog::pinned() const
+{
+    QVariantList list;
+    if (!m_source.pinned) {
+        return list;
+    }
+    const QStringList packages = m_source.pinned(m_serial);
+    list.reserve(packages.size());
+    for (const QString& package : packages) {
+        const AppItem* app = m_model.find(package);
+        if (app == nullptr) {
+            continue;
+        }
+        list.append(QVariantMap{{QStringLiteral("package"), app->package},
+                                {QStringLiteral("label"), app->label},
+                                {QStringLiteral("icon"), app->icon}});
+    }
+    return list;
+}
+
+bool AppCatalog::currentPinned() const
+{
+    if (m_current.isEmpty() || !m_source.pinned) {
+        return false;
+    }
+    return m_source.pinned(m_serial).contains(m_current);
+}
+
+void AppCatalog::togglePinned(const QString& package)
+{
+    if (m_model.find(package) == nullptr || !m_source.pin || !m_source.unpin) {
+        return;
+    }
+    if (currentPinned() && package == m_current) {
+        m_source.unpin(m_serial, package);
+    } else if (m_source.pinned && m_source.pinned(m_serial).contains(package)) {
+        m_source.unpin(m_serial, package);
+    } else {
+        m_source.pin(m_serial, package);
+    }
+    emit pinnedChanged();
 }
 
 void AppCatalog::checkAll()

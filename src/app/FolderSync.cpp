@@ -41,6 +41,8 @@ SyncTuning readTuning(const QJsonObject& stored)
     tuning.lockRetries = stored.value(QStringLiteral("lockRetries")).toInt(tuning.lockRetries);
     tuning.quarantineDays = stored.value(QStringLiteral("quarantineDays")).toInt(tuning.quarantineDays);
     tuning.mtimeSlack = stored.value(QStringLiteral("mtimeSlack")).toInt(tuning.mtimeSlack);
+    tuning.versioning = stored.value(QStringLiteral("versioning")).toBool(tuning.versioning);
+    tuning.keepVersions = stored.value(QStringLiteral("keepVersions")).toInt(tuning.keepVersions);
     return cleanSyncTuning(tuning);
 }
 
@@ -450,6 +452,8 @@ QByteArray writeFolderSyncConfig(const FolderSyncConfig& config)
     tuning.insert(QStringLiteral("lockRetries"), config.tuning.lockRetries);
     tuning.insert(QStringLiteral("quarantineDays"), config.tuning.quarantineDays);
     tuning.insert(QStringLiteral("mtimeSlack"), config.tuning.mtimeSlack);
+    tuning.insert(QStringLiteral("versioning"), config.tuning.versioning);
+    tuning.insert(QStringLiteral("keepVersions"), config.tuning.keepVersions);
     root.insert(QStringLiteral("tuning"), tuning);
     if (!config.compareTool.isEmpty()) {
         root.insert(QStringLiteral("compareTool"), config.compareTool);
@@ -586,6 +590,29 @@ QString syncTrashPath(const QString& rel, std::int64_t when)
     return syncTrashFolder(when) + u'/' + rel;
 }
 
+QString syncVersionsRoot()
+{
+    return QStringLiteral(".gamescrcpy-sync/versions");
+}
+
+QString syncVersionsFolder(const QString& rel)
+{
+    // Versions of `DCIM/a.png` sit in `versions/DCIM/`, one entry per overwrite, so the history of a
+    // file lives beside the file's own parent and cannot collide with the file itself.
+    const qsizetype slash = rel.lastIndexOf(u'/');
+    const QString parent = slash < 0 ? QString() : rel.left(slash);
+    return parent.isEmpty() ? syncVersionsRoot() : syncVersionsRoot() + u'/' + parent;
+}
+
+QString syncVersionPath(const QString& rel, std::int64_t when)
+{
+    const QString stamp =
+        QDateTime::fromSecsSinceEpoch(when).toUTC().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    const qsizetype slash = rel.lastIndexOf(u'/');
+    const QString name = slash < 0 ? rel : rel.mid(slash + 1);
+    return syncVersionsFolder(rel) + u'/' + stamp + u'-' + name;
+}
+
 QStringList staleSyncTrashDays(const QStringList& names, int keepDays, std::int64_t now)
 {
     QStringList stale;
@@ -647,6 +674,7 @@ SyncTuning cleanSyncTuning(SyncTuning tuning) noexcept
     tuning.lockRetries = std::clamp(tuning.lockRetries, 0, kMostLockRetries);
     tuning.quarantineDays = std::clamp(tuning.quarantineDays, 0, kMostQuarantineDays);
     tuning.mtimeSlack = std::clamp(tuning.mtimeSlack, 0, kMostMtimeSlack);
+    tuning.keepVersions = std::clamp(tuning.keepVersions, 1, kMostKeptVersions);
     return tuning;
 }
 
@@ -667,6 +695,48 @@ int pruneSyncTrash(const std::filesystem::path& localRoot, int keepDays, std::in
         QDir old(folder.filePath(name));
         if (old.removeRecursively()) {
             ++removed;
+        }
+    }
+    return removed;
+}
+
+int pruneSyncVersions(const std::filesystem::path& localRoot, int keep)
+{
+    if (keep <= 0) {
+        return 0;
+    }
+    const std::filesystem::path versions = localRoot / L".gamescrcpy-sync" / L"versions";
+    std::error_code error;
+    if (!std::filesystem::exists(versions, error) || !std::filesystem::is_directory(versions, error)) {
+        return 0;
+    }
+    // Group every version file by the folder it sits in: one folder holds the whole history of one
+    // file, so "keep the newest N" is "drop the oldest of each folder's contents". Names are
+    // `<yyyyMMdd-HHmmss>-<name>`, which sorts oldest first.
+    std::map<std::filesystem::path, std::vector<std::filesystem::path>> grouped;
+    for (const std::filesystem::directory_entry& entry :
+         std::filesystem::recursive_directory_iterator(versions, std::filesystem::directory_options::none, error)) {
+        if (error) {
+            return 0;
+        }
+        if (entry.is_regular_file(error) && !error) {
+            grouped[entry.path().parent_path()].push_back(entry.path());
+        }
+    }
+    int removed = 0;
+    for (auto& [folder, files] : grouped) {
+        if (files.size() <= static_cast<std::size_t>(keep)) {
+            continue;
+        }
+        std::sort(files.begin(), files.end());
+        const std::size_t over = files.size() - static_cast<std::size_t>(keep);
+        for (std::size_t i = 0; i < over; ++i) {
+            std::filesystem::remove(files[i], error);
+            if (error) {
+                error.clear();
+            } else {
+                ++removed;
+            }
         }
     }
     return removed;

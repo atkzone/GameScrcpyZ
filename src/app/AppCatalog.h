@@ -130,6 +130,8 @@ class AppCatalog final : public QObject
     Q_PROPERTY(QVariantMap eligible READ eligible NOTIFY selectionChanged FINAL)
     Q_PROPERTY(bool busy READ busy NOTIFY workChanged FINAL)
     Q_PROPERTY(QString activity READ activity NOTIFY workChanged FINAL)
+    Q_PROPERTY(QVariantList pinned READ pinned NOTIFY pinnedChanged FINAL)
+    Q_PROPERTY(bool currentPinned READ currentPinned NOTIFY pinnedChanged FINAL)
 
 public:
     static constexpr int kIconSize = 96;
@@ -143,6 +145,9 @@ public:
         std::function<void(const QString& serial, const QString& package, const QString& label, bool independent,
                            bool tablet)>
             launch;
+        std::function<QStringList(const QString& serial)> pinned;
+        std::function<void(const QString& serial, const QString& package)> pin;
+        std::function<void(const QString& serial, const QString& package)> unpin;
     };
 
     struct Actions {
@@ -184,6 +189,9 @@ public:
     [[nodiscard]] QVariantMap eligible() const;
     [[nodiscard]] bool busy() const noexcept { return !m_running.empty(); }
     [[nodiscard]] QString activity() const;
+    // The pinned apps for the current device, as {package, label, icon} entries in pin order.
+    [[nodiscard]] QVariantList pinned() const;
+    [[nodiscard]] bool currentPinned() const;
 
     Q_INVOKABLE void open(const QString& serial);
     Q_INVOKABLE void close();
@@ -191,6 +199,7 @@ public:
     Q_INVOKABLE void launch(const QString& package, bool independent, bool tablet = false);
     Q_INVOKABLE void copyPackage(const QString& package) const;
     Q_INVOKABLE void toggleChecked(const QString& package);
+    Q_INVOKABLE void togglePinned(const QString& package);
     Q_INVOKABLE void checkAll();
     Q_INVOKABLE void clearChecked();
     Q_INVOKABLE QVariantMap plan(const QString& action, bool batch) const;
@@ -219,6 +228,7 @@ signals:
     void selectionChanged();
     void workChanged();
     void reported(const QString& text, const QString& tone);
+    void pinnedChanged();
 
 private:
     struct Running {

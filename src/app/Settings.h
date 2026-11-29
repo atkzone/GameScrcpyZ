@@ -1192,6 +1192,7 @@ struct DeviceSettings {
     std::string profile;
     std::map<std::string, std::string, std::less<>> apps;
     std::vector<std::string> closedStarts;
+    std::vector<std::string> pinnedApps;
     std::map<std::string, Value, std::less<>> overrides;
     std::map<std::string, DeviceExtension, std::less<>> extensions;
     ControlOrientation controlOrientation = ControlOrientation::Profile;
@@ -1210,6 +1211,7 @@ struct DeviceSettings {
         v.text("profile", m.profile, kMaxProfileIdLength);
         v.textMap("apps", m.apps, kMaxPackageLength, kMaxProfileIdLength);
         v.textList("closedStarts", m.closedStarts, kMaxClosedStarts, kMaxPackageLength);
+        v.textList("pinnedApps", m.pinnedApps, kMaxClosedStarts, kMaxPackageLength);
         v.overrides("overrides", m.overrides);
         v.map("extensions", m.extensions, kMaxExtensionIdLength);
         v.choice("controlOrientation", m.controlOrientation, kControlOrientationNames);

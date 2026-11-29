@@ -73,6 +73,10 @@ struct SyncRunContext {
     // How often a file another program has open is tried again before it is reported as locked. Zero
     // means give up at once, which is what a user who set it to zero asked for.
     int lockRetries = 3;
+    // When true, a run parks the copy it is about to overwrite before doing so (see
+    // `parkLocalVersion`), and `keepVersions` is how many per file stay before the oldest go.
+    bool versioning = false;
+    int keepVersions = 5;
 };
 
 struct SyncRunResult {

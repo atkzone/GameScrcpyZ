@@ -129,6 +129,7 @@ TEST_CASE("devices keep their settings under their IDs, and only what differs fr
     devices.byId["aid:ab3f31256ae3d44c"].profile = "shooter-2";
     devices.byId["aid:ab3f31256ae3d44c"].apps = {{"com.example.shooter", "shooter-2"}, {"com.example.launcher", ""}};
     devices.byId["0123456789ABCDEF"] = DeviceSettings{};
+    devices.byId["R58M123ABC"].pinnedApps = {"com.example.browser", "com.example.notes"};
     const std::string json = save(devices);
     CHECK(json.find("0123456789ABCDEF") == std::string::npos);
     const Loaded<Devices> loaded = load<Devices>(json);
@@ -143,6 +144,9 @@ TEST_CASE("devices keep their settings under their IDs, and only what differs fr
           std::map<std::string, std::string, std::less<>>{{"com.example.shooter", "shooter-2"},
                                                          {"com.example.launcher", ""}});
     CHECK(loaded.document.byId.at("R58M123ABC").apps.empty());
+    CHECK(loaded.document.byId.at("R58M123ABC").pinnedApps ==
+          std::vector<std::string>{"com.example.browser", "com.example.notes"});
+    CHECK(loaded.document.byId.at("aid:ab3f31256ae3d44c").pinnedApps.empty());
     CHECK(save(Devices{}) == "{\n  \"format\": \"gamescrcpy.devices\",\n  \"version\": 1\n}\n");
 }
 

@@ -61,7 +61,6 @@ import com.gamescrcpy.server.video.VideoController;
 import com.gamescrcpy.server.wrappers.Apps;
 import com.gamescrcpy.server.wrappers.BatteryBroadcast;
 import com.gamescrcpy.server.wrappers.Clipboard;
-import com.gamescrcpy.server.wrappers.DisplayBrightness;
 import com.gamescrcpy.server.wrappers.DisplayPower;
 import com.gamescrcpy.server.wrappers.RotationLock;
 import com.gamescrcpy.server.wrappers.DisplayWatcher;
@@ -76,10 +75,19 @@ import com.gamescrcpy.server.wrappers.SystemSettings;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 final class ServerSessionHandler implements SessionServer.SessionHandler {
 
     private static final String SHOW_TOUCHES = "show_touches";
+
+    // How often the session nudges the phone's sleep timer while a picture is being mirrored. Any
+    // interval well under the shortest screen timeout keeps the device awake, so the panel can be
+    // dark without the phone dozing and swallowing the next touch or key.
+    private static final long KEEP_AWAKE_PERIOD_SECONDS = 20;
 
     private final VideoController video;
     private final AudioController audio = new AudioController(
@@ -100,6 +108,13 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
     private final Map<Integer, DisplaySnapshot> reported = new HashMap<>();
     private DisplayWatcher watcher;
     private volatile FrameEndpoint control;
+    private final ScheduledExecutorService keepAwake = Executors.newSingleThreadScheduledExecutor(
+            runnable -> {
+                final Thread thread = new Thread(runnable, "gs-awake");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private ScheduledFuture<?> keepAwakeTask;
 
     ServerSessionHandler(VideoController video, int touchLeadMillis) {
         this.video = video;
@@ -124,16 +139,7 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
         this.input = created;
         ScreenPower screenPower = null;
         try {
-            final DisplayPower power = DisplayPower.create();
-            DisplayBrightness dim = null;
-            try {
-                dim = DisplayBrightness.create();
-            } catch (PlatformException e) {
-                // Not fatal: the display power mode still darkens the screen, it just costs the
-                // first touch or key after it on the phones whose input policy watches for one.
-                Log.i("the backlight cannot be dimmed here, the display is turned off instead");
-            }
-            screenPower = new ScreenPower(power, dim);
+            screenPower = new ScreenPower(DisplayPower.create());
         } catch (PlatformException e) {
             Log.w("the screen cannot be turned off while mirroring", e);
         }
@@ -230,6 +236,7 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
         if (clipboard != null) {
             clipboard.controlConnected();
         }
+        startKeepAwake();
         synchronized (this) {
             reported.clear();
             try {
@@ -395,6 +402,7 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
 
     @Override
     public void connectionLost() {
+        stopKeepAwake();
         if (input != null) {
             input.releaseAll();
         }
@@ -412,6 +420,29 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
             clipboard.connectionLost();
         }
         bulkRequests.connectionLost();
+    }
+
+    // Keep the phone from dozing while it is mirrored. A dozing phone treats the next touch or key
+    // as the one that wakes it, which is exactly the "first swipe does nothing, Home needs two
+    // presses" bug a dark screen must never reintroduce. The panel power mode is off separately
+    // (see ScreenPower); this only resets the sleep timer.
+    private void startKeepAwake() {
+        synchronized (this) {
+            if (keepAwakeTask != null && !keepAwakeTask.isCancelled()) {
+                return;
+            }
+            keepAwakeTask = keepAwake.scheduleAtFixedRate(PowerState::userActivity, KEEP_AWAKE_PERIOD_SECONDS,
+                    KEEP_AWAKE_PERIOD_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    private void stopKeepAwake() {
+        synchronized (this) {
+            if (keepAwakeTask != null) {
+                keepAwakeTask.cancel(false);
+                keepAwakeTask = null;
+            }
+        }
     }
 
     private final class ClipboardPeer implements ClipboardSync.Peer {

@@ -847,6 +847,12 @@ QVariant DeviceManager::data(const QModelIndex& index, int role) const
         return guideOf(row);
     case HostRole:
         return row.host;
+    case AppPackageRole:
+        return row.appPackage;
+    case AppLabelRole:
+        return row.appLabel;
+    case AppTabletRole:
+        return row.appTablet;
     case FactsRole: {
         const QString attachment = row.demo != nullptr                  ? QStringLiteral("demo")
                                    : row.capture != nullptr             ? QStringLiteral("capture")
@@ -1820,6 +1826,8 @@ QHash<int, QByteArray> DeviceManager::roleNames() const
             {StatsRole, "stats"},               {WirelessRole, "wireless"},
             {ThumbnailRole, "thumbnail"},       {DeviceIdRole, "deviceId"},
             {GuideRole, "guide"},               {FactsRole, "facts"},
+            {HostRole, "host"},                 {AppPackageRole, "appPackage"},
+            {AppLabelRole, "appLabel"},         {AppTabletRole, "appTablet"},
             {TunnelOfferRole, "tunnelOffer"},   {CardRole, "card"},
             {LinksRole, "links"},               {HelpRole, "help"},
             {CaptureRole, "capture"},           {PictureRole, "picture"},
@@ -3955,6 +3963,22 @@ QVariantList DeviceManager::mirrors() const
     return list;
 }
 
+QVariantList DeviceManager::appDisplays() const
+{
+    QVariantList list;
+    for (const Row& row : m_rows) {
+        if (row.host.isEmpty() || row.appPackage.isEmpty()) {
+            continue;
+        }
+        list.append(QVariantMap{{QStringLiteral("serial"), row.serial},
+                                {QStringLiteral("host"), row.host},
+                                {QStringLiteral("package"), row.appPackage},
+                                {QStringLiteral("label"), row.appLabel},
+                                {QStringLiteral("tablet"), row.appTablet}});
+    }
+    return list;
+}
+
 void DeviceManager::useProfile(const QString& serial, const QString& id)
 {
     const int index = indexOf(serial);
@@ -4439,6 +4463,66 @@ void DeviceManager::closeStart(const QString& serial, const QString& package)
     }
     qInfo("start panel closed for %s on %s", qUtf8Printable(package), qUtf8Printable(row.name()));
     offerStart(row);
+}
+
+QStringList DeviceManager::pinnedApps(const QString& serial) const
+{
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return {};
+    }
+    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.deviceId.isEmpty()) {
+        return {};
+    }
+    const settings::DeviceSettings device = m_settings.device(row.deviceId.toStdString());
+    QStringList packages;
+    packages.reserve(static_cast<qsizetype>(device.pinnedApps.size()));
+    for (const std::string& package : device.pinnedApps) {
+        packages.append(QString::fromStdString(package));
+    }
+    return packages;
+}
+
+void DeviceManager::pinApp(const QString& serial, const QString& package)
+{
+    const int index = indexOf(serial);
+    if (index < 0 || package.isEmpty()) {
+        return;
+    }
+    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.deviceId.isEmpty()) {
+        return;
+    }
+    const std::string key = row.deviceId.toStdString();
+    settings::DeviceSettings device = m_settings.device(key);
+    const std::string wanted = package.toStdString();
+    if (std::find(device.pinnedApps.begin(), device.pinnedApps.end(), wanted) != device.pinnedApps.end()) {
+        return;
+    }
+    device.pinnedApps.push_back(wanted);
+    m_settings.setDevice(key, device);
+}
+
+void DeviceManager::unpinApp(const QString& serial, const QString& package)
+{
+    const int index = indexOf(serial);
+    if (index < 0 || package.isEmpty()) {
+        return;
+    }
+    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.deviceId.isEmpty()) {
+        return;
+    }
+    const std::string key = row.deviceId.toStdString();
+    settings::DeviceSettings device = m_settings.device(key);
+    const std::string wanted = package.toStdString();
+    const auto at = std::find(device.pinnedApps.begin(), device.pinnedApps.end(), wanted);
+    if (at == device.pinnedApps.end()) {
+        return;
+    }
+    device.pinnedApps.erase(at);
+    m_settings.setDevice(key, device);
 }
 
 void DeviceManager::followApp(Row& row)
@@ -8403,6 +8487,7 @@ void DeviceManager::openAppDisplay(const Row& phone, const QString& package, con
     beginInsertRows({}, at, at);
     m_rows.push_back(std::move(row));
     endInsertRows();
+    emit appDisplaysChanged();
 
     connect(controller, &SessionController::stateChanged, this,
             [this, key](const session::SessionState& state) { appDisplayChanged(key, state); });
@@ -8475,6 +8560,7 @@ void DeviceManager::endAppDisplay(const QString& key)
     }
     removeRow(index);
     updateStatsTimer();
+    emit appDisplaysChanged();
 }
 
 bool DeviceManager::filesOnline(const Row& row) const

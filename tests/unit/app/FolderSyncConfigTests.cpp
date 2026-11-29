@@ -308,18 +308,25 @@ TEST_CASE("the knobs keep their defaults, are pulled back into range and survive
     CHECK(old.tuning.quarantineDays == 0);
     // Two seconds is what adb's whole-second mtimes need to stop a fresh copy looking changed.
     CHECK(old.tuning.mtimeSlack == 2);
+    // Versioning is off until it is asked for: doubling the storage of every changed file is a cost
+    // nobody should pay by accident.
+    CHECK_FALSE(old.tuning.versioning);
+    CHECK(old.tuning.keepVersions == 5);
 
     // Values outside the range are pulled back rather than refused: a hand-edited file that asks for
     // five thousand reports should keep the maximum, not stop loading.
     const FolderSyncConfig wild = parseFolderSyncConfig(
         R"({"format":"gamescrcpy.folder-sync","version":1,"pairs":[],
-            "tuning":{"keepReports":5000,"lockRetries":-4,"quarantineDays":99999,"mtimeSlack":900}})",
+            "tuning":{"keepReports":5000,"lockRetries":-4,"quarantineDays":99999,"mtimeSlack":900,
+                      "versioning":true,"keepVersions":5000}})",
         &problem);
     CHECK(problem.isEmpty());
     CHECK(wild.tuning.keepReports == kMostKeptReports);
     CHECK(wild.tuning.lockRetries == 0);
     CHECK(wild.tuning.quarantineDays == kMostQuarantineDays);
     CHECK(wild.tuning.mtimeSlack == kMostMtimeSlack);
+    CHECK(wild.tuning.versioning);
+    CHECK(wild.tuning.keepVersions == kMostKeptVersions);
 
     // Zero reports would leave the page with nothing to show, so it means one.
     CHECK(cleanSyncTuning(SyncTuning{.keepReports = 0, .lockRetries = 0, .quarantineDays = 0}).keepReports == 1);
@@ -331,14 +338,25 @@ TEST_CASE("the knobs keep their defaults, are pulled back into range and survive
     CHECK(cleanSyncTuning(SyncTuning{.mtimeSlack = 0}).mtimeSlack == 0);
     CHECK(cleanSyncTuning(SyncTuning{.mtimeSlack = -3}).mtimeSlack == 0);
     CHECK(cleanSyncTuning(SyncTuning{.mtimeSlack = 9999}).mtimeSlack == kMostMtimeSlack);
+    // One version is the smallest "versioning" that still means anything; the ceiling stops growth.
+    CHECK(cleanSyncTuning(SyncTuning{.keepVersions = 0}).keepVersions == 1);
+    CHECK(cleanSyncTuning(SyncTuning{.keepVersions = -4}).keepVersions == 1);
+    CHECK(cleanSyncTuning(SyncTuning{.keepVersions = 9999}).keepVersions == kMostKeptVersions);
 
     FolderSyncConfig written;
     written.pairs = {samplePair()};
-    written.tuning = SyncTuning{.keepReports = 7, .lockRetries = 5, .quarantineDays = 30, .mtimeSlack = 9};
+    written.tuning = SyncTuning{.keepReports = 7,
+                                .lockRetries = 5,
+                                .quarantineDays = 30,
+                                .mtimeSlack = 9,
+                                .versioning = true,
+                                .keepVersions = 12};
     const FolderSyncConfig back = parseFolderSyncConfig(writeFolderSyncConfig(written), &problem);
     CHECK(problem.isEmpty());
     CHECK(back.tuning == written.tuning);
     CHECK(back.tuning.mtimeSlack == 9);
+    CHECK(back.tuning.versioning);
+    CHECK(back.tuning.keepVersions == 12);
     CHECK(back.pairs == written.pairs);
 }
 
@@ -385,6 +403,63 @@ TEST_CASE("the quarantine drops the days outside the window and nothing else")
     QTemporaryDir bare;
     REQUIRE(bare.isValid());
     CHECK(pruneSyncTrash(std::filesystem::path(bare.path().toStdWString()), 3, 1764260000) == 0);
+}
+
+TEST_CASE("a parked version is named by stamp then file, under its own file's folder")
+{
+    // `DCIM/a.png` keeps its history in `versions/DCIM/`, one entry per overwrite, named so it sorts
+    // oldest first and cannot collide across two overwrites in the same second.
+    CHECK(syncVersionsRoot() == QStringLiteral(".gamescrcpy-sync/versions"));
+    CHECK(syncVersionsFolder(QStringLiteral("a.png")) == QStringLiteral(".gamescrcpy-sync/versions"));
+    CHECK(syncVersionsFolder(QStringLiteral("DCIM/a.png")) ==
+          QStringLiteral(".gamescrcpy-sync/versions/DCIM"));
+    CHECK(syncVersionPath(QStringLiteral("DCIM/a.png"), 1764260000) ==
+          QStringLiteral(".gamescrcpy-sync/versions/DCIM/20251127-161320-a.png"));
+    // Whatever lands there is the sync folder's own business and must never sync back.
+    CHECK(syncPathIgnored(syncVersionPath(QStringLiteral("a.png"), 1764260000)));
+}
+
+TEST_CASE("version pruning drops the oldest of each file and touches nothing else")
+{
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const std::filesystem::path root(dir.path().toStdWString());
+
+    const auto writeVersion = [&root](const QString& folder, const QString& name) {
+        const std::filesystem::path path =
+            root / L".gamescrcpy-sync" / L"versions" / folder.toStdWString() / name.toStdWString();
+        std::error_code error;
+        std::filesystem::create_directories(path.parent_path(), error);
+        QFile file(QString::fromStdWString(path.wstring()));
+        REQUIRE(file.open(QIODevice::WriteOnly));
+        CHECK(file.write("x") == 1);
+    };
+    const auto exists = [&root](const QString& folder, const QString& name) {
+        std::error_code error;
+        return std::filesystem::exists(
+            root / L".gamescrcpy-sync" / L"versions" / folder.toStdWString() / name.toStdWString(), error);
+    };
+
+    // One file with three versions, another with one: keeping two drops only the oldest of the first.
+    writeVersion(QStringLiteral("DCIM"), QStringLiteral("20251124-101010-a.png"));
+    writeVersion(QStringLiteral("DCIM"), QStringLiteral("20251125-101010-a.png"));
+    writeVersion(QStringLiteral("DCIM"), QStringLiteral("20251126-101010-a.png"));
+    writeVersion(QStringLiteral("Music"), QStringLiteral("20251126-101010-b.mp3"));
+
+    CHECK(pruneSyncVersions(root, 2) == 1);
+    CHECK_FALSE(exists(QStringLiteral("DCIM"), QStringLiteral("20251124-101010-a.png")));
+    CHECK(exists(QStringLiteral("DCIM"), QStringLiteral("20251125-101010-a.png")));
+    CHECK(exists(QStringLiteral("DCIM"), QStringLiteral("20251126-101010-a.png")));
+    CHECK(exists(QStringLiteral("Music"), QStringLiteral("20251126-101010-b.mp3")));
+
+    // Running it again must not creep once nothing is over the limit.
+    CHECK(pruneSyncVersions(root, 2) == 0);
+
+    // Zero means drop nothing; a folder with no versions tree is a normal state.
+    CHECK(pruneSyncVersions(root, 0) == 0);
+    QTemporaryDir bare;
+    REQUIRE(bare.isValid());
+    CHECK(pruneSyncVersions(std::filesystem::path(bare.path().toStdWString()), 2) == 0);
 }
 
 TEST_CASE("only day folders outside the window are named for removal")
