@@ -76,7 +76,12 @@ public:
     [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
+    // A listing of the same folder keeps whatever filter is on -- refreshing should not quietly widen
+    // what is on screen -- while another folder starts unfiltered, since that is a new question.
     void reset(const QString& folder, std::vector<PhoneEntry> entries);
+    // Narrows the list to the names that contain `text`, ignoring case; empty shows the folder again.
+    void setFilter(const QString& text);
+    [[nodiscard]] const QString& filter() const noexcept { return m_filter; }
     void select(int row, Qt::KeyboardModifiers modifiers);
     void selectAll();
     void clearSelection();
@@ -84,6 +89,8 @@ public:
     [[nodiscard]] const QString& folder() const noexcept { return m_folder; }
     [[nodiscard]] const std::vector<PhoneEntry>& entries() const noexcept { return m_entries; }
     [[nodiscard]] const PhoneEntry* entry(int row) const;
+    // Every entry in the folder, whatever the filter hides; the page counts the difference.
+    [[nodiscard]] int totalCount() const noexcept { return static_cast<int>(m_entries.size()); }
     [[nodiscard]] QStringList names() const;
     [[nodiscard]] QStringList selectedNames() const;
     [[nodiscard]] std::vector<PhoneEntry> selected() const;
@@ -92,13 +99,22 @@ public:
 
 signals:
     void selectionChanged();
+    void filterChanged();
 
 private:
+    // Fills m_shown and m_rowOf from m_entries and m_filter. The caller owns the model reset.
+    void refilter();
+    [[nodiscard]] std::optional<std::size_t> positionOf(int row) const;
     void changeSelection(std::vector<char> next);
 
     QString m_folder;
     std::vector<PhoneEntry> m_entries;
     std::vector<char> m_selected;
+    // The rows the view shows, as positions in m_entries, and the way back for a dataChanged.
+    std::vector<std::size_t> m_shown;
+    std::vector<int> m_rowOf;
+    QString m_filter;
+    // A row of the view, not of m_entries: selecting by range walks what is on screen.
     int m_anchor = -1;
 };
 
@@ -159,6 +175,10 @@ class PhoneFiles final : public QObject
     // unless the phone refused a folder that scoped storage protects.
     Q_PROPERTY(QString alert READ alert NOTIFY stateChanged FINAL)
     Q_PROPERTY(int itemCount READ itemCount NOTIFY stateChanged FINAL)
+    // What the folder holds, before the filter; itemCount is what the list is showing.
+    Q_PROPERTY(int totalCount READ totalCount NOTIFY stateChanged FINAL)
+    // The text the list is narrowed to, kept on this pane so the field survives a refresh.
+    Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged FINAL)
     Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged FINAL)
     Q_PROPERTY(double selectedBytes READ selectedBytes NOTIFY selectionChanged FINAL)
     Q_PROPERTY(bool selectionHasFolders READ selectionHasFolders NOTIFY selectionChanged FINAL)
@@ -221,6 +241,9 @@ public:
     [[nodiscard]] QString problem() const;
     [[nodiscard]] const QString& alert() const noexcept { return m_alert; }
     [[nodiscard]] int itemCount() const { return m_model.rowCount(); }
+    [[nodiscard]] int totalCount() const { return m_model.totalCount(); }
+    [[nodiscard]] const QString& filter() const noexcept { return m_model.filter(); }
+    void setFilter(const QString& text);
     [[nodiscard]] int selectedCount() const { return static_cast<int>(m_model.selected().size()); }
     [[nodiscard]] double selectedBytes() const { return static_cast<double>(m_model.selectedBytes()); }
     [[nodiscard]] bool selectionHasFolders() const { return m_model.selectionHasFolders(); }
@@ -288,6 +311,7 @@ signals:
     void folderChanged();
     void stateChanged();
     void selectionChanged();
+    void filterChanged();
     void clipboardChanged();
     void transfersChanged();
     void dragChanged();

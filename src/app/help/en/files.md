@@ -49,7 +49,16 @@ Twelve tabs at most. Closing the last one goes back to Phone storage rather than
 - While the split is off the second pane does not read any folder, so nothing is spent on it.
 
 > [!TIP]
-> Dragging from one pane to the other exports to this computer rather than moving inside the phone. To move a file on the phone, download it first and upload it to the folder you want.
+> Dragging from one pane to the other copies inside the phone: the files never pass through this computer, and they land in the folder that pane is showing. Dropping outside the window, on Explorer for instance, downloads them. Panes showing two different phones refuse the drop, and the menu says why.
+
+## Finding a file in a folder
+
+A folder with a thousand files needs a way to narrow it down. <kbd>Ctrl</kbd>+<kbd>F</kbd> opens a filter box: the list narrows as you type, keeping the rows whose name contains those letters, ignoring case. Folders are filtered the same way.
+
+- The filter only narrows this pane's list; it does not change the folder. Opening another folder clears it, so a new folder never comes up empty for no visible reason.
+- The count above the list becomes "3 of 9" (the second pane of a split has no title row, so it does not show that count).
+- Selecting, deleting and copying only ever touch rows you can see: changing the words drops the selection rather than leave files selected out of sight.
+- <kbd>Esc</kbd> clears the words first; pressing it again clears the selection.
 
 ## Uploading and downloading
 

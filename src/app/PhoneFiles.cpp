@@ -139,31 +139,40 @@ PhoneFileModel::PhoneFileModel(QObject* parent) : QAbstractListModel(parent) {}
 
 int PhoneFileModel::rowCount(const QModelIndex& parent) const
 {
-    return parent.isValid() ? 0 : static_cast<int>(m_entries.size());
+    return parent.isValid() ? 0 : static_cast<int>(m_shown.size());
+}
+
+std::optional<std::size_t> PhoneFileModel::positionOf(int row) const
+{
+    if (row < 0 || row >= static_cast<int>(m_shown.size())) {
+        return std::nullopt;
+    }
+    return m_shown[static_cast<std::size_t>(row)];
 }
 
 QVariant PhoneFileModel::data(const QModelIndex& index, int role) const
 {
-    const PhoneEntry* found = index.isValid() ? entry(index.row()) : nullptr;
-    if (found == nullptr) {
+    const std::optional<std::size_t> position = index.isValid() ? positionOf(index.row()) : std::nullopt;
+    if (!position) {
         return {};
     }
+    const PhoneEntry& found = m_entries[*position];
     switch (role) {
     case NameRole:
     case Qt::DisplayRole:
-        return found->name;
+        return found.name;
     case DirectoryRole:
-        return found->directory;
+        return found.directory;
     case SizeRole:
-        return static_cast<double>(found->size);
+        return static_cast<double>(found.size);
     case SizeTextRole:
-        return found->directory ? QString() : fileSizeText(found->size);
+        return found.directory ? QString() : fileSizeText(found.size);
     case ModifiedRole:
-        return found->modified > 0 ? QVariant(QDateTime::fromSecsSinceEpoch(found->modified)) : QVariant();
+        return found.modified > 0 ? QVariant(QDateTime::fromSecsSinceEpoch(found.modified)) : QVariant();
     case PathRole:
-        return remoteChild(m_folder, found->name);
+        return remoteChild(m_folder, found.name);
     case SelectedRole:
-        return m_selected[static_cast<std::size_t>(index.row())] != 0;
+        return m_selected[*position] != 0;
     default:
         return {};
     }
@@ -174,6 +183,19 @@ QHash<int, QByteArray> PhoneFileModel::roleNames() const
     return {{NameRole, "name"},         {DirectoryRole, "directory"}, {SizeRole, "size"},
             {SizeTextRole, "sizeText"}, {ModifiedRole, "modified"},   {PathRole, "path"},
             {SelectedRole, "selected"}};
+}
+
+void PhoneFileModel::refilter()
+{
+    const QString needle = m_filter.trimmed();
+    m_shown.clear();
+    m_rowOf.assign(m_entries.size(), -1);
+    for (std::size_t i = 0; i < m_entries.size(); ++i) {
+        if (needle.isEmpty() || m_entries[i].name.contains(needle, Qt::CaseInsensitive)) {
+            m_rowOf[i] = static_cast<int>(m_shown.size());
+            m_shown.push_back(i);
+        }
+    }
 }
 
 void PhoneFileModel::reset(const QString& folder, std::vector<PhoneEntry> entries)
@@ -189,17 +211,48 @@ void PhoneFileModel::reset(const QString& folder, std::vector<PhoneEntry> entrie
         return order != 0 ? order < 0 : a.name < b.name;
     });
     beginResetModel();
+    // Moving to another folder drops the filter: the words were typed about the folder that was on
+    // screen, and keeping them is how a new folder comes up empty for no visible reason. A listing of
+    // the same folder keeps them, so refreshing does not quietly widen the list.
+    const bool moved = folder != m_folder;
+    if (moved) {
+        m_filter.clear();
+    }
     m_folder = folder;
     m_entries = std::move(entries);
     m_selected.assign(m_entries.size(), 0);
     m_anchor = -1;
+    refilter();
     endResetModel();
     emit selectionChanged();
+    if (moved) {
+        emit filterChanged();
+    }
+}
+
+void PhoneFileModel::setFilter(const QString& text)
+{
+    if (text == m_filter) {
+        return;
+    }
+    const bool had = std::ranges::any_of(m_selected, [](char each) { return each != 0; });
+    beginResetModel();
+    m_filter = text;
+    // A row the filter hides must not stay selected: the toolbar acts on every selected file, and
+    // the person clicking Delete can no longer see the ones they would be deleting.
+    m_selected.assign(m_entries.size(), 0);
+    m_anchor = -1;
+    refilter();
+    endResetModel();
+    if (had) {
+        emit selectionChanged();
+    }
+    emit filterChanged();
 }
 
 void PhoneFileModel::select(int row, Qt::KeyboardModifiers modifiers)
 {
-    const auto count = static_cast<int>(m_entries.size());
+    const auto count = static_cast<int>(m_shown.size());
     const bool add = modifiers.testFlag(Qt::ControlModifier);
     const bool range = modifiers.testFlag(Qt::ShiftModifier);
     if (row < 0 || row >= count) {
@@ -210,14 +263,16 @@ void PhoneFileModel::select(int row, Qt::KeyboardModifiers modifiers)
     }
     std::vector<char> next = add ? m_selected : std::vector<char>(m_entries.size(), 0);
     if (range && m_anchor >= 0 && m_anchor < count) {
+        // Both ends are rows of the view, so a range never reaches a row the filter hides.
         for (int i = std::min(m_anchor, row); i <= std::max(m_anchor, row); ++i) {
-            next[static_cast<std::size_t>(i)] = 1;
+            next[m_shown[static_cast<std::size_t>(i)]] = 1;
         }
     } else if (add) {
-        next[static_cast<std::size_t>(row)] = next[static_cast<std::size_t>(row)] != 0 ? 0 : 1;
+        const std::size_t position = m_shown[static_cast<std::size_t>(row)];
+        next[position] = next[position] != 0 ? 0 : 1;
         m_anchor = row;
     } else {
-        next[static_cast<std::size_t>(row)] = 1;
+        next[m_shown[static_cast<std::size_t>(row)]] = 1;
         m_anchor = row;
     }
     changeSelection(std::move(next));
@@ -225,7 +280,11 @@ void PhoneFileModel::select(int row, Qt::KeyboardModifiers modifiers)
 
 void PhoneFileModel::selectAll()
 {
-    changeSelection(std::vector<char>(m_entries.size(), 1));
+    std::vector<char> next(m_entries.size(), 0);
+    for (const std::size_t position : m_shown) {
+        next[position] = 1;
+    }
+    changeSelection(std::move(next));
 }
 
 void PhoneFileModel::clearSelection()
@@ -236,8 +295,10 @@ void PhoneFileModel::clearSelection()
 void PhoneFileModel::selectNames(const QStringList& names)
 {
     std::vector<char> next(m_entries.size(), 0);
-    for (std::size_t i = 0; i < m_entries.size(); ++i) {
-        next[i] = names.contains(m_entries[i].name) ? 1 : 0;
+    // Only rows on screen: a name the filter hides must not be selected behind the user's back, or
+    // the next Delete would reach a file that was never in the list.
+    for (const std::size_t position : m_shown) {
+        next[position] = names.contains(m_entries[position].name) ? 1 : 0;
     }
     changeSelection(std::move(next));
 }
@@ -248,9 +309,12 @@ void PhoneFileModel::changeSelection(std::vector<char> next)
     for (std::size_t i = 0; i < next.size() && i < m_selected.size(); ++i) {
         if ((next[i] != 0) != (m_selected[i] != 0)) {
             m_selected[i] = next[i];
-            const QModelIndex at = index(static_cast<int>(i));
-            emit dataChanged(at, at, {SelectedRole});
             changed = true;
+            const int row = i < m_rowOf.size() ? m_rowOf[i] : -1;
+            if (row >= 0) {
+                const QModelIndex at = index(row);
+                emit dataChanged(at, at, {SelectedRole});
+            }
         }
     }
     if (changed) {
@@ -260,10 +324,8 @@ void PhoneFileModel::changeSelection(std::vector<char> next)
 
 const PhoneEntry* PhoneFileModel::entry(int row) const
 {
-    if (row < 0 || row >= static_cast<int>(m_entries.size())) {
-        return nullptr;
-    }
-    return &m_entries[static_cast<std::size_t>(row)];
+    const std::optional<std::size_t> position = positionOf(row);
+    return position ? &m_entries[*position] : nullptr;
 }
 
 QStringList PhoneFileModel::names() const
@@ -411,6 +473,7 @@ PhoneFiles::PhoneFiles(adb::AdbClient adb, FileTransfers& transfers, Source sour
                                  .toStdWString();
     cleanDragFolders();
     connect(&m_model, &PhoneFileModel::selectionChanged, this, &PhoneFiles::selectionChanged);
+    connect(&m_model, &PhoneFileModel::filterChanged, this, &PhoneFiles::filterChanged);
     connect(&m_transfers, &FileTransfers::updated, this, &PhoneFiles::transferUpdated);
 }
 
@@ -558,6 +621,11 @@ void PhoneFiles::up()
 void PhoneFiles::refresh()
 {
     list(true);
+}
+
+void PhoneFiles::setFilter(const QString& text)
+{
+    m_model.setFilter(text);
 }
 
 void PhoneFiles::select(int row, int modifiers)

@@ -7601,6 +7601,14 @@
         <translation>这个文件夹是空的。</translation>
     </message>
     <message>
+        <source>Nothing here matches “%1”.</source>
+        <translation>这里没有与“%1”匹配的东西。</translation>
+    </message>
+    <message>
+        <source>Filter this folder</source>
+        <translation>筛选这个文件夹</translation>
+    </message>
+    <message>
         <source>Drop to upload to %1</source>
         <translation>松开即上传到 %1</translation>
     </message>

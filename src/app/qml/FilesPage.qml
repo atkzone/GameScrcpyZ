@@ -30,6 +30,9 @@ Item {
     readonly property int dateColumn: Theme.size.fieldWidth
     readonly property int sizeColumn: Theme.size.numberFieldWide
     readonly property int transferRow: Theme.size.listItem + Theme.space.md
+    // Whether the list is narrowed to fewer rows than the folder holds. Spaces alone are not a
+    // filter, so the count line and the empty state read the trimmed text.
+    readonly property bool hasFilter: page.files.filter.trim() !== ""
     // The pane on the other side of the split, when there is one. Carrying files there keeps them on
     // the phone instead of sending them down and back up through this computer.
     readonly property var otherFiles: page.pane === 0 ? FilePanes.secondPane : FilePanes.firstPane
@@ -230,7 +233,9 @@ Item {
             text: page.files.selectedCount > 0
                   ? qsTr("%n selected", "", page.files.selectedCount)
                     + (page.files.selectedBytes > 0 ? " · " + page.files.sizeText(page.files.selectedBytes) : "")
-                  : qsTr("%n item(s)", "", page.files.itemCount)
+                  : page.hasFilter
+                    ? qsTr("%1 of %2").arg(page.files.itemCount).arg(page.files.totalCount)
+                    : qsTr("%n item(s)", "", page.files.itemCount)
             color: Theme.colors.textTertiary
             font.pixelSize: Theme.type.body.size
         }
@@ -714,6 +719,31 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.space.xxs
 
+            // A folder of a thousand photos has no other way to find one file. The field appears
+            // while it is in use and goes away with Escape, so a pane that is not filtering keeps its
+            // full width for the path.
+            SearchField {
+                id: filterField
+
+                objectName: "filesFilter"
+                anchors.verticalCenter: parent.verticalCenter
+                width: Theme.size.fieldWidth
+                visible: page.files.filter !== "" || filterField.activeFocus
+                placeholderText: qsTr("Filter this folder")
+                shortcut: "Ctrl+F"
+                // The binding is not a second opinion: it is what redraws the field after the pane
+                // drops the filter itself, which happens when another folder is opened.
+                text: page.files.filter
+                onTextChanged: page.files.filter = text
+                Keys.onEscapePressed: {
+                    if (text !== "") {
+                        page.files.filter = ""
+                    } else {
+                        list.forceActiveFocus()
+                    }
+                }
+            }
+
             Button {
                 objectName: "filesDownload"
                 anchors.verticalCenter: parent.verticalCenter
@@ -935,8 +965,16 @@ Item {
                     page.openRow(page.lastRow)
             } else if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier)) {
                 page.files.selectAll()
+            } else if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) {
+                filterField.forceActiveFocus()
+                filterField.selectAll()
             } else if (event.key === Qt.Key_Escape) {
-                page.files.clearSelection()
+                // Escape means "never mind": first the words that narrowed the list, then the
+                // selection. In that order, because the filter is what hid the rows.
+                if (page.files.filter !== "")
+                    page.files.filter = ""
+                else
+                    page.files.clearSelection()
             } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
                 page.moveSelection(event.key === Qt.Key_Up ? -1 : 1, event.modifiers & Qt.ShiftModifier)
             } else {
@@ -1081,7 +1119,8 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         textFormat: Text.PlainText
         text: page.files.loading ? qsTr("Reading the folder…")
-                                 : qsTr("This folder is empty.")
+              : page.hasFilter ? qsTr("Nothing here matches “%1”.").arg(page.files.filter.trim())
+                               : qsTr("This folder is empty.")
         color: Theme.colors.textSecondary
         font.pixelSize: Theme.type.body.size
         wrapMode: Text.Wrap

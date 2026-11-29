@@ -997,3 +997,70 @@ TEST_CASE("the reason a selection cannot be carried names the pane that is in th
     panes.setPanes(&here, nullptr);
     CHECK(panes.carryProblem(0) == QStringLiteral("the other pane is not open"));
 }
+
+TEST_CASE("phone files: the filter narrows the list without hiding what a Delete would reach")
+{
+    PhoneFileModel model;
+    model.reset(QStringLiteral("/sdcard/DCIM"),
+                {folder("Camera"), file("IMG_0001.jpg"), file("IMG_0002.jpg"), file("img_backup.JPG"),
+                 file("notes.txt")});
+    int filterChanges = 0;
+    QObject::connect(&model, &PhoneFileModel::filterChanged, [&filterChanges] { ++filterChanges; });
+
+    CHECK(model.totalCount() == 5);
+    CHECK(model.rowCount() == 5);
+    CHECK(model.filter().isEmpty());
+
+    // Case is not part of the question people are asking, and the folder stays counted in full so the
+    // page can say "3 of 5".
+    model.setFilter(QStringLiteral("img"));
+    const QStringList narrowed = shownNames(model);
+    CHECK(narrowed.size() == 3);
+    CHECK(narrowed.contains(QStringLiteral("IMG_0001.jpg")));
+    CHECK(narrowed.contains(QStringLiteral("IMG_0002.jpg")));
+    CHECK(narrowed.contains(QStringLiteral("img_backup.JPG")));
+    CHECK_FALSE(narrowed.contains(QStringLiteral("notes.txt")));
+    CHECK(model.totalCount() == 5);
+    CHECK(filterChanges == 1);
+    // The rows are the folder's, not a copy: a path still names the file it belongs to.
+    CHECK(model.data(model.index(0), PhoneFileModel::PathRole).toString()
+          == QStringLiteral("/sdcard/DCIM/") + narrowed.at(0));
+
+    model.setFilter(QStringLiteral("img"));
+    CHECK(filterChanges == 1);
+
+    // Selecting all means all of what is on screen.
+    model.selectAll();
+    CHECK(model.selected().size() == 3);
+    CHECK_FALSE(model.selectedNames().contains(QStringLiteral("notes.txt")));
+
+    // New words drop the selection rather than leave rows selected where nobody can see them.
+    model.setFilter(QStringLiteral("notes"));
+    CHECK(model.selected().empty());
+    CHECK(model.rowCount() == 1);
+    REQUIRE(model.entry(0) != nullptr);
+    CHECK(model.entry(0)->name == QStringLiteral("notes.txt"));
+    model.select(0, Qt::NoModifier);
+    CHECK(model.data(model.index(0), PhoneFileModel::SelectedRole).toBool());
+    CHECK(model.selectedNames() == QStringList{QStringLiteral("notes.txt")});
+
+    // Nor can a name the filter hides be selected behind the user's back.
+    model.selectNames({QStringLiteral("IMG_0001.jpg")});
+    CHECK(model.selected().empty());
+
+    model.setFilter({});
+    CHECK(model.rowCount() == 5);
+    CHECK(model.filter().isEmpty());
+    CHECK(model.totalCount() == 5);
+
+    // A refresh of the same folder keeps the words; opening another folder drops them, because they
+    // were typed about the folder that was on screen.
+    model.setFilter(QStringLiteral("img"));
+    model.reset(QStringLiteral("/sdcard/DCIM"), {file("IMG_0003.jpg"), file("a.txt")});
+    CHECK(model.filter() == QStringLiteral("img"));
+    CHECK(shownNames(model) == QStringList{QStringLiteral("IMG_0003.jpg")});
+    model.reset(QStringLiteral("/sdcard/Download"), {file("report.pdf")});
+    CHECK(model.filter().isEmpty());
+    CHECK(model.rowCount() == 1);
+    CHECK(shownNames(model) == QStringList{QStringLiteral("report.pdf")});
+}

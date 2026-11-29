@@ -2235,3 +2235,38 @@ translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警
     （"another phone" 的判据与 `CHECK_FALSE(carryBetween)`），逐字还原后绿。
   - 全量：`gs_app_tests` 1324 用例 / 49320 断言全绿；门禁四条全绿、`all_qmllint` 0 警告（226 QML）。
 - 未做：真机验收；Android 端零改动（只出 Windows 的话不需要 `BYA`）。
+
+## 2026-11-29（第十四轮）· 目录里能筛了，而且"看得见的才动得到"
+- 改了什么：
+  - `PhoneFileModel`（`PhoneFiles.h/.cpp`）从"一个 vector 既是数据又是行"拆成三层：`m_entries`
+    是文件夹里的全部，`m_shown` 是这一屏显示的位置，`m_rowOf` 是反向表（`dataChanged` 要用）。
+    抄的是仓里已有的 `AppListModel`（`m_apps` / `m_shown`）那套，不是新发明。
+  - 新增 `setFilter(text)` / `filter()` / `totalCount()`：名字子串、不分大小写，空串恢复全部。
+    `reset()` 里**同一目录保留筛词、换目录丢掉**；`select` / `selectAll` / `selectNames` 全部按
+    "屏幕上的行"算，锚点 `m_anchor` 也改成屏幕行号。
+  - `PhoneFiles`：`filter`（READ/WRITE/NOTIFY）+ `totalCount`，`setFilter` 只做转发；把模型的
+    `filterChanged` 接到属性上，于是**换目录时是模型自己清筛词、属性跟着通知、输入框跟着清空**，
+    QML 不用反向对账。`itemCount` 的语义变成"这一屏有几行"，`totalCount` 是"文件夹里有多少"。
+  - `FilesPage.qml`：路径栏右侧加 `SearchField`（没在用且没有筛词时隐藏，`Esc` 先清词再清选中），
+    计数行在筛选中显示 `3 / 9`，空列表文案区分"文件夹是空的"与"没有匹配的"。
+- 为什么 1（真正的坑是行号）：选中、`selected()`、`selectedPaths()` 全是**按下标**存的。中间插进一层
+  "显示行号"以后，凡是把显示行当数据下标用的地方都会**静默指错行**——列表上看着 3 行，删掉的是另外
+  3 个。所以"行号 → 数据位置"收成 `positionOf()` 一处，`data()` 与 `entry()` 都走它；`changeSelection()`
+  用 `m_rowOf` 反查，只对**看得见的行**发 `dataChanged`（发一个隐藏行的 index 是发给不存在的行）。
+- 为什么 2（安全规则）：筛掉的行不许留在选中里。"3 行里删 1 行"和"9 行里删 3 行"是两个完全不同的
+  动作，而用户只看得见前者。所以改筛词就清选中；`selectNames()`（重命名/操作后恢复选中用）也只认
+  屏幕上的行，免得顺手选中一个被藏起来的同名文件。
+- 为什么 3（换目录清筛词）：不清的话，进新文件夹看到"没有匹配的"，而原因在另一个文件夹里打的字，
+  页面上没有任何线索。刷新同一个目录则保留——刷新不该偷偷把列表放宽。
+- 顺手还的文档欠账：中英两篇帮助 `files.md` 的 TIP 还写着"从一栏拖到另一栏是导出到电脑"，
+  第七轮就改成手机内部复制了。按现在的行为重写，并补上"拖到窗口外才是下载""两栏不是同一台手机
+  时不允许拖"。
+- 一个翻译上的小合并：`%1 of %2` 在 `FilesPage` 上下文里本来就有（传输面板的量），新计数直接复用
+  那条 `%1 / %2`，没有再造一条重复条目——`lrelease` 会为重复条目报 `dropping duplicate messages`。
+- 测试：`PhoneFilesTests` +1 条（29 断言）：大小写、`totalCount` 不变、`filterChanged` 只在真变时发、
+  `data(index(0), PathRole)` 跟着筛后的第一行（专咬行号映射）、筛选中 `selectAll` 只选 3 行、改筛词
+  清选中、`selectNames` 选不中被藏起来的名字、同一目录刷新保留筛词、换目录清空。
+- 咬合验证两处：① 去掉 `setFilter` 里的清选中 → `selected().empty()` 红；② 把 `positionOf()` 改成
+  直接返回行号 → 4 条断言红；逐字还原后全绿。
+- 门禁：translations 0 missing、source rules 0、`all_qmllint` 0 警告（227 QML）。
+- 未做：真机验收；Android 零改动（本轮按 KFCSTX 不出包）。
