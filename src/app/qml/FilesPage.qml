@@ -33,10 +33,18 @@ Item {
     // The pane on the other side of the split, when there is one. Carrying files there keeps them on
     // the phone instead of sending them down and back up through this computer.
     readonly property var otherFiles: page.pane === 0 ? FilePanes.secondPane : FilePanes.firstPane
-    readonly property bool canCarryOver: FilePanes.split && page.otherFiles !== null
-                                         && page.files.selectedCount > 0
-                                         && page.otherFiles.folder !== ""
-                                         && page.otherFiles.folder !== page.files.folder
+    // Why the menu should not offer to carry anything, empty when it should. The verdict comes from
+    // FilePanes, which the carry itself also asks, so the entry cannot be offered for something the
+    // action then refuses in silence. The reads below are only there to keep this binding following
+    // both panes -- a property read inside an invokable call is not tracked -- and the test on the
+    // list is not a second opinion, it only consumes it.
+    readonly property string carryProblem: {
+        const watched = [FilePanes.split, page.files.selectedCount, page.files.online, page.files.folder,
+                         page.otherFiles !== null ? page.otherFiles.folder : "",
+                         page.otherFiles !== null ? page.otherFiles.online : false,
+                         page.otherFiles !== null ? page.otherFiles.serial : ""]
+        return watched.length > 0 ? FilePanes.carryProblem(page.pane) : ""
+    }
 
     signal back()
 
@@ -1441,22 +1449,31 @@ Item {
             enabled: page.files.online
             onTriggered: page.files.copySelection(false)
         }
+        // Offered whenever there are two panes, refused with the reason while there is nothing to
+        // carry or nowhere to put it: an entry that disappears leaves the user guessing whether the
+        // second pane can be used at all.
         MenuItem {
             objectName: "fileMenuCarryCopy"
-            visible: page.canCarryOver
+            visible: FilePanes.split
             height: visible ? implicitHeight : 0
+            enabled: page.carryProblem === ""
             iconName: "folder-open"
             text: qsTr("Copy to the other pane")
-            description: qsTr("Into %1, without going through this computer").arg(page.otherFiles ? page.otherFiles.folder : "")
+            description: page.carryProblem !== ""
+                         ? page.carryProblem
+                         : qsTr("Into %1, without going through this computer").arg(page.otherFiles ? page.otherFiles.folder : "")
             onTriggered: FilePanes.carryBetween(page.pane, false)
         }
         MenuItem {
             objectName: "fileMenuCarryMove"
-            visible: page.canCarryOver
+            visible: FilePanes.split
             height: visible ? implicitHeight : 0
+            enabled: page.carryProblem === ""
             iconName: "scissors"
             text: qsTr("Move to the other pane")
-            description: qsTr("Into %1, without going through this computer").arg(page.otherFiles ? page.otherFiles.folder : "")
+            description: page.carryProblem !== ""
+                         ? page.carryProblem
+                         : qsTr("Into %1, without going through this computer").arg(page.otherFiles ? page.otherFiles.folder : "")
             onTriggered: FilePanes.carryBetween(page.pane, true)
         }
         MenuSeparator {

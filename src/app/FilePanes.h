@@ -159,9 +159,9 @@ public:
     Q_INVOKABLE QString tabPathIn(int pane, int index) const;
 
     Q_INVOKABLE void setSplit(bool on);
-    // Carries what one pane has selected into the folder the other pane shows. False when the split
-    // is off, there is nothing selected, or both panes are already on the same folder. Both panes
-    // are on the same phone, so the files never pass through this computer.
+    // Carries what one pane has selected into the folder the other pane shows. False exactly when
+    // carryProblem says why not; both panes being on the same phone is what keeps the files from
+    // going down to this computer and back up.
     Q_INVOKABLE bool carryBetween(int fromPane, bool cut);
     // A drag is in flight from `pane`, and it may be dropped on `pane2`. Both panes read the same
     // phone, so a drop that stays in this window is copied by the phone instead of the copies made
@@ -171,8 +171,11 @@ public:
     Q_INVOKABLE void endCarry();
     [[nodiscard]] Q_INVOKABLE bool canDropCarry(int pane) const;
     Q_INVOKABLE bool dropCarry(int pane);
-    // Whether the other pane is somewhere a selection could be carried to: what the file menu asks
-    // before it offers the two entries.
+    // Why what this pane has selected cannot go to the other pane; empty when it can. The file menu
+    // asks this before it offers the two entries and prints the answer as the reason, and
+    // carryBetween asks the same thing, so an entry that is offered and the action behind it cannot
+    // disagree about whether the move is possible.
+    [[nodiscard]] Q_INVOKABLE QString carryProblem(int fromPane) const;
     [[nodiscard]] Q_INVOKABLE bool canCarry(int fromPane) const;
     Q_INVOKABLE void setOrientation(const QString& orientation);
     Q_INVOKABLE void setRatio(double ratio);

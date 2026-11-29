@@ -7366,6 +7366,41 @@
     </message>
 </context>
 <context>
+    <name>FilePanes</name>
+    <message>
+        <source>there is no second pane</source>
+        <translation>当前没有第二个窗格</translation>
+    </message>
+    <message>
+        <source>this pane is not on screen</source>
+        <translation>这个窗格不在屏幕上</translation>
+    </message>
+    <message>
+        <source>the other pane is not open</source>
+        <translation>另一个窗格还没打开</translation>
+    </message>
+    <message>
+        <source>this pane is not connected</source>
+        <translation>这个窗格没有连上手机</translation>
+    </message>
+    <message>
+        <source>the other pane is not connected</source>
+        <translation>另一个窗格没有连上手机</translation>
+    </message>
+    <message>
+        <source>nothing is selected here</source>
+        <translation>这里还没有选中任何东西</translation>
+    </message>
+    <message>
+        <source>both panes are showing the same folder</source>
+        <translation>两个窗格显示的是同一个文件夹</translation>
+    </message>
+    <message>
+        <source>the other pane is showing another phone</source>
+        <translation>另一个窗格显示的是另一台手机</translation>
+    </message>
+</context>
+<context>
     <name>FilesPage</name>
     <message>
         <source>More</source>

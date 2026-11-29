@@ -550,22 +550,43 @@ void FilePanes::setFocus(int pane)
     emit changed();
 }
 
-bool FilePanes::canCarry(int fromPane) const
+QString FilePanes::carryProblem(int fromPane) const
 {
-    if (!m_state.split || !usablePane(fromPane)) {
-        return false;
+    if (!m_state.split) {
+        return tr("there is no second pane");
+    }
+    if (!usablePane(fromPane)) {
+        return tr("this pane is not on screen");
     }
     PhoneFiles* const source = fromPane == 0 ? m_first : m_second;
     PhoneFiles* const target = fromPane == 0 ? m_second : m_first;
-    if (source == nullptr || target == nullptr || !source->online() || !target->online()) {
-        return false;
+    if (source == nullptr || target == nullptr) {
+        return tr("the other pane is not open");
+    }
+    if (!source->online()) {
+        return tr("this pane is not connected");
+    }
+    if (!target->online()) {
+        return tr("the other pane is not connected");
     }
     if (source->selectedCount() == 0) {
-        return false;
+        return tr("nothing is selected here");
     }
-    // Both panes on the same folder means the files are already there; the menu entry would only
-    // be refused.
-    return !target->folder().isEmpty() && target->folder() != source->folder();
+    if (target->folder() == source->folder()) {
+        return tr("both panes are showing the same folder");
+    }
+    // Carrying runs cp or mv on the other pane's phone against paths that only exist on this one's:
+    // on a different phone that either fails or, worse, moves a file of the same name that happened
+    // to be there. A copy between phones has to go the long way round.
+    if (target->serial() != source->serial()) {
+        return tr("the other pane is showing another phone");
+    }
+    return {};
+}
+
+bool FilePanes::canCarry(int fromPane) const
+{
+    return carryProblem(fromPane).isEmpty();
 }
 
 bool FilePanes::carryBetween(int fromPane, bool cut)

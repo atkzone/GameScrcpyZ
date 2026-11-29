@@ -2201,3 +2201,37 @@ translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警
 - 门禁：`check_source_rules` 0 违规、`check_translations` 0 缺失、`check_qml_aot` 226 个 QML 文件
   0 次越界取属性、`all_qmllint` 0 警告。
 - 未做：真机验收；Android 端本轮零改动（只出 Windows 的话不需要 `BYA`）。
+
+## 2026-11-29（第十三轮）· "移到另一栏"的判据只留一处，点不动的时候说清为什么
+- 改了什么：
+  - `src/app/FilePanes.h/.cpp`：把 `canCarry()` 拆成 `carryProblem(fromPane) -> QString`，
+    `canCarry()` 退化成 `carryProblem(...).isEmpty()`。理由是翻译后的英文短句，按顺序查：
+    没有分栏 / 窗格号不在屏幕上 / 对面还没打开 / 本栏没连上 / 对面没连上 / 这里没选中东西 /
+    两栏同一个文件夹 / 两栏不是同一台手机。`carryBetween()` 的注释改成"当 carryProblem 说了不行时才为假"。
+  - `src/app/qml/FilesPage.qml`：删掉 `canCarryOver`（它在 QML 里另抄了一份判据，还比模型少两条：
+    两栏是否都连上、是不是同一台手机），换成 `carryProblem` 属性；两项菜单从
+    `visible: canCarryOver` 改成 `visible: FilePanes.split` + `enabled: carryProblem === ""`，
+    不能点时 `description` 直接显示那句理由。
+  - 译文：新增 `FilePanes` 上下文 8 条（"两个窗格显示的是同一个文件夹"等）。
+- 为什么：
+  1. `canCarry()` 的注释本来就写着"界面在给出这两项之前会问它"，但 QML 从来没问过——第三例
+     "能力齐全、入口为零"，只是这次零的是**判据的消费方**而不是功能本身。结果是：另一栏断线、
+     或两栏是不同的两台手机时，菜单项照样在，点下去 `carryBetween()` 默默返回 false，一个字都不说。
+  2. **跨两台手机不只是没反应，是会搬错文件**。`carryBetween()` 走的是对面那台的 `cp`/`mv`，
+     给的却是这一台的绝对路径；对面没有那些路径时是一次难看的 adb 报错，而对面**恰好有同名文件**
+     时，`mv` 会把它搬走——用户以为自己搬的是 A 机的文件。所以这条必须是硬拒绝，不能靠 adb 报错兜。
+  3. 菜单项改成"常在、不能点时说理由"，而不是"不能点就消失"：这两项是分栏唯一的显式用途，
+     消失会让人以为第二栏只是个摆设。
+- 一个顺带清掉的死字符串：`carryProblem` 里原本还有一条"the other pane is not showing a folder"，
+  写完测试才发现**永远不会出现**——`PhoneFiles::open()` 立刻把 `m_folder` 设成
+  `filesRoot()`，没连上时更早就被"没连上"拦下了。删掉，连同它那条译文。
+- 测试：
+  - `PhoneFilesTests` +2 条（64 断言）：
+    ① 正路：另一栏停在手机根目录时判据为空 → 选中后判据为空 → 两栏同一个文件夹 → 换另一台手机 →
+       回到同一台，`carryBetween` 真的把文件复制过去且源还在；
+    ② 反向：关闭分栏 / 窗格号 2 与 -1 / 对面没连上 / 本栏没连上 / 对面根本没打开，五种情况各拿到
+       对应的那句，并且 `carryBetween` 都是 false。
+  - 咬合验证：临时删掉跨机那条判断（`target->serial() != source->serial()`），上面两条断言立刻红
+    （"another phone" 的判据与 `CHECK_FALSE(carryBetween)`），逐字还原后绿。
+  - 全量：`gs_app_tests` 1324 用例 / 49320 断言全绿；门禁四条全绿、`all_qmllint` 0 警告（226 QML）。
+- 未做：真机验收；Android 端零改动（只出 Windows 的话不需要 `BYA`）。

@@ -896,3 +896,104 @@ TEST_CASE("a drag dropped on another pane is copied by the phone, not uploaded a
 
     CHECK(waitUntil(settled));
 }
+
+TEST_CASE("a copy into the other pane is offered only when both panes are on the same phone and folder")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFile("/sdcard/DCIM/a.jpg", "first");
+    storage.addFolder("/sdcard/backup");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const bool online = true;
+    const QTemporaryDir temp;
+    PhoneFiles here(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"carryhere");
+    PhoneFiles there(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"carrythere");
+    FileBookmarks memory(pathOf(temp) / L"carry.json");
+    FilePanes panes(memory);
+    panes.setPanes(&here, &there);
+    panes.setSplit(true);
+    const auto settled = [&] { return !here.busy() && !here.loading() && !there.busy() && !there.loading(); };
+
+    here.open(QStringLiteral("emulator-5556"));
+    there.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !here.loading() && !there.loading(); }));
+    here.enter(rowOf(here.model(), QStringLiteral("DCIM")));
+    REQUIRE(waitUntil([&] { return here.folder() == QStringLiteral("/sdcard/DCIM") && !here.loading(); }));
+
+    // Nothing picked yet, so there is nothing to carry wherever the other pane is.
+    CHECK(panes.carryProblem(0) == QStringLiteral("nothing is selected here"));
+
+    here.select(rowOf(here.model(), QStringLiteral("a.jpg")), 0);
+    // The other pane is still on the phone's root folder, which is a folder like any other.
+    CHECK(panes.carryProblem(0).isEmpty());
+    CHECK(panes.canCarry(0));
+
+    // Both panes on one folder: the files are already there, and a copy would be refused anyway.
+    there.openFolder(QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(waitUntil([&] { return there.folder() == QStringLiteral("/sdcard/DCIM") && !there.loading(); }));
+    CHECK(panes.carryProblem(0) == QStringLiteral("both panes are showing the same folder"));
+    CHECK_FALSE(panes.canCarry(0));
+    CHECK_FALSE(panes.carryBetween(0, false));
+
+    // Another phone reads nothing at those paths, and a name that happens to match would be moved
+    // in place of the file the user meant.
+    there.open(QStringLiteral("emulator-5557"));
+    REQUIRE(waitUntil([&] { return !there.loading(); }));
+    there.openFolder(QStringLiteral("/sdcard/backup"));
+    REQUIRE(waitUntil([&] { return there.folder() == QStringLiteral("/sdcard/backup") && !there.loading(); }));
+    CHECK(panes.carryProblem(0) == QStringLiteral("the other pane is showing another phone"));
+    CHECK_FALSE(panes.carryBetween(0, false));
+
+    // Back on the same phone, the same selection goes through.
+    there.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !there.loading(); }));
+    there.openFolder(QStringLiteral("/sdcard/backup"));
+    REQUIRE(waitUntil([&] { return there.folder() == QStringLiteral("/sdcard/backup") && !there.loading(); }));
+    REQUIRE(panes.carryProblem(0).isEmpty());
+    REQUIRE(panes.carryBetween(0, false));
+    REQUIRE(waitUntil(settled));
+    CHECK(storage.exists("/sdcard/backup/a.jpg"));
+    // A carry copies: what it came from is still where it was.
+    CHECK(storage.exists("/sdcard/DCIM/a.jpg"));
+}
+
+TEST_CASE("the reason a selection cannot be carried names the pane that is in the way")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFile("/sdcard/DCIM/a.jpg", "first");
+    storage.addFolder("/sdcard/backup");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const bool online = true;
+    const bool offline = false;
+    const QTemporaryDir temp;
+    PhoneFiles here(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"whyhere");
+    PhoneFiles gone(AdbClient(server.port()), transfers, onlinePhone(offline), pathOf(temp) / L"whygone");
+    FileBookmarks memory(pathOf(temp) / L"why.json");
+    FilePanes panes(memory);
+    panes.setPanes(&here, &gone);
+
+    // A closed split has no second pane at all.
+    CHECK(panes.carryProblem(0) == QStringLiteral("there is no second pane"));
+    panes.setSplit(true);
+    // A pane number that is not on screen cannot be the one carrying or the one carried into.
+    CHECK(panes.carryProblem(2) == QStringLiteral("this pane is not on screen"));
+    CHECK(panes.carryProblem(-1) == QStringLiteral("this pane is not on screen"));
+
+    here.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !here.loading(); }));
+    here.enter(rowOf(here.model(), QStringLiteral("DCIM")));
+    REQUIRE(waitUntil([&] { return here.folder() == QStringLiteral("/sdcard/DCIM") && !here.loading(); }));
+    here.select(rowOf(here.model(), QStringLiteral("a.jpg")), 0);
+
+    // The pane on the other side never connected, so there is nowhere for the files to land.
+    CHECK(panes.carryProblem(0) == QStringLiteral("the other pane is not connected"));
+    CHECK_FALSE(panes.carryBetween(0, false));
+    // The same answer, seen from the side that is not connected.
+    CHECK(panes.carryProblem(1) == QStringLiteral("this pane is not connected"));
+
+    panes.setPanes(&here, nullptr);
+    CHECK(panes.carryProblem(0) == QStringLiteral("the other pane is not open"));
+}
