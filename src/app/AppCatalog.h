@@ -134,7 +134,7 @@ class AppCatalog final : public QObject
     Q_PROPERTY(bool currentPinned READ currentPinned NOTIFY pinnedChanged FINAL)
 
 public:
-    static constexpr int kIconSize = 96;
+    static constexpr int kIconSize = 64;
     static constexpr std::size_t kIconsInFlight = 3;
     static constexpr int kBusyRetries = 2;
 

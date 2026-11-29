@@ -1,31 +1,30 @@
 package com.gamescrcpy.server.device;
 
 import com.gamescrcpy.server.Log;
-import com.gamescrcpy.server.wrappers.Backlight;
+import com.gamescrcpy.server.wrappers.DisplaySwitch;
 import com.gamescrcpy.server.wrappers.PlatformException;
 
-// Darkens the phone's screen while the picture keeps arriving here.
+// Turns the phone's physical display off while the picture keeps arriving here.
 //
-// The screen is darkened by dimming the backlight to its minimum (through the system brightness
-// settings), leaving the display in its normal power mode. That is the one combination that keeps
-// every frame flowing: on Android 15+ (and OEM builds like ColorOS 17) switching the display power
-// mode off makes the compositor stop composing, so the mirror freezes on the last picture while the
-// phone keeps responding. The input policy only treats the next touch or key as a wakeup when the
-// *device* has dozed, not when the panel is merely dark, so the companion `PowerState.userActivity()`
-// timer still keeps the phone awake while it is used from the computer.
+// This is scrcpy's own mechanism: `SurfaceControl.setDisplayPowerMode(POWER_MODE_OFF)` over every
+// physical display. It is the only way to actually darken the screen on Android 15+ / ColorOS 17,
+// where writing the `screen_brightness` system setting no longer changes the brightness at all (the
+// brightness loop owns it and ignores the setting). A still earlier `setDisplayBrightness`
+// reflection is overridden by the same loop.
 //
-// An earlier attempt turned the panel power off instead (`SurfaceControl.setDisplayPowerMode`). It
-// dimmed the screen but froze the stream on Android 17, and a still earlier attempt used the
-// reflection-only `SurfaceControl.setDisplayBrightness`, which Android 17's brightness loop
-// overrides. Writing the `screen_brightness` system setting is the path scrcpy's own guidance points
-// at for "off but still streaming".
+// Known OEM limitation: on ColorOS 15/17 (OnePlus) switching the display power off can make the
+// compositor stop composing the mirrored virtual display, so the stream freezes on the last picture
+// while the phone keeps responding. This is scrcpy issue #6022 and has no workaround upstream; it
+// does not happen on stock Android or on older builds (e.g. HarmonyOS 4.2 / Android 12). The
+// companion `PowerState.userActivity()` timer still keeps the phone awake so the next touch or key
+// is not swallowed by doze.
 public final class ScreenPower {
 
-    private final Backlight backlight;
+    private final DisplaySwitch displayPower;
     private boolean off;
 
-    public ScreenPower(Backlight backlight) {
-        this.backlight = backlight;
+    public ScreenPower(DisplaySwitch displayPower) {
+        this.displayPower = displayPower;
     }
 
     public synchronized void set(boolean on) throws PlatformException {
@@ -40,9 +39,9 @@ public final class ScreenPower {
         if (off) {
             return;
         }
-        backlight.dim();
+        displayPower.set(false);
         off = true;
-        Log.i("screen dimmed while mirroring; the device stays awake");
+        Log.i("the display is powered off while mirroring; the device stays awake");
     }
 
     private void turnOn() {
@@ -50,8 +49,12 @@ public final class ScreenPower {
             return;
         }
         off = false;
-        backlight.restore();
-        Log.i("screen brightness given back");
+        try {
+            displayPower.set(true);
+        } catch (PlatformException e) {
+            Log.w("cannot power the display back on", e);
+        }
+        Log.i("the display is powered back on");
     }
 
     public synchronized void restore() {
@@ -59,6 +62,10 @@ public final class ScreenPower {
             return;
         }
         off = false;
-        backlight.restore();
+        try {
+            displayPower.set(true);
+        } catch (PlatformException e) {
+            Log.w("cannot power the display back on", e);
+        }
     }
 }

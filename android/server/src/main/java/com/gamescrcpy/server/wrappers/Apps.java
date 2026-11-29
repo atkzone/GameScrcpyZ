@@ -15,6 +15,7 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.IInterface;
 import com.gamescrcpy.protocol.Enums.ErrorCode;
+import com.gamescrcpy.server.Log;
 import com.gamescrcpy.server.device.AppService;
 import com.gamescrcpy.server.device.ForegroundTracker;
 import java.io.ByteArrayOutputStream;
@@ -94,28 +95,33 @@ public final class Apps implements AppService.Platform {
 
     @Override
     public byte[] icon(String packageName, int sizePx) throws AppService.Failure {
-        final Drawable icon;
+        final Drawable source;
         try {
-            icon = packages.getApplicationIcon(packageName);
+            source = packages.getApplicationIcon(packageName);
         } catch (PackageManager.NameNotFoundException e) {
             throw new AppService.Failure(ErrorCode.NOT_FOUND, packageName + " is not installed", e);
         }
+        // Some ColorOS 17 icons crash the renderer natively (SIGSEGV) when drawn from the package
+        // manager's shared instance. Take an independent copy and let the garbage collector reclaim
+        // the bitmap instead of recycling it by hand: recycling under a live Canvas/Drawable has
+        // been seen to crash native graphics code on a OnePlus 15.
+        final Drawable icon = source.getConstantState() == null ? source : source.getConstantState().newDrawable();
         try {
+            Log.i("icon: drawing " + packageName + " at " + sizePx + "px");
             final Bitmap bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
             final Canvas canvas = new Canvas(bitmap);
             icon.setBounds(0, 0, sizePx, sizePx);
             icon.draw(canvas);
             final ByteArrayOutputStream png = new ByteArrayOutputStream();
             final boolean written = bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);
-            bitmap.recycle();
             if (!written) {
                 throw new AppService.Failure(ErrorCode.INTERNAL_ERROR, "the icon of " + packageName
                         + " could not be encoded");
             }
             return png.toByteArray();
-        } catch (RuntimeException e) {
+        } catch (Throwable t) {
             throw new AppService.Failure(ErrorCode.INTERNAL_ERROR, "cannot draw the icon of " + packageName + ": "
-                    + e, e);
+                    + t, t);
         }
     }
 

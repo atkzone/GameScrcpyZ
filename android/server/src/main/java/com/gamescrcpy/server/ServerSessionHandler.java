@@ -61,7 +61,7 @@ import com.gamescrcpy.server.video.VideoController;
 import com.gamescrcpy.server.wrappers.Apps;
 import com.gamescrcpy.server.wrappers.BatteryBroadcast;
 import com.gamescrcpy.server.wrappers.Clipboard;
-import com.gamescrcpy.server.wrappers.SettingsBacklight;
+import com.gamescrcpy.server.wrappers.DisplayPower;
 import com.gamescrcpy.server.wrappers.RotationLock;
 import com.gamescrcpy.server.wrappers.DisplayWatcher;
 import com.gamescrcpy.server.wrappers.Displays;
@@ -139,7 +139,7 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
         this.input = created;
         ScreenPower screenPower = null;
         try {
-            screenPower = new ScreenPower(new SettingsBacklight(SystemSettings.create()));
+            screenPower = new ScreenPower(DisplayPower.create());
         } catch (PlatformException e) {
             Log.w("the screen cannot be turned off while mirroring", e);
         }

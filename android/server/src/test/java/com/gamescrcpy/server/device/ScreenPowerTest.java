@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.gamescrcpy.server.wrappers.Backlight;
+import com.gamescrcpy.server.wrappers.DisplaySwitch;
 import com.gamescrcpy.server.wrappers.PlatformException;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,64 +12,56 @@ import org.junit.jupiter.api.Test;
 
 class ScreenPowerTest {
 
-    // Records what the screen was asked to do, in order, because the order is the fix: dimming the
-    // backlight keeps the display's power mode normal, so the compositor keeps composing and the
-    // stream never freezes on Android 15+ (ColorOS 17 included).
+    // Records what the display was asked to do, in order, because the order is the fix: powering
+    // the physical display off is the one call that actually darkens the screen on Android 15+
+    // (ColorOS 17 included), where the brightness setting is ignored.
     private static final class Calls {
-        final List<String> calls = new ArrayList<>();
+        final List<Boolean> calls = new ArrayList<>();
     }
 
-    private static final class FakeBacklight implements Backlight {
+    private static final class FakeDisplaySwitch implements DisplaySwitch {
         private final Calls calls;
         boolean refuse;
 
-        FakeBacklight(Calls calls) {
+        FakeDisplaySwitch(Calls calls) {
             this.calls = calls;
         }
 
         @Override
-        public void dim() throws PlatformException {
+        public void set(boolean on) throws PlatformException {
             if (refuse) {
                 throw new PlatformException("refused");
             }
-            calls.calls.add("dim");
-        }
-
-        @Override
-        public void restore() {
-            calls.calls.add("restore");
+            calls.calls.add(on);
         }
     }
 
     @Test
-    void turningTheScreenOffDimsTheBacklight() throws PlatformException {
+    void turningTheScreenOffPowersTheDisplayOff() throws PlatformException {
         final Calls calls = new Calls();
-        final ScreenPower power = new ScreenPower(new FakeBacklight(calls));
+        final ScreenPower power = new ScreenPower(new FakeDisplaySwitch(calls));
 
         power.set(false);
 
-        // The one assertion this whole change is about: only the backlight is dimmed. The display
-        // power mode is left alone, so SurfaceFlinger keeps producing frames and the mirror keeps
-        // refreshing while the phone works.
-        assertEquals(List.of("dim"), calls.calls);
+        assertEquals(List.of(false), calls.calls);
     }
 
     @Test
-    void lightingItAgainRestoresTheBacklight() throws PlatformException {
+    void lightingItAgainPowersTheDisplayOn() throws PlatformException {
         final Calls calls = new Calls();
-        final ScreenPower power = new ScreenPower(new FakeBacklight(calls));
+        final ScreenPower power = new ScreenPower(new FakeDisplaySwitch(calls));
 
         power.set(false);
         calls.calls.clear();
         power.set(true);
 
-        assertEquals(List.of("restore"), calls.calls);
+        assertEquals(List.of(true), calls.calls);
     }
 
     @Test
     void lightingAnAlreadyLitScreenDoesNothing() throws PlatformException {
         final Calls calls = new Calls();
-        final ScreenPower power = new ScreenPower(new FakeBacklight(calls));
+        final ScreenPower power = new ScreenPower(new FakeDisplaySwitch(calls));
 
         power.set(true);
 
@@ -77,20 +69,20 @@ class ScreenPowerTest {
     }
 
     @Test
-    void dimmingTwiceDimsOnce() throws PlatformException {
+    void turningItOffTwicePowersItOffOnce() throws PlatformException {
         final Calls calls = new Calls();
-        final ScreenPower power = new ScreenPower(new FakeBacklight(calls));
+        final ScreenPower power = new ScreenPower(new FakeDisplaySwitch(calls));
 
         power.set(false);
         power.set(false);
 
-        assertEquals(List.of("dim"), calls.calls);
+        assertEquals(List.of(false), calls.calls);
     }
 
     @Test
     void restoreOnlyUndoesSomethingThatWasDone() throws PlatformException {
         final Calls calls = new Calls();
-        final ScreenPower power = new ScreenPower(new FakeBacklight(calls));
+        final ScreenPower power = new ScreenPower(new FakeDisplaySwitch(calls));
 
         power.restore();
         assertTrue(calls.calls.isEmpty());
@@ -98,33 +90,33 @@ class ScreenPowerTest {
         power.set(false);
         calls.calls.clear();
         power.restore();
-        assertEquals(List.of("restore"), calls.calls);
+        assertEquals(List.of(true), calls.calls);
 
-        // Restoring twice must not restore the brightness a second time.
+        // Restoring twice must not power the display on a second time.
         calls.calls.clear();
         power.restore();
         assertTrue(calls.calls.isEmpty());
     }
 
     @Test
-    void aBacklightThatCannotBeGivenBackIsNotFatal() throws PlatformException {
+    void aDisplayThatCannotBeGivenBackIsNotFatal() throws PlatformException {
         final Calls calls = new Calls();
-        final FakeBacklight backlight = new FakeBacklight(calls);
-        final ScreenPower power = new ScreenPower(backlight);
+        final FakeDisplaySwitch display = new FakeDisplaySwitch(calls);
+        final ScreenPower power = new ScreenPower(display);
 
         power.set(false);
-        backlight.refuse = true;
+        display.refuse = true;
 
-        // A session ending must not throw because the phone changed its mind about the brightness.
+        // A session ending must not throw because the phone refused to light back up.
         power.restore();
     }
 
     @Test
-    void aFailedDimIsReported() {
+    void aFailedPowerOffIsReported() {
         final Calls calls = new Calls();
-        final FakeBacklight backlight = new FakeBacklight(calls);
-        backlight.refuse = true;
-        final ScreenPower power = new ScreenPower(backlight);
+        final FakeDisplaySwitch display = new FakeDisplaySwitch(calls);
+        display.refuse = true;
+        final ScreenPower power = new ScreenPower(display);
 
         assertThrows(PlatformException.class, () -> power.set(false));
     }
