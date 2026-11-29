@@ -106,6 +106,8 @@ QtObject {
     final readonly property int codeCellHeight: 40
     final readonly property int sideNav: 232
     final readonly property int listItem: 34
+    // A list row that also shows a second, smaller line (a file's full path under its name).
+    final readonly property int listItemTall: 48
     final readonly property int numberField: 92
     final readonly property int numberFieldWide: 112
     final readonly property int swatch: 24

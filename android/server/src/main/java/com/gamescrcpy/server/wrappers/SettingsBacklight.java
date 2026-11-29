@@ -51,6 +51,8 @@ public final class SettingsBacklight implements Backlight {
         settings.putSystem(MODE, "0");
         settings.putSystem(BRIGHTNESS, DIM);
         dimmed = true;
+        Log.i("dimmed screen via settings: mode " + originalMode + "->0, brightness " + originalBrightness
+                + "->" + DIM);
     }
 
     @Override

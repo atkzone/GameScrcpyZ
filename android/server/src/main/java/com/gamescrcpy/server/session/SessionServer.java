@@ -237,6 +237,7 @@ public final class SessionServer implements SessionTransport.Events {
                 Log.w("control frame truncated mid-stream; lingering to resume the session");
                 return null;
             }
+            Log.w("malformed control frame ends the session: " + e.error().specName());
             final ServerGoodbye goodbye = new ServerGoodbye();
             goodbye.reason = errorCodeFor(e);
             goodbye.message = "malformed control frame: " + e.error().specName();

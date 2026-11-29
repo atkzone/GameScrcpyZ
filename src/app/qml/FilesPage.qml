@@ -1055,6 +1055,7 @@ Item {
 
             required property int index
             required property string name
+            required property string path
             required property bool directory
             required property string sizeText
             required property var modified
@@ -1062,7 +1063,7 @@ Item {
 
             objectName: "fileRow"
             width: ListView.view.width
-            height: Theme.size.listItem
+            height: Theme.size.listItemTall
             Accessible.role: Accessible.ListItem
             Accessible.name: name
             Accessible.selected: selected
@@ -1084,15 +1085,32 @@ Item {
                 color: row.directory ? Theme.colors.accentText : Theme.colors.textSecondary
             }
 
-            Text {
+            Column {
                 x: page.nameIndent
                 width: Math.max(0, parent.width - page.nameIndent - page.dateColumn - page.sizeColumn - 2 * Theme.space.md)
                 anchors.verticalCenter: parent.verticalCenter
-                textFormat: Text.PlainText
-                text: row.name
-                elide: Text.ElideMiddle
-                color: Theme.colors.textPrimary
-                font.pixelSize: Theme.type.body.size
+                spacing: Theme.space.xs
+
+                Text {
+                    width: parent.width
+                    textFormat: Text.PlainText
+                    text: row.name
+                    elide: Text.ElideMiddle
+                    color: Theme.colors.textPrimary
+                    font.pixelSize: Theme.type.body.size
+                }
+
+                Text {
+                    width: parent.width
+                    textFormat: Text.PlainText
+                    // The full path is what tells two same-named files apart; it is dropped only when
+                    // it would repeat the name (the entry already sits at the folder root).
+                    text: row.path !== "" && row.path !== row.name ? row.path : ""
+                    visible: text !== ""
+                    elide: Text.ElideMiddle
+                    color: Theme.colors.textTertiary
+                    font.pixelSize: Theme.type.caption.size
+                }
             }
 
             Text {
