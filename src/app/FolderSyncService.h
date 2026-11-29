@@ -101,6 +101,10 @@ public:
     // Empty when the pair now carries them, otherwise why not -- and `pairs` then shows what was
     // actually stored, which is what the field is redrawn from.
     Q_INVOKABLE QString setPairExclude(const QString& id, const QString& text);
+    // Adds one previewed row to the pair's "never sync" list: the row's path below the pair's root
+    // for a file, or that path with `/**` for a folder, so the folder and everything under it stay
+    // put. Empty when the rule was added, otherwise why not.
+    Q_INVOKABLE QString addExclude(const QString& id, const QString& rel, bool directory);
     // The patterns that may travel; everything else stays put. An empty field means everything
     // travels and is stored as the single pattern `**`, so a pair always has a readable rule rather
     // than a blank that could later be mistaken for "nothing".

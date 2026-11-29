@@ -8250,6 +8250,10 @@
         <translation>复制到手机</translation>
     </message>
     <message>
+        <source>Nothing is selected to ignore</source>
+        <translation>没有选中要忽略的内容</translation>
+    </message>
+    <message>
         <source>Copy here</source>
         <translation>复制到电脑</translation>
     </message>
@@ -8276,6 +8280,10 @@
     <message>
         <source>Nothing can be planned</source>
         <translation>没法做出方案</translation>
+    </message>
+    <message>
+        <source>Path</source>
+        <translation>路径</translation>
     </message>
     <message>
         <source>Compare both copies</source>
@@ -8306,6 +8314,10 @@
     <message>
         <source>Only the first rows are listed; the rest follows the plan.</source>
         <translation>只列出前一部分，其余按方案处理。</translation>
+    </message>
+    <message>
+        <source>Never sync the selection</source>
+        <translation>永不同步选中项</translation>
     </message>
     <message>
         <source>Conflict</source>
@@ -8364,10 +8376,6 @@
     <message>
         <source>Action</source>
         <translation>动作</translation>
-    </message>
-    <message>
-        <source>Name</source>
-        <translation>名称</translation>
     </message>
     <message>
         <source>Bytes</source>
@@ -24063,6 +24071,14 @@
     <message>
         <source>this pair is already set up</source>
         <translation>这一组已经加过了</translation>
+    </message>
+    <message>
+        <source>nothing is chosen</source>
+        <translation>没有选中任何内容</translation>
+    </message>
+    <message>
+        <source>the ignore list is full</source>
+        <translation>忽略清单已满</translation>
     </message>
     <message>
         <source>(copy)</source>

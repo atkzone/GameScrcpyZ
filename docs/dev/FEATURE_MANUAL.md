@@ -2648,4 +2648,68 @@ const bool refused = !ok && closedAfterWrite(folder, detail);
 - `check_source_rules.py` 0 violation；`check_translations.py` 0 missing（本轮无新文案）。
 - Windows release + CTest、出包见本轮交付记录。
 
+## 2026-11-29（第二十轮）· 系统亮度设置死路，回归 scrcpy 面板电源；图标 SIGSEGV 定案
+
+### 一、投屏熄屏：`screen_brightness` 在 ColorOS 17 被彻底无视，改回 `setDisplayPowerMode`
+
+- 现象（用户第四轮反馈）：一加 15 / ColorOS 17 投屏**不自动熄屏了**，点「熄屏」按钮也不熄。
+- 决定性证据（`gamescrcpy.log`）：
+  `dimmed screen via settings: mode 0->0, brightness 1->1` —— 写之前就是 `mode=0`、`brightness=1`，
+  写之后还是 `1->1`，屏幕纹丝不动。说明 ColorOS 17 的亮度策略闭环根本不读 settings provider 里
+  的 `screen_brightness`，第十九轮「写系统亮度设置」这条路整个是死的。
+- 结论：Android 15 / ColorOS 17 上唯一真正能把屏按暗的，只有 scrcpy 官方的 `SurfaceControl.
+  setDisplayPowerMode(POWER_MODE_OFF)`（第十八轮做过、因「冻结」被推翻）。本轮把生产路径改回它。
+- 改动：
+  - 恢复 `wrappers/DisplayPower.java` + `wrappers/DisplayTokens.java`（从 `6d8d6d5^` 还原），新增
+    `wrappers/DisplaySwitch.java`（`set(boolean on)` 抽象，供 `ScreenPower` 测试注入）。
+  - `ScreenPower` 从「持有 `Backlight`」改回「持有 `DisplaySwitch`」：`turnOff()` 调
+    `displayPower.set(false)`、`turnOn()`/`restore()` 调 `set(true)`。
+  - `ServerSessionHandler` 接线：`new ScreenPower(DisplayPower.create())`。`SettingsBacklight` 保留
+    文件与测试，但生产路径不再走它。
+  - `ScreenPowerTest` 从 `FakeBacklight` 改 `FakeDisplaySwitch`，断言 off 传 `false`、on 传 `true`。
+- 已知限制（如实告知用户）：ColorOS 15/17（一加）关面板电源**可能**让 compositor 停止给投屏虚拟屏
+  出帧，画面冻在最后一帧（手机仍在响应）。这是 scrcpy 上游 issue #6022 记录的系统级问题、暂无解；
+  原生 Android 与旧系统（HarmonyOS 4.2 / Android 12）无此现象。若真机仍冻结，属设备限制，非回归。
+- 仍保留 stay-awake（周期重置休眠计时器），避免下一记触摸/按键被当唤醒动作吞掉。
+
+### 二、应用列表断开 #28 定案：不是协议错误，是服务端原生崩溃（SIGSEGV）
+
+- 决定性证据（同一份日志）：
+  `301 apps ... 301 icons to fetch` → `the server exited with code 139` → `connection lost while
+  streaming`。`139` = 128 + 11 = **SIGSEGV**：服务端进程在批量绘制图标时**原生段错误**，不是
+  `TRUNCATED`，也不是协议错误。
+- 真因：ColorOS 17 的 AdaptiveIcon 从包管理器的共享实例直接 `draw(canvas)` 会触发原生图形崩溃；
+  第十九轮把「半帧按断线处理」修的是重连，不是这个崩点。
+- 修复（`Apps.icon()`）：
+  1. `source.getConstantState().newDrawable()` 复制独立 Drawable，不再直接画共享实例。
+  2. 去掉手写 `bitmap.recycle()`——在活着的 Canvas/Drawable 下回收正是原生崩点，交 GC 回收。
+  3. 整段绘制包进 `catch (Throwable)`，出错报「cannot draw the icon of <包名>」，不再裸崩整个进程。
+  4. 逐项 `Log.i("icon: drawing ...")`，真机再崩能定位到具体哪一个应用。
+- 客户端减负（`AppCatalog.h`）：`kIconSize 96→64`、`kIconsInFlight 4→3`，降低一次性批量绘制压力。
+
+### 三、同步：预览里直接把文件/文件夹拉进忽略清单
+
+- 需求：可选择文件或文件夹加入「从不同步」清单。
+- 实现：
+  - `FolderSyncService` 新增 `Q_INVOKABLE addExclude(id, rel, directory)`：文件按相对路径加；
+    文件夹自动补 `/**`（`名称/**`），把整棵子树排除；去前导 `/`；忽略清单已满/没选中报文案。
+  - `FolderSyncPreview.qml` 新增 `applyIgnoreToSelection()` + 批量菜单「永不同步选中项」。
+  - 加完 `storeConfig()` + `emit pairsChanged()` + `rebuildPreviewIfOpen(id)`，被忽略的行立即从计划消失。
+- 文案（中）：`没有选中要忽略的内容` / `永不同步选中项` / `没有选中任何内容` / `忽略清单已满`。
+
+### 四、同步：预览「名称」列改「路径」，显示完整相对路径
+
+- 需求：同步预览中的「名称」改为「路径」，显示完整路径（不含设置的同步路径）。
+- 实现：`FolderSyncPreview.qml` 的 `nameText(item, side)` 从 basename 改为返回 `item.rel`（同步根下
+  的完整相对路径）；两侧表头 `Name` 改 `Path`（中译「路径」）。
+
+### 测试与门禁
+
+- Android `:server:testDebugUnitTest` 全绿（`ScreenPowerTest` 改 `FakeDisplaySwitch`、`SessionServerTest`
+  保留 TRUNCATED 重连语义）。
+- `all_qmllint` 0 warning；debug `GameScrcpy` 编译通过。
+- `check_source_rules.py` 0 violation；`check_translations.py` 0 missing（`Path`、`Never sync the
+  selection`、`nothing is chosen`、`the ignore list is full` 已补中译）。
+- Windows release + CTest、出包见本轮交付记录。
+
 

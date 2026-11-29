@@ -174,6 +174,28 @@ Item {
             board.toastRequested(qsTr("%n change(s) made; the rest do not apply", "", applied), "info")
     }
 
+    // Adds every selected row to the pair's "never sync" list: a file by its path below the pair's
+    // root, a folder by that path plus `/**`, so the folder and everything under it stay put. Each
+    // call re-plans the preview in the background, so the rows disappear from the table on their own.
+    function applyIgnoreToSelection() {
+        let applied = 0
+        let firstProblem = ""
+        for (const rel in board.selected) {
+            const found = board.allItems.find(each => each.rel === rel)
+            if (found === undefined)
+                continue
+            const problem = FolderSync.addExclude(board.pairId, rel, found.directory)
+            if (problem === "")
+                ++applied
+            else if (firstProblem === "")
+                firstProblem = problem
+        }
+        if (applied === 0 && firstProblem === "")
+            board.toastRequested(qsTr("Nothing is selected to ignore"), "warn")
+        else if (firstProblem !== "")
+            board.toastRequested(firstProblem, "warn")
+    }
+
     // Only the choices that make sense for this row. The plan already answered which those are --
     // a side that does not hold the file has nothing to copy, and a one-way pair forbids the copy
     // that goes against it -- so the menu reads that answer instead of keeping a second copy of the
@@ -322,8 +344,9 @@ Item {
         const has = side === "local" ? item.hasLocal : item.hasRemote
         if (!has)
             return ""
-        const cut = item.rel.lastIndexOf("/")
-        return cut >= 0 ? item.rel.substring(cut + 1) : item.rel
+        // The full path below the pair's root: what makes two same-named files in different folders
+        // tellable apart at a glance, and what an ignore rule or a compare needs to name the row.
+        return item.rel
     }
 
     function rowHolds(item) {
@@ -493,7 +516,7 @@ Item {
 
             HeadCell {
                 width: board.nameWidth
-                label: qsTr("Name")
+                label: qsTr("Path")
             }
 
             HeadCell {
@@ -514,7 +537,7 @@ Item {
 
             HeadCell {
                 width: board.nameWidth
-                label: qsTr("Name")
+                label: qsTr("Path")
             }
 
             HeadCell {
@@ -920,6 +943,13 @@ Item {
         MenuItem {
             text: board.optionLabel("follow")
             onTriggered: board.applyToSelection("follow")
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            text: qsTr("Never sync the selection")
+            onTriggered: board.applyIgnoreToSelection()
         }
     }
 }

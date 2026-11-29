@@ -721,6 +721,55 @@ QString FolderSyncService::setPairInclude(const QString& id, const QString& text
     return applyFilters(id, parseSyncIncludeList(text), std::nullopt);
 }
 
+QString FolderSyncService::addExclude(const QString& id, const QString& rel, bool directory)
+{
+    QString pattern = rel;
+    while (pattern.startsWith(u'/')) {
+        pattern.remove(0, 1);
+    }
+    if (pattern.isEmpty()) {
+        return tr("nothing is chosen");
+    }
+    if (directory && !pattern.endsWith(QLatin1String("/**"))) {
+        pattern += QStringLiteral("/**");
+    }
+    bool known = false;
+    bool changed = false;
+    bool full = false;
+    {
+        std::lock_guard lock(m_mutex);
+        for (SyncPair& pair : m_config.pairs) {
+            if (pair.id != id) {
+                continue;
+            }
+            known = true;
+            if (pair.exclude.contains(pattern)) {
+                break;
+            }
+            if (pair.exclude.size() >= kMostSyncFilters) {
+                full = true;
+                break;
+            }
+            pair.exclude.append(pattern);
+            changed = true;
+            break;
+        }
+    }
+    if (!known) {
+        return tr("that pair is not in the list");
+    }
+    if (full) {
+        return tr("the ignore list is full");
+    }
+    if (!changed) {
+        return {};
+    }
+    storeConfig();
+    emit pairsChanged();
+    rebuildPreviewIfOpen(id);
+    return {};
+}
+
 QString FolderSyncService::updatePairTarget(const QString& id, const QString& name, const QString& local,
                                             const QString& remote, const QString& serial)
 {
