@@ -60,6 +60,16 @@ A folder with a thousand files needs a way to narrow it down. <kbd>Ctrl</kbd>+<k
 - Selecting, deleting and copying only ever touch rows you can see: changing the words drops the selection rather than leave files selected out of sight.
 - <kbd>Esc</kbd> clears the words first; pressing it again clears the selection.
 
+## Ordering the list
+
+The three column heads are buttons. Clicking one orders the folder by it; clicking it again turns the order around, and the caret beside it points at the direction it now reads in.
+
+- **Name** reads A to Z, the way a folder starts. Numbers inside names are compared as numbers, so `IMG_9` comes before `IMG_10`.
+- **Modified** reads newest first, and **Size** largest first, because those are the two questions people actually ask of them.
+- Folders always stay on top, whichever column is chosen: a folder's size is not a size, and its date is the date of the last thing put inside it.
+- The filter and the order work together; narrowing the list does not change what it is ordered by.
+- The order is one setting for the phone, remembered with the tabs, so both panes read the same way and it survives a restart.
+
 ## Uploading and downloading
 
 - Drag a file from this computer into the phone side to upload; drag it out to download.

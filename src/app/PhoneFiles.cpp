@@ -185,16 +185,89 @@ QHash<int, QByteArray> PhoneFileModel::roleNames() const
             {SelectedRole, "selected"}};
 }
 
-void PhoneFileModel::refilter()
+FileSortKey fileSortKey(int key)
+{
+    if (key <= static_cast<int>(FileSortKey::Name)) {
+        return FileSortKey::Name;
+    }
+    if (key >= static_cast<int>(FileSortKey::Size)) {
+        return FileSortKey::Size;
+    }
+    return FileSortKey::Modified;
+}
+
+QString fileSortKeyName(FileSortKey key)
+{
+    switch (key) {
+    case FileSortKey::Modified:
+        return QStringLiteral("modified");
+    case FileSortKey::Size:
+        return QStringLiteral("size");
+    case FileSortKey::Name:
+        break;
+    }
+    return QStringLiteral("name");
+}
+
+FileSortKey parseFileSortKey(const QString& name)
+{
+    if (name == QStringLiteral("modified")) {
+        return FileSortKey::Modified;
+    }
+    if (name == QStringLiteral("size")) {
+        return FileSortKey::Size;
+    }
+    return FileSortKey::Name;
+}
+
+bool fileSortStartsDescending(FileSortKey key)
+{
+    return key != FileSortKey::Name;
+}
+
+void PhoneFileModel::rebuildRows()
 {
     const QString needle = m_filter.trimmed();
     m_shown.clear();
-    m_rowOf.assign(m_entries.size(), -1);
     for (std::size_t i = 0; i < m_entries.size(); ++i) {
         if (needle.isEmpty() || m_entries[i].name.contains(needle, Qt::CaseInsensitive)) {
-            m_rowOf[i] = static_cast<int>(m_shown.size());
             m_shown.push_back(i);
         }
+    }
+    const FileSortKey key = m_sort.key;
+    const bool descending = m_sort.descending;
+    if (key != FileSortKey::Name || descending) {
+        // m_entries is already in name order, so a tie -- two files the same size, two saved in the
+        // same second -- stays in the order the names give them, and the sort is stable.
+        std::ranges::stable_sort(m_shown, [this, key, descending](std::size_t left, std::size_t right) {
+            const PhoneEntry& a = m_entries[left];
+            const PhoneEntry& b = m_entries[right];
+            // Folders stay on top whatever the column says: a folder's size is not a size, and its
+            // date is the date of the last thing put inside it.
+            if (a.directory != b.directory) {
+                return a.directory;
+            }
+            int order = 0;
+            switch (key) {
+            case FileSortKey::Name:
+                // Rows were built in m_entries order, which is name order; the position is the rank.
+                order = left < right ? -1 : (left > right ? 1 : 0);
+                break;
+            case FileSortKey::Modified:
+                order = a.modified < b.modified ? -1 : (a.modified > b.modified ? 1 : 0);
+                break;
+            case FileSortKey::Size:
+                order = a.size < b.size ? -1 : (a.size > b.size ? 1 : 0);
+                break;
+            }
+            return descending ? order > 0 : order < 0;
+        });
+    }
+    // Positions are assigned after the ordering: the row a dataChanged names has to be the row the
+    // entry is on now, not the one it was on when the folder was read.
+    m_rowOf.assign(m_entries.size(), -1);
+    for (std::size_t row = 0; row < m_shown.size(); ++row) {
+        m_rowOf[m_shown[row]] = static_cast<int>(row);
     }
 }
 
@@ -222,12 +295,27 @@ void PhoneFileModel::reset(const QString& folder, std::vector<PhoneEntry> entrie
     m_entries = std::move(entries);
     m_selected.assign(m_entries.size(), 0);
     m_anchor = -1;
-    refilter();
+    rebuildRows();
     endResetModel();
     emit selectionChanged();
     if (moved) {
         emit filterChanged();
     }
+}
+
+void PhoneFileModel::setSort(FileSortKey key, bool descending)
+{
+    if (m_sort.key == key && m_sort.descending == descending) {
+        return;
+    }
+    beginResetModel();
+    m_sort.key = key;
+    m_sort.descending = descending;
+    // The selection is stored per entry, so it comes through an ordering untouched; the anchor is a
+    // row and does not, and a stale one would make the next shift click select the wrong run.
+    m_anchor = -1;
+    rebuildRows();
+    endResetModel();
 }
 
 void PhoneFileModel::setFilter(const QString& text)
@@ -242,7 +330,7 @@ void PhoneFileModel::setFilter(const QString& text)
     // the person clicking Delete can no longer see the ones they would be deleting.
     m_selected.assign(m_entries.size(), 0);
     m_anchor = -1;
-    refilter();
+    rebuildRows();
     endResetModel();
     if (had) {
         emit selectionChanged();

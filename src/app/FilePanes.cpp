@@ -212,6 +212,11 @@ FilePanesState parseFilePanes(const QJsonValue& value, const QString& root)
     state.split = stored.value(QStringLiteral("split")).toBool(false);
     state.orientation = stored.value(QStringLiteral("orientation")).toString();
     state.ratio = stored.value(QStringLiteral("ratio")).toDouble(0.5);
+    state.sort.key = parseFileSortKey(stored.value(QStringLiteral("sort")).toString());
+    // A file with a column but no direction reads the way that column is first clicked, so an
+    // edited entry does not quietly mean "oldest first".
+    state.sort.descending =
+        stored.value(QStringLiteral("sortDescending")).toBool(fileSortStartsDescending(state.sort.key));
     cleanFilePanes(state, root);
     return state;
 }
@@ -244,6 +249,12 @@ QJsonValue writeFilePanes(const FilePanesState& state, const QString& root)
     }
     if (state.ratio != 0.5) {
         out.insert(QStringLiteral("ratio"), state.ratio);
+    }
+    if (state.sort.key != FileSortKey::Name || state.sort.descending) {
+        out.insert(QStringLiteral("sort"), fileSortKeyName(state.sort.key));
+        // Written even when false: reading a column name with no direction falls back to that
+        // column's first direction, which is the opposite of what "size, smallest first" means.
+        out.insert(QStringLiteral("sortDescending"), state.sort.descending);
     }
     return out;
 }
@@ -305,6 +316,7 @@ void FilePanes::setPanes(PhoneFiles* first, PhoneFiles* second)
     }
     m_first = first;
     m_second = second;
+    applySort();
     emit changed();
 }
 
@@ -376,6 +388,7 @@ void FilePanes::openDevice(const QString& serial)
     }
     m_state = std::move(loaded);
     m_folder = activeTabPath(m_state.panes[0]);
+    applySort();
     emit changed();
 }
 
@@ -505,6 +518,31 @@ void FilePanes::setSplit(bool on)
     }
     store();
     emit changed();
+}
+
+void FilePanes::sortBy(int key)
+{
+    const FileSortKey picked = fileSortKey(key);
+    FileSort next{.key = picked, .descending = fileSortStartsDescending(picked)};
+    if (next.key == m_state.sort.key) {
+        next.descending = !m_state.sort.descending;
+    }
+    if (next == m_state.sort) {
+        return;
+    }
+    m_state.sort = next;
+    store();
+    applySort();
+    emit changed();
+}
+
+void FilePanes::applySort()
+{
+    for (PhoneFiles* const pane : {m_first, m_second}) {
+        if (pane != nullptr) {
+            pane->setSort(m_state.sort.key, m_state.sort.descending);
+        }
+    }
 }
 
 void FilePanes::setOrientation(const QString& orientation)

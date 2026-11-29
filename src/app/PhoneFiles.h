@@ -46,6 +46,27 @@ struct FilesAvailability {
 
 enum class NameProblem : std::uint8_t { None, Empty, Slash, Dots, TooLong, Taken };
 
+// How a folder is ordered. Folders come first whatever this says: their size is not a size, and
+// their date is the date of the last thing put inside them, so they would sort into places nobody
+// is looking for.
+enum class FileSortKey : std::uint8_t { Name, Modified, Size };
+inline constexpr int kFileSortKeys = 3;
+
+// A column number from QML, or 0 for anything that is not one of the three.
+[[nodiscard]] FileSortKey fileSortKey(int key);
+[[nodiscard]] QString fileSortKeyName(FileSortKey key);
+[[nodiscard]] FileSortKey parseFileSortKey(const QString& name);
+// The direction a column is first clicked into: names read A to Z, and the other two are only ever
+// asked for in the order people want them in -- newest first, largest first.
+[[nodiscard]] bool fileSortStartsDescending(FileSortKey key);
+
+struct FileSort {
+    FileSortKey key = FileSortKey::Name;
+    bool descending = false;
+
+    friend bool operator==(const FileSort&, const FileSort&) = default;
+};
+
 [[nodiscard]] QString filesRoot();
 [[nodiscard]] std::optional<QString> phoneFolder(const QString& path);
 // One step up from a folder that turned out not to exist, stopping at the root.
@@ -82,6 +103,11 @@ public:
     // Narrows the list to the names that contain `text`, ignoring case; empty shows the folder again.
     void setFilter(const QString& text);
     [[nodiscard]] const QString& filter() const noexcept { return m_filter; }
+    // Orders what the filter leaves. What is selected stays selected -- that is stored per entry --
+    // but the range anchor is dropped: the row it pointed at now names another file, and a shift
+    // click would select a run nobody asked for.
+    void setSort(FileSortKey key, bool descending);
+    [[nodiscard]] const FileSort& sort() const noexcept { return m_sort; }
     void select(int row, Qt::KeyboardModifiers modifiers);
     void selectAll();
     void clearSelection();
@@ -102,18 +128,22 @@ signals:
     void filterChanged();
 
 private:
-    // Fills m_shown and m_rowOf from m_entries and m_filter. The caller owns the model reset.
-    void refilter();
+    // Fills m_shown and m_rowOf from m_entries, m_filter and m_sort. The caller owns the model reset.
+    void rebuildRows();
     [[nodiscard]] std::optional<std::size_t> positionOf(int row) const;
     void changeSelection(std::vector<char> next);
 
     QString m_folder;
+    // The folder in name order, folders first: the order rows fall back to when another key ties.
+    // Sorting reorders m_shown and leaves this alone, so two equally sized files keep the order the
+    // names give them and a column switches back without a second listing.
     std::vector<PhoneEntry> m_entries;
     std::vector<char> m_selected;
     // The rows the view shows, as positions in m_entries, and the way back for a dataChanged.
     std::vector<std::size_t> m_shown;
     std::vector<int> m_rowOf;
     QString m_filter;
+    FileSort m_sort;
     // A row of the view, not of m_entries: selecting by range walks what is on screen.
     int m_anchor = -1;
 };
@@ -244,6 +274,10 @@ public:
     [[nodiscard]] int totalCount() const { return m_model.totalCount(); }
     [[nodiscard]] const QString& filter() const noexcept { return m_model.filter(); }
     void setFilter(const QString& text);
+    // Handed over by FilePanes, which owns the order and remembers it per phone; the list itself
+    // only has to know how to read.
+    void setSort(FileSortKey key, bool descending) { m_model.setSort(key, descending); }
+    [[nodiscard]] const FileSort& sort() const noexcept { return m_model.sort(); }
     [[nodiscard]] int selectedCount() const { return static_cast<int>(m_model.selected().size()); }
     [[nodiscard]] double selectedBytes() const { return static_cast<double>(m_model.selectedBytes()); }
     [[nodiscard]] bool selectionHasFolders() const { return m_model.selectionHasFolders(); }

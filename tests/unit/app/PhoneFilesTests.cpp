@@ -1064,3 +1064,110 @@ TEST_CASE("phone files: the filter narrows the list without hiding what a Delete
     CHECK(model.rowCount() == 1);
     CHECK(shownNames(model) == QStringList{QStringLiteral("report.pdf")});
 }
+
+TEST_CASE("phone files: a column head reorders the folder, and folders stay on top")
+{
+    PhoneFileModel model;
+    const auto entry = [](const char* name, quint64 size, qint64 modified) {
+        return PhoneEntry{.name = QString::fromUtf8(name), .directory = false, .size = size, .modified = modified};
+    };
+    model.reset(QStringLiteral("/sdcard/DCIM"),
+                {entry("a.jpg", 900, 100), entry("b.jpg", 100, 300), entry("c.jpg", 500, 200),
+                 folder("Zeta"), folder("alpha")});
+
+    // Reading by name is what a folder starts with, and folders stay on top whatever the order is:
+    // their size is not a size and their date is the date of the last thing put inside them.
+    CHECK(model.sort().key == gs::app::FileSortKey::Name);
+    CHECK_FALSE(model.sort().descending);
+    CHECK(shownNames(model) == QStringList{QStringLiteral("alpha"), QStringLiteral("Zeta"),
+                                           QStringLiteral("a.jpg"), QStringLiteral("b.jpg"),
+                                           QStringLiteral("c.jpg")});
+
+    model.setSort(gs::app::FileSortKey::Size, true);
+    CHECK(shownNames(model) == QStringList{QStringLiteral("alpha"), QStringLiteral("Zeta"),
+                                           QStringLiteral("a.jpg"), QStringLiteral("c.jpg"),
+                                           QStringLiteral("b.jpg")});
+    model.setSort(gs::app::FileSortKey::Size, false);
+    CHECK(shownNames(model) == QStringList{QStringLiteral("alpha"), QStringLiteral("Zeta"),
+                                           QStringLiteral("b.jpg"), QStringLiteral("c.jpg"),
+                                           QStringLiteral("a.jpg")});
+
+    model.setSort(gs::app::FileSortKey::Modified, true);
+    CHECK(shownNames(model) == QStringList{QStringLiteral("alpha"), QStringLiteral("Zeta"),
+                                           QStringLiteral("b.jpg"), QStringLiteral("c.jpg"),
+                                           QStringLiteral("a.jpg")});
+    model.setSort(gs::app::FileSortKey::Modified, false);
+    CHECK(shownNames(model) == QStringList{QStringLiteral("alpha"), QStringLiteral("Zeta"),
+                                           QStringLiteral("a.jpg"), QStringLiteral("c.jpg"),
+                                           QStringLiteral("b.jpg")});
+
+    // Z to A turns the folders around too, the way Explorer does; they are still above the files.
+    model.setSort(gs::app::FileSortKey::Name, true);
+    CHECK(shownNames(model) == QStringList{QStringLiteral("Zeta"), QStringLiteral("alpha"),
+                                           QStringLiteral("c.jpg"), QStringLiteral("b.jpg"),
+                                           QStringLiteral("a.jpg")});
+    model.setSort(gs::app::FileSortKey::Name, false);
+    CHECK(shownNames(model) == QStringList{QStringLiteral("alpha"), QStringLiteral("Zeta"),
+                                           QStringLiteral("a.jpg"), QStringLiteral("b.jpg"),
+                                           QStringLiteral("c.jpg")});
+
+    // The rows are still the folder's: a path follows the row it is on after an ordering change.
+    CHECK(model.data(model.index(0), PhoneFileModel::PathRole).toString() == QStringLiteral("/sdcard/DCIM/alpha"));
+    CHECK(model.totalCount() == 5);
+}
+
+TEST_CASE("phone files: a tie keeps the name order, and the filter survives being reordered")
+{
+    PhoneFileModel model;
+    const auto entry = [](const char* name, quint64 size, qint64 modified) {
+        return PhoneEntry{.name = QString::fromUtf8(name), .directory = false, .size = size, .modified = modified};
+    };
+    model.reset(QStringLiteral("/sdcard/Music"),
+                {entry("b.mp3", 400, 100), entry("a.mp3", 400, 100), entry("c.mp3", 400, 100),
+                 entry("notes.txt", 400, 900)});
+
+    // Three files the same size and the same second: the names decide, not the order they arrived in.
+    model.setSort(gs::app::FileSortKey::Size, true);
+    CHECK(shownNames(model) == QStringList{QStringLiteral("a.mp3"), QStringLiteral("b.mp3"),
+                                           QStringLiteral("c.mp3"), QStringLiteral("notes.txt")});
+    model.setSort(gs::app::FileSortKey::Modified, true);
+    CHECK(shownNames(model) == QStringList{QStringLiteral("notes.txt"), QStringLiteral("a.mp3"),
+                                           QStringLiteral("b.mp3"), QStringLiteral("c.mp3")});
+
+    // A filter and an order are two layers over the same folder, and the count still says how many
+    // rows are hidden rather than how many were thrown away.
+    model.setFilter(QStringLiteral(".mp3"));
+    CHECK(model.rowCount() == 3);
+    CHECK(model.totalCount() == 4);
+    model.setSort(gs::app::FileSortKey::Size, false);
+    CHECK(shownNames(model) == QStringList{QStringLiteral("a.mp3"), QStringLiteral("b.mp3"),
+                                           QStringLiteral("c.mp3")});
+    model.setSort(gs::app::FileSortKey::Modified, true);
+    CHECK(shownNames(model) == QStringList{QStringLiteral("a.mp3"), QStringLiteral("b.mp3"),
+                                           QStringLiteral("c.mp3")});
+    CHECK(model.data(model.index(0), PhoneFileModel::PathRole).toString() == QStringLiteral("/sdcard/Music/a.mp3"));
+}
+
+TEST_CASE("phone files: an order keeps what is selected and forgets where a range started")
+{
+    PhoneFileModel model;
+    const auto entry = [](const char* name, quint64 size) {
+        return PhoneEntry{.name = QString::fromUtf8(name), .directory = false, .size = size, .modified = 100};
+    };
+    model.reset(QStringLiteral("/sdcard/DCIM"), {entry("a.jpg", 900), entry("b.jpg", 100), entry("c.jpg", 500)});
+
+    model.select(0, Qt::NoModifier);
+    CHECK(model.selectedNames() == QStringList{QStringLiteral("a.jpg")});
+
+    // The same file is still the one selected after the rows move: selection is stored per entry,
+    // not per row, so sorting cannot quietly hand the Delete to another file.
+    model.setSort(gs::app::FileSortKey::Size, true);
+    CHECK(shownNames(model).first() == QStringLiteral("a.jpg"));
+    CHECK(model.selectedNames() == QStringList{QStringLiteral("a.jpg")});
+    CHECK(model.data(model.index(0), PhoneFileModel::SelectedRole).toBool());
+
+    // The anchor was a row, and that row now names another file, so a shift click starts over
+    // instead of selecting a run that reaches back to something nobody picked.
+    model.select(2, Qt::ShiftModifier);
+    CHECK(model.selectedNames() == QStringList{QStringLiteral("b.jpg")});
+}

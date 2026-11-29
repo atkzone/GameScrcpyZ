@@ -53,6 +53,9 @@ struct FilePanesState {
     bool split = false;
     QString orientation = QStringLiteral("vertical");
     double ratio = 0.5;
+    // One order for both panes and remembered per phone: it is a reading habit, not a property of
+    // the folder, so a second pane opened later should read the same way.
+    FileSort sort;
 
     friend bool operator==(const FilePanesState&, const FilePanesState&) = default;
 };
@@ -103,6 +106,10 @@ class FilePanes final : public QObject
     Q_PROPERTY(int focus READ focus NOTIFY changed FINAL)
     Q_PROPERTY(QString orientation READ orientation NOTIFY changed FINAL)
     Q_PROPERTY(double ratio READ ratio NOTIFY changed FINAL)
+    // The order the list reads in, as the column number the page hands back: 0 name, 1 modified,
+    // 2 size. Both panes follow it, and it is remembered with the tabs.
+    Q_PROPERTY(int sortKey READ sortKey NOTIFY changed FINAL)
+    Q_PROPERTY(bool sortDescending READ sortDescending NOTIFY changed FINAL)
     // The two adb back ends, one per pane. Handed over by the device manager after it makes them.
     Q_PROPERTY(gs::app::PhoneFiles* firstPane READ firstPane NOTIFY changed FINAL)
     Q_PROPERTY(gs::app::PhoneFiles* secondPane READ secondPane NOTIFY changed FINAL)
@@ -128,6 +135,8 @@ public:
     [[nodiscard]] bool split() const noexcept { return m_state.split; }
     [[nodiscard]] QString orientation() const { return m_state.orientation; }
     [[nodiscard]] double ratio() const noexcept { return m_state.ratio; }
+    [[nodiscard]] int sortKey() const noexcept { return static_cast<int>(m_state.sort.key); }
+    [[nodiscard]] bool sortDescending() const noexcept { return m_state.sort.descending; }
     [[nodiscard]] int focus() const noexcept { return m_state.focus; }
     [[nodiscard]] PhoneFiles* firstPane() const noexcept { return m_first; }
     [[nodiscard]] PhoneFiles* secondPane() const noexcept { return m_second; }
@@ -179,6 +188,10 @@ public:
     [[nodiscard]] Q_INVOKABLE bool canCarry(int fromPane) const;
     Q_INVOKABLE void setOrientation(const QString& orientation);
     Q_INVOKABLE void setRatio(double ratio);
+    // What a click on a column header does: the same column again turns the order around, another
+    // column starts in the direction people read it in (names A to Z, dates and sizes largest
+    // first). Both panes are told, and the choice is written with the tabs.
+    Q_INVOKABLE void sortBy(int key);
     // Follows the splitter while it is being dragged. The file is written when the drag ends, so
     // dragging across the window is not a hundred small saves.
     Q_INVOKABLE void previewRatio(double ratio);
@@ -193,6 +206,9 @@ private:
     [[nodiscard]] bool usablePane(int pane) const;
     // The pane's own list, or nothing when that pane is not on screen.
     [[nodiscard]] PhoneFiles* paneFiles(int pane) const;
+    // Hands the remembered order to both lists. Called when the panes are attached, when another
+    // phone is opened, and when the order changes -- the model keeps it from then on.
+    void applySort();
     void store();
     FilePaneTabs& paneAt(int pane);
 

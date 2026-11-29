@@ -2270,3 +2270,43 @@ translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警
   直接返回行号 → 4 条断言红；逐字还原后全绿。
 - 门禁：translations 0 missing、source rules 0、`all_qmllint` 0 警告（227 QML）。
 - 未做：真机验收；Android 零改动（本轮按 KFCSTX 不出包）。
+
+## 2026-11-29（第十五轮）· 表头能点了，排序和筛选叠在同一层上
+- 改了什么：
+  - `PhoneFiles.h/.cpp`：新增 `FileSortKey{Name, Modified, Size}` 与 `FileSort{key, descending}`，
+    配 `fileSortKey(int)`（QML 传列号）、`parseFileSortKey/fileSortKeyName`（落盘用）、
+    `fileSortStartsDescending()`（一列第一次点下去的方向）。模型新增 `setSort(key, descending)`；
+    上一轮的 `refilter()` 改名 `rebuildRows()`，现在**同时**做筛选和排序。
+  - 排序只重排 `m_shown`，**不动 `m_entries`**：`m_entries` 永远是"名字序、文件夹在前"，
+    于是① 同大小的文件、同一秒保存的文件按名字排（`stable_sort` 天然就是），
+    ② 从"大小"切回"名称"不需要重新读目录，③ 上一轮那套"行号→数据位置"（`positionOf`）
+    一行都不用改，排序直接挂在它上面。
+  - `FilePanesState` 加 `FileSort sort`，`parseFilePanes/writeFilePanes` 读写 `sort` +
+    `sortDescending`；`FilePanes` 加 `sortKey`/`sortDescending` 属性与 `Q_INVOKABLE sortBy(int)`，
+    私有 `applySort()` 在 `setPanes()`、`openDevice()`、`sortBy()` 三处把顺序推给两个窗格。
+  - `FilesPage.qml`：表头三个 `Text` 换成内联组件 `SortColumn`（可点、hover 变色、当前列显示箭头，
+    箭头用 `chevron-down` 转 180° 表示升序，不新增图标）。
+- 为什么 1（谁该记住排序）：排序不是目录的属性，是**读的人的习惯**，所以按手机记、两个窗格共用一份。
+  按窗格记会让"我明明按时间排过"在另一栏不成立，而两栏摆在一起本来就是为了互相对照。
+- 为什么 2（文件夹永远在前）：文件夹的 `size` 是 0、`modified` 是里面最后一件东西的时间，
+  拿它们参与比较只会把文件夹塞到列表中间或末尾，而人找文件夹是直接往上看。名字反序时文件夹
+  也跟着反（和资源管理器一致），但仍然全在文件上面。
+- 为什么 3（选中不丢、锚点要丢）：选中是按**数据位置**存的（`m_selected` 与 `m_entries` 平行），
+  所以重排后仍是同一批文件被选中——这正是"排一下再删"的用法，不能清。但 `m_anchor` 是**行号**，
+  重排后那一行已经是别的文件，不清的话下一次 Shift 点击会选出一段没人点过的范围。
+- 一个真实的落盘坑（测试逼出来的）：`sortDescending` 最初只在 `true` 时写。读的时候"有列名没方向"
+  会回落到那一列的默认方向（大小=大在前），于是"大小、小在前"存进去再读出来变成了"大在前"。
+  两条都写、并且注释说明为什么 false 也要写。
+- 测试：
+  - `PhoneFilesTests` +3 条（37 断言）：三列 × 两个方向的全序、文件夹置顶（含名字反序）、
+    同大小/同一秒按名字、筛选与排序叠加后 `totalCount` 仍按整目录算、`PathRole` 跟着新行号、
+    重排后选中不变、重排后 Shift 单击只选一行。
+  - `FilePanesTests` +3 条（28 断言）：列号与名字的双向映射（含越界/大小写/空串）、
+    写入-读出往返、缺方向时回落、`sortBy` 的同列翻转与换列默认方向、按手机各记各的、重开进程仍在。
+  - 咬合验证两处：① 去掉 `setSort` 里的 `m_anchor = -1` → `selectedNames() == {b.jpg}` 红；
+    ② 去掉比较器里的"文件夹在前" → 3 条顺序断言红；逐字还原后全绿。
+  - 全量：`gs_app_tests` **1331 用例 / 49413 断言**全绿（干净 `build/atest-tmp`、前台沙箱外）。
+  - 门禁：translations 0 missing、source rules 0、`all_qmllint` 0 警告；`GameScrcpy` 目标编译通过。
+- 顺手记的：中文/英文帮助 `files.md` 都补了"排列顺序"一节；本轮没有新增任何 `qsTr` 串
+  （表头三个词、以及 `FilePanes` 的排序都是复用已有的），所以 `.ts` 不用动。
+- 未做：真机验收（排序+筛选叠加、两窗格同一顺序）；Android 端零改动。

@@ -10,6 +10,60 @@ import GameScrcpy.App
 Item {
     id: page
 
+    // A column head. Clicking one orders the folder by it; the same head again turns the order
+    // around. Both panes read the one order FilePanes keeps, so the caret here is never a second
+    // opinion about what the list is doing.
+    component SortColumn: Item {
+        id: column
+
+        property string label
+        property int key
+        property int slotX
+        property int slotWidth
+        property bool alignRight: false
+        readonly property bool active: FilePanes.sortKey === column.key
+
+        x: column.slotX
+        y: 0
+        width: column.slotWidth
+        height: parent ? parent.height : 0
+
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: column.alignRight ? parent.right : undefined
+            layoutDirection: Qt.LeftToRight
+            spacing: Theme.space.xxs
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: column.label
+                color: column.active || head.containsMouse ? Theme.colors.textSecondary
+                                                           : Theme.colors.textTertiary
+                font.pixelSize: Theme.type.caption.size
+            }
+
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: column.active
+                name: "chevron-down"
+                size: Theme.size.iconSmall
+                // Down is the usual "this way", which for a list means the largest or newest on top.
+                rotation: FilePanes.sortDescending ? 0 : 180
+                color: Theme.colors.textSecondary
+            }
+        }
+
+        MouseArea {
+            id: head
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: FilePanes.sortBy(column.key)
+        }
+    }
+
     required property string serial
     // Which pane of the split this page is, and the back end it browses with. Both are handed over
     // by the file workspace, so the same page serves one pane or two.
@@ -892,31 +946,29 @@ Item {
         anchors.topMargin: Theme.space.md
         height: Theme.type.caption.lineHeight + Theme.space.sm
 
-        Text {
-            x: page.nameIndent
-            textFormat: Text.PlainText
-            text: qsTr("Name")
-            color: Theme.colors.textTertiary
-            font.pixelSize: Theme.type.caption.size
+        SortColumn {
+            objectName: "filesSortName"
+            slotX: page.nameIndent
+            slotWidth: page.sizeColumn
+            label: qsTr("Name")
+            key: 0
         }
 
-        Text {
-            x: parent.width - page.sizeColumn - page.dateColumn - Theme.space.md
-            width: page.dateColumn
-            textFormat: Text.PlainText
-            text: qsTr("Modified")
-            color: Theme.colors.textTertiary
-            font.pixelSize: Theme.type.caption.size
+        SortColumn {
+            objectName: "filesSortModified"
+            slotX: parent.width - page.sizeColumn - page.dateColumn - Theme.space.md
+            slotWidth: page.dateColumn
+            label: qsTr("Modified")
+            key: 1
         }
 
-        Text {
-            x: parent.width - page.sizeColumn - Theme.space.md
-            width: page.sizeColumn
-            horizontalAlignment: Text.AlignRight
-            textFormat: Text.PlainText
-            text: qsTr("Size")
-            color: Theme.colors.textTertiary
-            font.pixelSize: Theme.type.caption.size
+        SortColumn {
+            objectName: "filesSortSize"
+            slotX: parent.width - page.sizeColumn - Theme.space.md
+            slotWidth: page.sizeColumn
+            alignRight: true
+            label: qsTr("Size")
+            key: 2
         }
 
         Rectangle {

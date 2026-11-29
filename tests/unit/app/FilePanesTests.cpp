@@ -492,3 +492,118 @@ TEST_CASE("dragging the divider only writes the file when it is let go")
         CHECK(panes.ratio() == doctest::Approx(0.7));
     }
 }
+
+TEST_CASE("a column is first clicked into the order people read it in")
+{
+    using gs::app::FileSortKey;
+    using gs::app::parseFileSortKey;
+
+    CHECK(gs::app::fileSortKey(-4) == FileSortKey::Name);
+    CHECK(gs::app::fileSortKey(0) == FileSortKey::Name);
+    CHECK(gs::app::fileSortKey(1) == FileSortKey::Modified);
+    CHECK(gs::app::fileSortKey(2) == FileSortKey::Size);
+    CHECK(gs::app::fileSortKey(7) == FileSortKey::Size);
+
+    CHECK(parseFileSortKey(QStringLiteral("name")) == FileSortKey::Name);
+    CHECK(parseFileSortKey(QStringLiteral("modified")) == FileSortKey::Modified);
+    CHECK(parseFileSortKey(QStringLiteral("size")) == FileSortKey::Size);
+    // A hand-edited or older file says something nobody meant, so it reads by name.
+    CHECK(parseFileSortKey(QStringLiteral("Size")) == FileSortKey::Name);
+    CHECK(parseFileSortKey(QString()) == FileSortKey::Name);
+
+    CHECK(gs::app::fileSortKeyName(FileSortKey::Name) == QStringLiteral("name"));
+    CHECK(gs::app::fileSortKeyName(FileSortKey::Modified) == QStringLiteral("modified"));
+    CHECK(gs::app::fileSortKeyName(FileSortKey::Size) == QStringLiteral("size"));
+
+    // Names read A to Z; a date or a size is only ever asked for newest or largest first.
+    CHECK_FALSE(gs::app::fileSortStartsDescending(FileSortKey::Name));
+    CHECK(gs::app::fileSortStartsDescending(FileSortKey::Modified));
+    CHECK(gs::app::fileSortStartsDescending(FileSortKey::Size));
+}
+
+TEST_CASE("a stored order round-trips, and a column without a direction reads the way it starts")
+{
+    using gs::app::FileSort;
+    using gs::app::FileSortKey;
+
+    FilePanesState state;
+    state.panes[0].tabs.push_back(FileTab{.path = kRoot});
+    // Nothing chosen yet writes nothing: a file that never saw a sort keeps the default, not a
+    // record of it.
+    CHECK_FALSE(gs::app::writeFilePanes(state, kRoot).toObject().contains(QStringLiteral("sort")));
+
+    state.sort = FileSort{.key = FileSortKey::Modified, .descending = true};
+    const QJsonValue written = gs::app::writeFilePanes(state, kRoot);
+    CHECK(written.toObject().value(QStringLiteral("sort")).toString() == QStringLiteral("modified"));
+    CHECK(written.toObject().value(QStringLiteral("sortDescending")).toBool());
+    CHECK(gs::app::parseFilePanes(written, kRoot).sort == state.sort);
+
+    // A column and no direction means that column's own first direction, not "oldest first".
+    FilePanesState sizeOnly;
+    sizeOnly.panes[0].tabs.push_back(FileTab{.path = kRoot});
+    sizeOnly.sort = FileSort{.key = FileSortKey::Size, .descending = true};
+    QJsonObject handEdited = gs::app::writeFilePanes(sizeOnly, kRoot).toObject();
+    handEdited.remove(QStringLiteral("sortDescending"));
+    CHECK(gs::app::parseFilePanes(handEdited, kRoot).sort.key == FileSortKey::Size);
+    CHECK(gs::app::parseFilePanes(handEdited, kRoot).sort.descending);
+
+    // Name descending is not the default either, so it has to be written out or it is lost.
+    state.sort = FileSort{.key = FileSortKey::Name, .descending = true};
+    const QJsonValue reversed = gs::app::writeFilePanes(state, kRoot);
+    CHECK(reversed.toObject().value(QStringLiteral("sort")).toString() == QStringLiteral("name"));
+    CHECK(reversed.toObject().value(QStringLiteral("sortDescending")).toBool());
+    CHECK(gs::app::parseFilePanes(reversed, kRoot).sort.descending);
+}
+
+TEST_CASE("the column order is clicked around and remembered per phone")
+{
+    QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    const std::filesystem::path file = folder.filePath(QStringLiteral("files.json")).toStdWString();
+
+    {
+        FileBookmarks bookmarks(file);
+        bookmarks.openDevice(QStringLiteral("A"));
+        FilePanes panes(bookmarks);
+        panes.openDevice(QStringLiteral("A"));
+        CHECK(panes.sortKey() == 0);
+        CHECK_FALSE(panes.sortDescending());
+
+        // Newest first is what a date column means; the same column again means oldest first.
+        panes.sortBy(1);
+        CHECK(panes.sortKey() == 1);
+        CHECK(panes.sortDescending());
+        panes.sortBy(1);
+        CHECK(panes.sortKey() == 1);
+        CHECK_FALSE(panes.sortDescending());
+        panes.sortBy(1);
+        CHECK(panes.sortDescending());
+
+        // Another column starts in its own direction rather than keeping the last one's.
+        panes.sortBy(2);
+        CHECK(panes.sortKey() == 2);
+        CHECK(panes.sortDescending());
+
+        // A number that is not a column is the last column, so a bad click cannot clear the order.
+        panes.sortBy(99);
+        CHECK(panes.sortKey() == 2);
+        CHECK_FALSE(panes.sortDescending());
+
+        // Another phone reads its own way, and coming back finds the first one's order again.
+        bookmarks.openDevice(QStringLiteral("B"));
+        panes.openDevice(QStringLiteral("B"));
+        CHECK(panes.sortKey() == 0);
+        bookmarks.openDevice(QStringLiteral("A"));
+        panes.openDevice(QStringLiteral("A"));
+        CHECK(panes.sortKey() == 2);
+        CHECK_FALSE(panes.sortDescending());
+    }
+    {
+        FileBookmarks bookmarks(file);
+        bookmarks.openDevice(QStringLiteral("A"));
+        FilePanes panes(bookmarks);
+        panes.openDevice(QStringLiteral("A"));
+        CHECK(panes.sortKey() == 2);
+        CHECK_FALSE(panes.sortDescending());
+    }
+}
