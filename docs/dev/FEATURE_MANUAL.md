@@ -2153,3 +2153,51 @@ onToggled: {
 
 translations 0 missing、source rules 0、QML AOT 0 lookup、`all_qmllint` 0 警告；`gs_app_tests`
 1320 用例全绿。
+
+## 2026-11-29（第十二轮）· "只同步"这一栏，以及命令层不该自己去摸单例
+- 改了什么：
+  - `src/app/FolderSync.h`：新增 `kEverythingPattern`（`"**"`）与 `parseSyncIncludeList(text)`。
+    后者是前者的唯一读法：空输入 / 全空白 / 全分隔符 → `{"**"}`，其余按 `parseSyncFilterList`
+    的同一把尺子（trim、去空、去重、260 字符上限、最多 40 条）。`SyncPair::include` 的默认值改成
+    引用这个常量，`parseFolderSyncConfig` 里"空列表 → `**`"的那句也走同一条路，四处字符串只剩一处。
+  - `FolderSyncService`：新增 `setPairInclude(id, text)`；把 `setPairExclude` 与它共用的骨架抽成私有
+    `applyFilters(id, optional<QStringList> include, optional<QStringList> exclude)` —— 写盘、
+    `pairsChanged`、重建开着的预演三件事只写一遍。
+  - `pairs()` 的 `"include"` 字段：存的是 `{"**"}` 时输出空字符串。理由见下。
+  - `FolderSyncPage.qml`："从不同步"上面加"只同步"一栏，占位符 `Everything`，提交后
+    `Qt.binding` 接回绑定（`TextField.text` 被键盘改写会断绑定的老坑）。
+  - 顺手修：`DeviceCommands.cpp` 里两条分栏命令原本直接调 `FilePanes::instance()`，命令层
+    自己去摸单例。改成 `DeviceCommandHost` 上的五个方法（`filePanesReady/Split/Orientation`、
+    `toggleFilePanesSplit/Orientation`，带默认空实现），由 `AppCommandHost` 转发。
+- 为什么：
+  1. 这是"能力齐全、入口为零"的第三例。`SyncPair::include` 从有这个功能起就存在，`syncPathWanted`
+     在扫描和计划两层都读了它，但**没有 setter、界面上没有任何地方能填**——一组配对只能全同步。
+     `exclude` 上一轮补了入口，`include` 漏了，因为排查时只看了"界面上已有输入框"的那一侧。
+  2. 空字段必须归一化成 `**`。`syncPathWanted` 里空 include 等于"全部"，但存下来的空列表和
+     `{"**"}` 是同一个意思的两种写法；如果原样存空列表，文件被手改成 `"include": []` 之后
+     谁也说不清是"没设"还是"设空了"。统一成 `**` 之后，存储里永远有一条能读的规则，
+     而界面上把 `{"**"}` 显示成空行——用户看到的"没填"和文件里的 `**` 是同一件事。
+  3. 抽 `applyFilters` 的时机：`setPairExclude` 是第一遍，`setPairInclude` 是第二遍且结构完全一样
+     （查 id、比较、落盘、通知、重算）。三件事里漏一件的症状都是"界面说改了、下一轮用的是旧的"，
+     比多写八行更贵。
+  4. 分栏命令那条修的是**链接缺口**：`gs_shortcut_tests` 只编 `DeviceCommands.cpp`，而它 include
+     `FilePanes.h` 之后又需要 `FilePanes.cpp`、`PhoneFiles.cpp`、adb 一整串符号。把"有没有分栏、
+     分栏开着没、朝哪边"提到 host 上之后，命令表回到只依赖 `CommandTable.h`，测试目标不再被
+     文件页的整棵依赖树拖着走。这也是为什么它藏到现在：`gs_shortcut_tests` 的源不常变，
+     增量构建从来不会重编 `DeviceCommands.cpp`，一编就露。
+- 测试：
+  - `FolderSyncConfigTests` +2 条（20 断言）：
+    ① 空字段 / 只有分隔符 → `**`；`DCIM/**, *.jpg` 正常拆；重复项去掉；
+       `syncPathWanted` 用 `{"**"}` 与 `{}` 对三个路径结果一致（"全部"不能取决于存了哪种写法）；
+       具体规则照样能拦住 `Music/a.flac`。
+    ② `{"**"}` 与 `{"DCIM/**","*.jpg"}` 两种 include 整条 `SyncPair` 往返相等（将来加字段忘了
+       序列化这条会红）；手写成 `"include": []` 的文件读回 `{"**"}`，并用 `QJsonDocument` 确认
+       写出来确实是空数组（不是靠字符串匹配 `:[ ]` 的排版）。
+  - 咬合验证：把 `parseSyncIncludeList` 的空退化临时去掉，上面两条立刻红（2 个断言失败），还原后绿。
+  - `CommandTests` 的 `FakeHost` 补 5 个 override 与一个 `FilePanes* panes` 成员：
+    "命令面板能把分栏翻过来"这条改走 host 之后仍然能拿到真实 `FilePanes`（31 断言）。
+  - 全量：`gs_app_tests` 1322 用例 / 49290 断言全绿（204 s）；`gs_shortcut_tests` 25 用例 / 291 断言、
+    `gs_screen_tests` 6 / 44、`gs_protocol_tests` 全绿。
+- 门禁：`check_source_rules` 0 违规、`check_translations` 0 缺失、`check_qml_aot` 226 个 QML 文件
+  0 次越界取属性、`all_qmllint` 0 警告。
+- 未做：真机验收；Android 端本轮零改动（只出 Windows 的话不需要 `BYA`）。

@@ -227,6 +227,12 @@ QVariantList FolderSyncService::pairs() const
         one.insert(QStringLiteral("deletePolicy"), syncDeletePolicyName(pair.deletePolicy));
         one.insert(QStringLiteral("conflicts"), syncConflictPolicyName(pair.conflictPolicy));
         one.insert(QStringLiteral("exclude"), syncFilterListText(pair.exclude));
+        // `**` is what a pair carries when everything travels; showing it in the field would read as
+        // a rule somebody typed. The field shows an empty line for that, which is the same meaning.
+        one.insert(QStringLiteral("include"),
+                   pair.include == QStringList{kEverythingPattern}
+                       ? QString()
+                       : syncFilterListText(pair.include));
         one.insert(QStringLiteral("lastRunAt"), static_cast<qint64>(pair.lastRunAt));
         out.append(one);
     }
@@ -585,9 +591,9 @@ void FolderSyncService::rebuildPreviewIfOpen(const QString& pairId)
     }
 }
 
-QString FolderSyncService::setPairExclude(const QString& id, const QString& text)
+QString FolderSyncService::applyFilters(const QString& id, const std::optional<QStringList>& include,
+                                       const std::optional<QStringList>& exclude)
 {
-    const QStringList patterns = parseSyncFilterList(text);
     bool known = false;
     bool changed = false;
     {
@@ -597,8 +603,12 @@ QString FolderSyncService::setPairExclude(const QString& id, const QString& text
                 continue;
             }
             known = true;
-            if (pair.exclude != patterns) {
-                pair.exclude = patterns;
+            if (include.has_value() && pair.include != *include) {
+                pair.include = *include;
+                changed = true;
+            }
+            if (exclude.has_value() && pair.exclude != *exclude) {
+                pair.exclude = *exclude;
                 changed = true;
             }
         }
@@ -611,10 +621,20 @@ QString FolderSyncService::setPairExclude(const QString& id, const QString& text
     }
     storeConfig();
     emit pairsChanged();
-    // The preview lists what the filters let through, so it describes a run that will no longer
-    // happen.
+    // The preview lists the files these patterns let through, so it now describes a run that will
+    // no longer happen.
     rebuildPreviewIfOpen(id);
     return {};
+}
+
+QString FolderSyncService::setPairExclude(const QString& id, const QString& text)
+{
+    return applyFilters(id, std::nullopt, parseSyncFilterList(text));
+}
+
+QString FolderSyncService::setPairInclude(const QString& id, const QString& text)
+{
+    return applyFilters(id, parseSyncIncludeList(text), std::nullopt);
 }
 
 void FolderSyncService::storeConfig()

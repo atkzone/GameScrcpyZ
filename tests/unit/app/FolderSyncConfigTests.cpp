@@ -2,6 +2,9 @@
 
 #include <QByteArray>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -481,6 +484,70 @@ TEST_CASE("the filter field is read into the patterns a run will use")
     CHECK(syncFilterListText({QStringLiteral("*.tmp"), QStringLiteral("Cache/")})
           == QStringLiteral("*.tmp\nCache/"));
     CHECK(syncFilterListText({}).isEmpty());
+}
+
+TEST_CASE("the only-sync field means everything when left empty, and a pair never reads as sync nothing")
+{
+    // An empty list would be a pair that syncs nothing; the field stores `**` instead, which is what
+    // a fresh pair already carries, so clearing the field returns the pair to where it started.
+    CHECK(parseSyncIncludeList(QString()) == QStringList{kEverythingPattern});
+    CHECK(parseSyncIncludeList(QStringLiteral(" , ; \n")) == QStringList{kEverythingPattern});
+
+    // Everything else is the same reading as the "never sync" field, caps included.
+    CHECK(parseSyncIncludeList(QStringLiteral("DCIM/**, *.jpg"))
+          == QStringList{QStringLiteral("DCIM/**"), QStringLiteral("*.jpg")});
+    CHECK(parseSyncIncludeList(QStringLiteral("  DCIM/**  , DCIM/**"))
+          == QStringList{QStringLiteral("DCIM/**")});
+
+    // `**` and an empty list have to mean the same thing to the scan, or "everything" would depend
+    // on which of the two spellings a pair happened to store.
+    for (const QString path : {QStringLiteral("a.jpg"), QStringLiteral("DCIM/b.jpg"),
+                               QStringLiteral("Music/C/d.flac")}) {
+        CAPTURE(path);
+        CHECK(syncPathWanted(path, {kEverythingPattern}, {}) == syncPathWanted(path, {}, {}));
+        CHECK(syncPathWanted(path, {kEverythingPattern}, {}));
+    }
+
+    // And a pair carrying specific rules keeps only what they let through.
+    CHECK(syncPathWanted(QStringLiteral("DCIM/a.jpg"), {QStringLiteral("DCIM/**")}, {}));
+    CHECK_FALSE(syncPathWanted(QStringLiteral("Music/a.flac"), {QStringLiteral("DCIM/**")}, {}));
+}
+
+TEST_CASE("the pair's own include list survives a round trip, and a hand-edited empty one means everything")
+{
+    for (const QStringList rules : {QStringList{kEverythingPattern},
+                                    QStringList{QStringLiteral("DCIM/**"), QStringLiteral("*.jpg")}}) {
+        CAPTURE(rules.join(QChar(u',')));
+        SyncPair pair = samplePair();
+        pair.include = rules;
+
+        const FolderSyncConfig back = parseFolderSyncConfig(
+            writeFolderSyncConfig(FolderSyncConfig{{pair}}), nullptr);
+        REQUIRE(back.pairs.size() == 1);
+        // The whole pair, not just the field: a new member that never gets serialized fails here.
+        CHECK(back.pairs.front() == pair);
+    }
+
+    // An include list emptied by hand is read back as everything, which is the reading that cannot
+    // silently stop a run from copying anything.
+    SyncPair pair = samplePair();
+    pair.include = {};
+    const QByteArray json = writeFolderSyncConfig(FolderSyncConfig{{pair}});
+    const QJsonArray written = QJsonDocument::fromJson(json)
+                                   .object()
+                                   .value(QStringLiteral("pairs"))
+                                   .toArray();
+    REQUIRE(written.size() == 1);
+    CHECK(written.at(0)
+              .toObject()
+              .value(QStringLiteral("filters"))
+              .toObject()
+              .value(QStringLiteral("include"))
+              .toArray()
+              .isEmpty());
+    const FolderSyncConfig back = parseFolderSyncConfig(json, nullptr);
+    REQUIRE(back.pairs.size() == 1);
+    CHECK(back.pairs.front().include == QStringList{kEverythingPattern});
 }
 
 TEST_CASE("the patterns that never travel are stored with the pair, and cleaned on the way in")

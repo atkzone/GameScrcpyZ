@@ -563,6 +563,50 @@ Item {
                         }
                     }
 
+                    // What only travels. An empty field means everything does, which is what a fresh
+                    // pair stores as `**`; the field is redrawn from what was stored, so a pattern the
+                    // parser dropped becomes visible instead of silently vanishing.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.space.sm
+                        visible: page.indexOf(page.detailId) >= 0
+
+                        Text {
+                            Layout.minimumWidth: 0
+                            textFormat: Text.PlainText
+                            text: qsTr("Only sync")
+                            color: Theme.colors.textTertiary
+                            font.pixelSize: Theme.type.micro.size
+                            elide: Text.ElideRight
+                        }
+
+                        TextField {
+                            id: includeField
+
+                            objectName: "syncPairInclude"
+                            Layout.fillWidth: true
+                            dense: true
+                            selectByMouse: true
+                            placeholderText: qsTr("Everything")
+                            text: page.pairField(page.detailId, "include", "")
+                            onEditingFinished: {
+                                const problem = FolderSync.setPairInclude(page.detailId, includeField.text)
+                                if (problem !== "")
+                                    page.toast(problem, "warn")
+                                includeField.text = Qt.binding(
+                                    () => page.pairField(page.detailId, "include", ""))
+                            }
+
+                            Tooltip {
+                                text: qsTr("Names or patterns that may travel")
+                                detail: qsTr("Leave it empty to sync everything. Separate them with "
+                                             + "commas. *.jpg catches a file wherever it sits, "
+                                             + "DCIM/ keeps a whole folder out of the run.")
+                                visible: includeField.hovered && !includeField.activeFocus
+                            }
+                        }
+                    }
+
                     // What never travels. The patterns are stored where the scan reads them from, so
                     // the preview and the run agree; after a commit the field is redrawn from what was
                     // stored, which is how a dropped or repeated pattern becomes visible.

@@ -298,6 +298,17 @@ QStringList parseSyncFilterList(const QString& text)
     return cleanSyncPatterns(pieces);
 }
 
+QStringList parseSyncIncludeList(const QString& text)
+{
+    QStringList patterns = parseSyncFilterList(text);
+    // An empty field means everything travels. Storing that as `**` keeps the file readable: a pair
+    // with an empty include list would be one stray edit away from "sync nothing".
+    if (patterns.isEmpty()) {
+        patterns = QStringList{kEverythingPattern};
+    }
+    return patterns;
+}
+
 QString syncFilterListText(const QStringList& patterns)
 {
     return patterns.join(u'\n');
@@ -388,7 +399,7 @@ FolderSyncConfig parseFolderSyncConfig(const QByteArray& json, QString* problem)
             return cleanSyncPatterns(patterns);
         };
         QStringList include = readPatterns(filters.value(QStringLiteral("include")));
-        pair.include = include.isEmpty() ? QStringList{QStringLiteral("**")} : include;
+        pair.include = include.isEmpty() ? QStringList{kEverythingPattern} : include;
         pair.exclude = readPatterns(filters.value(QStringLiteral("exclude")));
         config.pairs.push_back(std::move(pair));
     }

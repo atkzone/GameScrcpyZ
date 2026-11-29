@@ -90,6 +90,14 @@ public:
     // Runs every enabled folder pair of this phone, the same as the capsule button does, so the
     // palette can start a backup without walking to the sync page first.
     virtual void syncFolders(const QString&) {}
+    // The files page's two-pane state outlives the page, so the palette can turn it over with the
+    // page closed. These live on the host rather than reaching for the FilePanes singleton here, so
+    // the command table stays testable without the whole file module behind it.
+    [[nodiscard]] virtual bool filePanesReady() const { return false; }
+    [[nodiscard]] virtual bool filePanesSplit() const { return false; }
+    [[nodiscard]] virtual QString filePanesOrientation() const { return {}; }
+    virtual void toggleFilePanesSplit() {}
+    virtual void toggleFilePanesOrientation() {}
 };
 
 using UiRequest = std::function<void(const QString& id, const QString& target)>;

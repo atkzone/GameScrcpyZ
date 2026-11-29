@@ -68,6 +68,9 @@ inline constexpr qsizetype kMostSyncRel = 1024;
 [[nodiscard]] std::optional<QString> cleanSyncRemoteRoot(const QString& path);
 [[nodiscard]] std::optional<QString> cleanSyncLocalRoot(const QString& path);
 
+// The one pattern that matches everything. A pair carrying it alone is what the page shows as an
+// empty "Only sync" field, and an empty include list means the same thing to syncPathWanted.
+inline const QString kEverythingPattern = QStringLiteral("**");
 // One sync pair: which folder on which phone, which folder here, and how far to bend.
 struct SyncPair {
     QString id;
@@ -81,7 +84,7 @@ struct SyncPair {
     SyncDeletePolicy deletePolicy = SyncDeletePolicy::Quarantine;
     // Decided once for the pair; a single row can still be overridden on the preview screen.
     SyncConflictPolicy conflictPolicy = SyncConflictPolicy::KeepBoth;
-    QStringList include = {QStringLiteral("**")};
+    QStringList include = {kEverythingPattern};
     QStringList exclude;
     std::int64_t lastRunAt = 0;
 
@@ -105,6 +108,9 @@ inline constexpr int kMostSyncFilters = 40;
 // kMostSyncPattern, at most kMostSyncFilters. Nothing is refused outright: the field is then redrawn
 // from what was stored, so what the user sees is what the next run will use.
 [[nodiscard]] QStringList parseSyncFilterList(const QString& text);
+// The same reading for the "Only sync" field, except that an empty field means everything travels:
+// it comes back as `**` rather than an empty list, so a stored pair never reads as "sync nothing".
+[[nodiscard]] QStringList parseSyncIncludeList(const QString& text);
 // The same list back in the field, one per line.
 [[nodiscard]] QString syncFilterListText(const QStringList& patterns);
 // The sync folder's own bookkeeping never travels, and neither does its run lock.

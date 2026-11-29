@@ -1,6 +1,7 @@
 #include "AppCommandHost.h"
 
 #include "DeviceManager.h"
+#include "FilePanes.h"
 #include "FolderSyncService.h"
 #include "WirelessController.h"
 
@@ -189,6 +190,39 @@ void AppCommandHost::syncFolders(const QString& serial)
                              ? QCoreApplication::translate("AppCommandHost", "Syncing this phone's folder pairs")
                              : problem,
                          problem.isEmpty() ? QStringLiteral("info") : QStringLiteral("bad"));
+}
+
+bool AppCommandHost::filePanesReady() const
+{
+    return FilePanes::instance() != nullptr;
+}
+
+bool AppCommandHost::filePanesSplit() const
+{
+    const FilePanes* panes = FilePanes::instance();
+    return panes != nullptr && panes->split();
+}
+
+QString AppCommandHost::filePanesOrientation() const
+{
+    const FilePanes* panes = FilePanes::instance();
+    return panes != nullptr ? panes->orientation() : QString();
+}
+
+void AppCommandHost::toggleFilePanesSplit()
+{
+    if (FilePanes* panes = FilePanes::instance()) {
+        panes->setSplit(!panes->split());
+    }
+}
+
+void AppCommandHost::toggleFilePanesOrientation()
+{
+    if (FilePanes* panes = FilePanes::instance(); panes != nullptr && panes->split()) {
+        panes->setOrientation(panes->orientation() == QStringLiteral("vertical")
+                                  ? QStringLiteral("horizontal")
+                                  : QStringLiteral("vertical"));
+    }
 }
 
 }

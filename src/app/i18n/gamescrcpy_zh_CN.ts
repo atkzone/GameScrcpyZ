@@ -8074,6 +8074,22 @@
         <translation>以较新的为准</translation>
     </message>
     <message>
+        <source>Only sync</source>
+        <translation>只同步</translation>
+    </message>
+    <message>
+        <source>Everything</source>
+        <translation>全部</translation>
+    </message>
+    <message>
+        <source>Names or patterns that may travel</source>
+        <translation>允许同步的名字或通配符</translation>
+    </message>
+    <message>
+        <source>Leave it empty to sync everything. Separate them with commas. *.jpg catches a file wherever it sits, DCIM/ keeps a whole folder out of the run.</source>
+        <translation>留空表示全部同步，多条用逗号分隔。*.jpg 会匹配任意位置的同名文件，DCIM/ 则让整个文件夹不参与同步。</translation>
+    </message>
+    <message>
         <source>Never sync</source>
         <translation>从不同步</translation>
     </message>

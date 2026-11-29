@@ -56,6 +56,31 @@ public:
     }
     [[nodiscard]] bool canRetryAdb() const override { return retry; }
 
+    // The split commands ask the host rather than reaching for the singleton themselves, so a test
+    // can hand them a real FilePanes and still control when it exists.
+    gs::app::FilePanes* panes = nullptr;
+
+    [[nodiscard]] bool filePanesReady() const override { return panes != nullptr; }
+    [[nodiscard]] bool filePanesSplit() const override { return panes != nullptr && panes->split(); }
+    [[nodiscard]] QString filePanesOrientation() const override
+    {
+        return panes != nullptr ? panes->orientation() : QString();
+    }
+    void toggleFilePanesSplit() override
+    {
+        if (panes != nullptr) {
+            panes->setSplit(!panes->split());
+        }
+    }
+    void toggleFilePanesOrientation() override
+    {
+        if (panes != nullptr && panes->split()) {
+            panes->setOrientation(panes->orientation() == QStringLiteral("vertical")
+                                      ? QStringLiteral("horizontal")
+                                      : QStringLiteral("vertical"));
+        }
+    }
+
     void retryAdb() override { calls.append(QStringLiteral("retry")); }
     void connectDevice(const QString& serial) override { calls.append(QStringLiteral("connect ") + serial); }
     void disconnectDevice(const QString& serial) override { calls.append(QStringLiteral("disconnect ") + serial); }
@@ -1018,6 +1043,7 @@ TEST_CASE("the palette turns the file split over, and says which way it is")
     bookmarks.openDevice(QStringLiteral("A"));
     gs::app::FilePanes panes(bookmarks);
     panes.openDevice(QStringLiteral("A"));
+    host.panes = &panes;
 
     CHECK(commands.isEnabled(split));
     CHECK_FALSE(commands.isChecked(split));

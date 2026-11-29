@@ -17,6 +17,7 @@
 #include <deque>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 #include <thread>
 
@@ -94,6 +95,10 @@ public:
     // Empty when the pair now carries them, otherwise why not -- and `pairs` then shows what was
     // actually stored, which is what the field is redrawn from.
     Q_INVOKABLE QString setPairExclude(const QString& id, const QString& text);
+    // The patterns that may travel; everything else stays put. An empty field means everything
+    // travels and is stored as the single pattern `**`, so a pair always has a readable rule rather
+    // than a blank that could later be mistaken for "nothing".
+    Q_INVOKABLE QString setPairInclude(const QString& id, const QString& text);
 
     // Empty when the pair was queued, otherwise why nothing will run. The page shows that line,
     // because "I clicked Sync and nothing happened" is the worst possible answer.
@@ -161,6 +166,10 @@ private:
     // the folders again is cheaper than showing a plan nobody will run. Does nothing when the open
     // preview belongs to another pair.
     void rebuildPreviewIfOpen(const QString& pairId);
+    // The body shared by the two filter fields: writes the lists it is given, leaves the other
+    // alone, and re-plans an open preview because the rows it lists come from these patterns.
+    QString applyFilters(const QString& id, const std::optional<QStringList>& include,
+                         const std::optional<QStringList>& exclude);
     void storeConfig();
     [[nodiscard]] std::filesystem::path configFile() const;
     [[nodiscard]] std::filesystem::path stateFile(const QString& pairId) const;

@@ -42,6 +42,11 @@ public:
     void setRecording(const QString& serial, bool on) override;
     void showSystemPanel(const QString& serial, protocol::SystemPanelAction action) override;
     void syncFolders(const QString& serial) override;
+    [[nodiscard]] bool filePanesReady() const override;
+    [[nodiscard]] bool filePanesSplit() const override;
+    [[nodiscard]] QString filePanesOrientation() const override;
+    void toggleFilePanesSplit() override;
+    void toggleFilePanesOrientation() override;
 
 private:
     DeviceManager& m_devices;

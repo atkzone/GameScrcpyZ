@@ -1,6 +1,5 @@
 #include "DeviceCommands.h"
 
-#include "FilePanes.h"
 #include "TranslateNoop.h"
 
 #include <algorithm>
@@ -550,10 +549,10 @@ void addHubCommands(CommandTable& table, DeviceCommandHost& host, const UiReques
     [[maybe_unused]] const bool added = table.add(std::move(retry));
     Q_ASSERT_X(added, "addHubCommands", "invalid or duplicate command");
 
-    // The split belongs to the files page, but its state lives on the shared FilePanes object, which
-    // outlives the page. Turning it over from the palette with the page closed is therefore honest:
-    // the next visit opens with two panes. `enabled` stays false until the object exists, so a
-    // command palette built before the device manager finished setting up does not offer it.
+    // The split belongs to the files page, but its state lives on an object that outlives the page.
+    // Turning it over from the palette with the page closed is therefore honest: the next visit
+    // opens with two panes. The host says whether that object exists yet, so a palette built before
+    // the device manager finished setting up does not offer the command.
     Command split;
     split.id = QStringLiteral("files.splitToggle");
     split.title = GS_TRANSLATE_NOOP("Commands", "Show two folders side by side");
@@ -562,16 +561,9 @@ void addHubCommands(CommandTable& table, DeviceCommandHost& host, const UiReques
     split.icon = QStringLiteral("windows-tile");
     split.group = QStringLiteral("files.split");
     split.groupTitle = GS_TRANSLATE_NOOP("Commands", "File panes");
-    split.enabled = [](const QString&) { return FilePanes::instance() != nullptr; };
-    split.checked = [](const QString&) {
-        const FilePanes* panes = FilePanes::instance();
-        return panes != nullptr && panes->split();
-    };
-    split.run = [](const QString&) {
-        if (FilePanes* panes = FilePanes::instance()) {
-            panes->setSplit(!panes->split());
-        }
-    };
+    split.enabled = [&host](const QString&) { return host.filePanesReady(); };
+    split.checked = [&host](const QString&) { return host.filePanesSplit(); };
+    split.run = [&host](const QString&) { host.toggleFilePanesSplit(); };
     [[maybe_unused]] const bool splitAdded = table.add(std::move(split));
     Q_ASSERT_X(splitAdded, "addHubCommands", "invalid or duplicate command");
 
@@ -583,20 +575,11 @@ void addHubCommands(CommandTable& table, DeviceCommandHost& host, const UiReques
     stack.icon = QStringLiteral("panel-top");
     stack.group = QStringLiteral("files.split");
     stack.groupTitle = GS_TRANSLATE_NOOP("Commands", "File panes");
-    stack.enabled = [](const QString&) {
-        const FilePanes* panes = FilePanes::instance();
-        return panes != nullptr && panes->split();
+    stack.enabled = [&host](const QString&) { return host.filePanesSplit(); };
+    stack.checked = [&host](const QString&) {
+        return host.filePanesSplit() && host.filePanesOrientation() == QStringLiteral("horizontal");
     };
-    stack.checked = [](const QString&) {
-        const FilePanes* panes = FilePanes::instance();
-        return panes != nullptr && panes->split() && panes->orientation() == QStringLiteral("horizontal");
-    };
-    stack.run = [](const QString&) {
-        if (FilePanes* panes = FilePanes::instance(); panes != nullptr && panes->split()) {
-            panes->setOrientation(panes->orientation() == QStringLiteral("vertical") ? QStringLiteral("horizontal")
-                                                                                    : QStringLiteral("vertical"));
-        }
-    };
+    stack.run = [&host](const QString&) { host.toggleFilePanesOrientation(); };
     [[maybe_unused]] const bool stackAdded = table.add(std::move(stack));
     Q_ASSERT_X(stackAdded, "addHubCommands", "invalid or duplicate command");
 }
