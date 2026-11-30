@@ -301,7 +301,7 @@ public:
 
     Q_INVOKABLE void open(const QString& serial);
     Q_INVOKABLE void close();
-    Q_INVOKABLE void openFolder(const QString& path);
+    Q_INVOKABLE bool openFolder(const QString& path);
     Q_INVOKABLE void enter(int row);
     Q_INVOKABLE void up();
     Q_INVOKABLE void refresh();
@@ -326,6 +326,9 @@ public:
     bool receive(const QStringList& paths, bool cut, std::function<void(bool)> done);
     Q_INVOKABLE void forgetClipboard();
     Q_INVOKABLE int upload(const QList<QUrl>& urls);
+    // Ctrl+V on the phone files page: pushes whatever was copied on Windows (files, folders or a
+    // screenshot) into the folder the page is showing. Returns how many items were queued.
+    Q_INVOKABLE int pasteFromSystemClipboard();
     Q_INVOKABLE int downloadSelected(const QUrl& folder);
     Q_INVOKABLE QString prepareDrag();
     Q_INVOKABLE void cancelDrag();

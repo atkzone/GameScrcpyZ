@@ -468,6 +468,14 @@ Item {
         onClicked: commandState.trigger()
     }
 
+    // Ctrl+V sends what was copied on Windows (files, folders or a screenshot) to the phone's drop
+    // folder. It stays out of the way while editing the key map or in the mini window.
+    Shortcut {
+        sequence: "Ctrl+V"
+        enabled: !overlay.editing && !overlay.mini
+        onActivated: DeviceManager.pasteOnMirror(overlay.serial)
+    }
+
     DeviceCommand { id: keymapCommand; command: "device.keymap" }
     DeviceCommand { id: hintsCommand; command: "device.keyHints" }
     DeviceCommand { id: backCommand; command: "device.back" }

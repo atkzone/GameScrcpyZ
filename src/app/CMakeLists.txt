@@ -207,6 +207,8 @@ qt_add_qml_module(GameScrcpy
         CommandModel.h
         Commands.cpp
         Commands.h
+        ClipboardFiles.cpp
+        ClipboardFiles.h
         CommandState.cpp
         CommandState.h
         CommandTable.cpp

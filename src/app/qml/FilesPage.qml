@@ -75,8 +75,11 @@ Item {
     property bool transfersOpen: false
     property int lastRow: -1
     // Clicking the current folder in the path bar turns it into a field the person can type a path
-    // into; Enter jumps there, Escape goes back to the breadcrumbs.
+    // into. Enter jumps there; Escape goes back to the breadcrumbs; clicking away from the field
+    // (losing focus) jumps there too, but only when the path was actually changed.
     property bool addressEditing: false
+    // The path the field opened with, so losing focus on an untouched field does not re-open it.
+    property string addressInitial: ""
     readonly property bool canChange: page.files.online && !page.files.busy
     readonly property int tabCount: page.pane === 0 ? FilePanes.count : FilePanes.countSecond
     readonly property int activeTab: page.pane === 0 ? FilePanes.activeIndex : FilePanes.activeIndexSecond
@@ -107,6 +110,15 @@ Item {
     }
 
     signal back()
+
+    // Applies whatever the path field holds when the person confirms it -- Enter, or clicking away
+    // from the field. An empty or unchanged path simply closes the field and stays put.
+    function commitAddress() {
+        const target = addressField.text.trim()
+        if (target !== "" && target !== page.files.folder)
+            page.files.openFolder(target)
+        page.addressEditing = false
+    }
 
     function askDelete() {
         if (page.files.selectedCount > 0 && page.canChange)
@@ -793,19 +805,23 @@ Item {
             text: page.files.folder
             onVisibleChanged: {
                 if (visible) {
+                    page.addressInitial = page.files.folder
                     text = page.files.folder
                     selectAll()
                     forceActiveFocus()
                 }
             }
-            onAccepted: {
-                page.files.openFolder(text)
+            onAccepted: page.commitAddress()
+            Keys.onEscapePressed: {
+                // Put the opening path back before closing, otherwise losing focus would commit the
+                // half-typed path and jump after all.
+                text = page.addressInitial
                 page.addressEditing = false
             }
-            Keys.onEscapePressed: page.addressEditing = false
             onActiveFocusChanged: {
-                if (!activeFocus)
-                    page.addressEditing = false
+                // Clicking away confirms the path, but only when it was changed.
+                if (!activeFocus && visible)
+                    page.commitAddress()
             }
         }
 
@@ -1060,6 +1076,10 @@ Item {
                     page.openRow(page.lastRow)
             } else if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier)) {
                 page.files.selectAll()
+            } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
+                // Paste what was copied on Windows (files, folders or a screenshot) into this folder.
+                if (page.files.pasteFromSystemClipboard() > 0)
+                    page.transfersOpen = true
             } else if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) {
                 filterField.forceActiveFocus()
                 filterField.selectAll()
@@ -1243,7 +1263,9 @@ Item {
         id: fileDrop
 
         objectName: "filesDropArea"
-        anchors.fill: list
+        // The whole page is a drop target, not just the list: a file dragged anywhere over the file
+        // manager lands in the folder it is showing.
+        anchors.fill: parent
         enabled: page.files.online && !chipMouse.drag.active
         // A drag that started in this window carries the same files as paths on the phone. The mime
         // data only holds the copies made for dragging out, and pushing those back is both a wasted

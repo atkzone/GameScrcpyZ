@@ -1342,9 +1342,16 @@ QString ExtensionHost::modeName() const
 
 QString ExtensionHost::hostVersion() const
 {
+    // The product version carries a ".Modify<stamp>" build suffix the semantic parser does not
+    // accept, so fall back to its two leading components -- the major.minor the extension system
+    // compares against.
     const QString text = toQString(gs::buildInfo().version);
     const std::optional<ext::Version> parsed = ext::Version::parse(text.toStdString());
-    return parsed ? versionLabel(*parsed) : text;
+    if (parsed) {
+        return versionLabel(*parsed);
+    }
+    const QStringList parts = text.split(QLatin1Char('.'));
+    return parts.size() >= 2 ? parts[0] + QLatin1Char('.') + parts[1] : text;
 }
 
 QVariantList ExtensionHost::entries() const

@@ -401,6 +401,7 @@ void AppCatalog::open(const QString& serial)
         m_serial = serial;
         m_model.reset({});
         m_iconQueue.clear();
+        m_viewport.clear();
         m_iconRequests.clear();
         m_retries.clear();
         m_listRequest = 0;
@@ -497,6 +498,7 @@ void AppCatalog::listed(const QString& serial, std::uint32_t requestId, const st
         m_current.clear();
     }
     m_iconQueue.clear();
+    m_viewport.clear();
     for (const AppItem& app : m_model.all()) {
         if (app.icon.isEmpty() && validPackageName(app.package)) {
             m_iconQueue.push_back(app.package);
@@ -1000,13 +1002,32 @@ void AppCatalog::pumpIcons()
     if (!ready() || !m_source.icon) {
         return;
     }
-    while (m_iconRequests.size() < kIconsInFlight && !m_iconQueue.empty()) {
-        const QString package = m_iconQueue.front();
-        m_iconQueue.pop_front();
+    const auto requestable = [this](const QString& package) {
         const AppItem* app = m_model.find(package);
-        if (app == nullptr || !app->icon.isEmpty() ||
-            std::ranges::any_of(m_iconRequests, [&package](const auto& entry) { return entry.second == package; })) {
-            continue;
+        if (app == nullptr || !app->icon.isEmpty()) {
+            return false;
+        }
+        return std::ranges::none_of(m_iconRequests,
+                                    [&package](const auto& entry) { return entry.second == package; });
+    };
+    while (m_iconRequests.size() < kIconsInFlight) {
+        // The tiles on screen go first; only then the queued list behind them.
+        QString package;
+        while (!m_viewport.isEmpty() && package.isEmpty()) {
+            const QString candidate = m_viewport.takeFirst();
+            if (requestable(candidate)) {
+                package = candidate;
+            }
+        }
+        while (!m_iconQueue.empty() && package.isEmpty()) {
+            const QString candidate = m_iconQueue.front();
+            m_iconQueue.pop_front();
+            if (requestable(candidate)) {
+                package = candidate;
+            }
+        }
+        if (package.isEmpty()) {
+            return;
         }
         const std::uint32_t requestId = nextRequest();
         if (!m_source.icon(m_serial, requestId, package, kIconSize)) {
@@ -1015,6 +1036,18 @@ void AppCatalog::pumpIcons()
         }
         m_iconRequests.emplace(requestId, package);
     }
+}
+
+void AppCatalog::setViewportIndexes(const QList<int>& rows)
+{
+    m_viewport.clear();
+    for (const int row : rows) {
+        const QString package = m_model.packageAt(row);
+        if (!package.isEmpty()) {
+            m_viewport.append(package);
+        }
+    }
+    pumpIcons();
 }
 
 std::uint32_t AppCatalog::nextRequest() noexcept

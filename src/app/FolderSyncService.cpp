@@ -151,7 +151,6 @@ QString syncGroupOf(SyncAction action)
         return QStringLiteral("conflict");
     case SyncAction::Push:
     case SyncAction::Pull:
-    case SyncAction::Adopt:
         return QStringLiteral("copy");
     case SyncAction::QuarantineLocal:
     case SyncAction::DeleteLocal:
@@ -161,6 +160,9 @@ QString syncGroupOf(SyncAction action)
     case SyncAction::Skipped:
     case SyncAction::Forget:
         return QStringLiteral("skip");
+    // Adopt moves nothing: both sides already agree and only the baseline is written. It belongs
+    // with the rows nothing happens to, so its arrow and colour match its "same" wording.
+    case SyncAction::Adopt:
     case SyncAction::None:
         break;
     }
@@ -1333,6 +1335,9 @@ void FolderSyncService::previewPairOnWorker(const Job& job)
     QVariantList items;
     QVariantMap counts;
     QString problem;
+    // Kept apart from `problem`: a missing or damaged baseline does not stop the preview, but the
+    // person has to know why every file reads as "adopt" instead of "same".
+    QString baselineProblem;
     bool truncated = false;
 
     const std::filesystem::path localRoot(pair.local.toStdWString());
@@ -1352,7 +1357,6 @@ void FolderSyncService::previewPairOnWorker(const Job& job)
             problem = remote.problem;
         }
         if (problem.isEmpty()) {
-            QString baselineProblem;
             const FolderSyncState baseline = loadFolderSyncState(stateFile(pair.id), &baselineProblem);
             const std::vector<SyncStep> steps = planFolderSync(
                 pair, baselineLocalTree(baseline), baselineRemoteTree(baseline), local.tree, remote.tree,
@@ -1373,7 +1377,6 @@ void FolderSyncService::previewPairOnWorker(const Job& job)
                     break;
                 case SyncAction::Push:
                 case SyncAction::Pull:
-                case SyncAction::Adopt:
                     ++copies;
                     break;
                 case SyncAction::QuarantineLocal:
@@ -1386,6 +1389,10 @@ void FolderSyncService::previewPairOnWorker(const Job& job)
                 case SyncAction::Forget:
                     ++skipped;
                     break;
+                // Adopt means both sides already hold the same file and only the baseline is
+                // missing; the run writes that record and moves nothing. Counting it as a copy told
+                // the person 130 files were about to be copied when nothing would move.
+                case SyncAction::Adopt:
                 case SyncAction::None:
                     ++same;
                     break;
@@ -1437,6 +1444,7 @@ void FolderSyncService::previewPairOnWorker(const Job& job)
     }
 
     out.insert(QStringLiteral("problem"), problem);
+    out.insert(QStringLiteral("baselineProblem"), baselineProblem);
     out.insert(QStringLiteral("counts"), counts);
     out.insert(QStringLiteral("items"), items);
     out.insert(QStringLiteral("truncated"), truncated);

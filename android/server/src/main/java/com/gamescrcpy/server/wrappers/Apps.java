@@ -28,6 +28,8 @@ import java.util.Set;
 
 public final class Apps implements AppService.Platform {
 
+    private static final int kMaxIconSize = 128;
+
     private static final int USER_CURRENT = -2;
     private static final int INCLUDE_DISABLED =
             PackageManager.MATCH_DISABLED_COMPONENTS | PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
@@ -95,6 +97,9 @@ public final class Apps implements AppService.Platform {
 
     @Override
     public byte[] icon(String packageName, int sizePx) throws AppService.Failure {
+        // Never draw on a canvas larger than the client ever asks for: a huge bitmap is one more way
+        // to fail natively, and the protocol allows up to 512.
+        final int size = Math.max(1, Math.min(kMaxIconSize, sizePx));
         final Drawable source;
         try {
             source = packages.getApplicationIcon(packageName);
@@ -109,10 +114,10 @@ public final class Apps implements AppService.Platform {
         final Drawable icon;
         try {
             icon = source.getConstantState() == null ? source : source.getConstantState().newDrawable();
-            Log.i("icon: drawing " + packageName + " at " + sizePx + "px");
-            final Bitmap bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
+            Log.d("icon: drawing " + packageName + " at " + size + "px");
+            final Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
             final Canvas canvas = new Canvas(bitmap);
-            icon.setBounds(0, 0, sizePx, sizePx);
+            icon.setBounds(0, 0, size, size);
             icon.draw(canvas);
             final ByteArrayOutputStream png = new ByteArrayOutputStream();
             final boolean written = bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);

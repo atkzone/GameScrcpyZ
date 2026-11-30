@@ -271,6 +271,9 @@ public:
     // `installApks` is what the drop prompt answers: a list of APKs can either be copied like any
     // other file or installed. Everything else in the drop always lands in the pair's drop folder.
     Q_INVOKABLE void dropOnMirror(const QString& serial, const QList<QUrl>& urls, bool installApks = true);
+    // Ctrl+V on the mirror window: pushes what was copied on Windows (files, folders or a
+    // screenshot) into the phone's drop folder. Never offers to install apks.
+    Q_INVOKABLE bool pasteOnMirror(const QString& serial);
     [[nodiscard]] Q_INVOKABLE QString dropFolderOf(const QString& serial) const;
     // Folders inside `path`, for the picker that keeps a typed path from being wrong. Answered
     // through foldersListed(): a listing is a shell call and must not hold up the window.

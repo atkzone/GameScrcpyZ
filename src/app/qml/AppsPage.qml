@@ -516,6 +516,25 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         model: AppCatalog.apps
 
+        // Tell the catalog which tiles are on screen so it fetches their icons first; the rest load
+        // lazily as they scroll into view, instead of every icon queuing ahead of the visible ones.
+        function reportViewport() {
+            if (AppCatalog.apps === null || cellWidth <= 0 || cellHeight <= 0)
+                return
+            const indexes = []
+            for (let y = contentY; y < contentY + height; y += cellHeight) {
+                for (let x = contentX; x < contentX + width; x += cellWidth) {
+                    const index = indexAt(x + cellWidth / 2, y + cellHeight / 2)
+                    if (index >= 0 && indexes.indexOf(index) < 0)
+                        indexes.push(index)
+                }
+            }
+            AppCatalog.setViewportIndexes(indexes)
+        }
+        onVisibleChanged: if (visible) reportViewport()
+        onMovementEnded: reportViewport()
+        onContentYChanged: reportViewport()
+
         delegate: Item {
             id: tile
 
@@ -525,6 +544,10 @@ Item {
             required property bool appEnabled
             required property bool checked
             readonly property bool chosen: AppCatalog.selecting ? checked : page.selected === packageName
+            // A tile whose icon the phone could not draw (or a 1x1 placeholder the server falls back
+            // to) shows the app's first letter rather than a generic phone.
+            readonly property bool iconBad: picture.status === Image.Error
+                                            || (picture.status === Image.Ready && picture.sourceSize.width <= 1)
 
             objectName: "appTile"
             width: grid.cellWidth
@@ -565,15 +588,28 @@ Item {
 
                     Rectangle {
                         anchors.fill: parent
-                        visible: picture.status !== Image.Ready
+                        visible: picture.status !== Image.Ready || tile.iconBad
                         opacity: tile.appEnabled ? 1 : Theme.fadedOpacity
                         radius: Theme.radius.xl
                         color: Theme.colors.bgSunken
                         border.width: Theme.size.stroke
                         border.color: Theme.colors.strokeSubtle
 
+                        // A failed icon shows the app's first letter, so the tile still says which
+                        // app it is.
+                        Text {
+                            anchors.centerIn: parent
+                            visible: tile.iconBad && tile.label !== ""
+                            textFormat: Text.PlainText
+                            text: tile.label.charAt(0).toUpperCase()
+                            color: Theme.colors.textSecondary
+                            font.pixelSize: Theme.type.title.size
+                            font.weight: Font.DemiBold
+                        }
+
                         Icon {
                             anchors.centerIn: parent
+                            visible: !tile.iconBad || tile.label === ""
                             name: "smartphone"
                             size: Theme.size.icon
                             color: Theme.colors.textTertiary

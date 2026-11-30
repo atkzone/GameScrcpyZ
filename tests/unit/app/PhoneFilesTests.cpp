@@ -536,11 +536,12 @@ TEST_CASE("file transfers: a missing file fails with a reason, and a request wit
     CHECK(transfers.jobs(QStringLiteral("emulator-5556")).empty());
 }
 
-TEST_CASE("phone files: dragging out downloads to a temporary folder first, up to 200 MB and without folders")
+TEST_CASE("phone files: dragging out downloads to a temporary folder first, up to 200 MB of files and a folder too")
 {
     const FilesApplication application;
     FakeStorage storage;
     storage.addFolder("/sdcard/DCIM");
+    storage.addFile("/sdcard/DCIM/pic.jpg", "pic");
     storage.addFile("/sdcard/one.txt", "first");
     storage.addFile("/sdcard/two.txt", "second");
     storage.addFile("/sdcard/movie.mkv", "m");
@@ -556,9 +557,6 @@ TEST_CASE("phone files: dragging out downloads to a temporary folder first, up t
     CHECK_FALSE(files.prepareDrag().isEmpty());
     files.select(rowOf(files.model(), QStringLiteral("movie.mkv")), 0);
     CHECK_FALSE(files.prepareDrag().isEmpty());
-    files.select(rowOf(files.model(), QStringLiteral("DCIM")), 0);
-    CHECK_FALSE(files.prepareDrag().isEmpty());
-    CHECK(files.dragPhase() == PhoneFiles::kDragIdle);
 
     files.select(rowOf(files.model(), QStringLiteral("one.txt")), 0);
     files.select(rowOf(files.model(), QStringLiteral("two.txt")), Qt::ControlModifier);
@@ -578,6 +576,30 @@ TEST_CASE("phone files: dragging out downloads to a temporary folder first, up t
     files.finishDrag();
     CHECK(files.dragPhase() == PhoneFiles::kDragIdle);
     CHECK(files.dragUrls().isEmpty());
+
+    // A folder drags out too now, together with whatever it holds.
+    files.select(rowOf(files.model(), QStringLiteral("DCIM")), 0);
+    REQUIRE(files.prepareDrag().isEmpty());
+    CHECK(files.dragPhase() == PhoneFiles::kDragPreparing);
+    files.cancelDrag();
+    CHECK(files.dragPhase() == PhoneFiles::kDragIdle);
+}
+
+TEST_CASE("phone files: pasting from an empty system clipboard queues nothing")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFolder("/sdcard/DCIM");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    PhoneFiles files(AdbClient(server.port()), transfers, onlinePhone(true), pathOf(temp) / L"drag");
+    files.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !files.loading(); }));
+
+    // The app tests run under QCoreApplication, which has no system clipboard: nothing to paste,
+    // and no crash for the missing clipboard either.
+    CHECK(files.pasteFromSystemClipboard() == 0);
 }
 
 TEST_CASE("drops on the mirror: APKs are installed and the other local files and folders are pushed")

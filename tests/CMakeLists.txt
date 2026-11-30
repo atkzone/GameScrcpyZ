@@ -564,6 +564,8 @@ if(GS_BUILD_APP)
             "${PROJECT_SOURCE_DIR}/src/app/CaptureFeed.h"
             "${PROJECT_SOURCE_DIR}/src/app/CaptureMatch.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/CaptureMatch.h"
+            "${PROJECT_SOURCE_DIR}/src/app/ClipboardFiles.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/ClipboardFiles.h"
             "${PROJECT_SOURCE_DIR}/src/app/CommandMatcher.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/CommandMatcher.h"
             "${PROJECT_SOURCE_DIR}/src/app/CommandModel.cpp"

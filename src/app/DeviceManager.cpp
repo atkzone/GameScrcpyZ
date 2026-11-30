@@ -5,6 +5,7 @@
 #include "AppCatalog.h"
 #include "AppEvents.h"
 #include "AppSettings.h"
+#include "ClipboardFiles.h"
 #include "CaptureCards.h"
 #include "CaptureDemo.h"
 #include "CaptureFeed.h"
@@ -8634,6 +8635,18 @@ void DeviceManager::dropOnMirror(const QString& serial, const QList<QUrl>& urls,
             dropTransferUpdated(transferVariant(*job));
         }
     }
+}
+
+bool DeviceManager::pasteOnMirror(const QString& serial)
+{
+    const QList<QUrl> files = ClipboardFiles::take();
+    if (files.isEmpty()) {
+        showDropNotice(serial, DropNotice{.toast = tr("The clipboard holds no file or picture to send"),
+                                          .icon = QStringLiteral("triangle-alert")});
+        return false;
+    }
+    dropOnMirror(serial, files, false);
+    return true;
 }
 
 QString DeviceManager::dropFolderOf(const QString& serial) const

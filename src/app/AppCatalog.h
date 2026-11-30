@@ -205,6 +205,9 @@ public:
     Q_INVOKABLE QVariantMap plan(const QString& action, bool batch) const;
     Q_INVOKABLE int run(const QString& action, const QStringList& packages);
     Q_INVOKABLE int install(const QList<QUrl>& files);
+    // The rows the app list is showing, so their icons are fetched before the hundreds of off-screen
+    // ones. A huge list otherwise queues every icon ahead of the ones on screen.
+    Q_INVOKABLE void setViewportIndexes(const QList<int>& rows);
 
     void listed(const QString& serial, std::uint32_t requestId, const std::vector<protocol::AppEntry>& apps);
     void iconArrived(const QString& serial, std::uint32_t requestId, const QString& package, const QByteArray& png);
@@ -270,6 +273,8 @@ private:
     bool m_wantList = false;
     bool m_listFailed = false;
     std::deque<QString> m_iconQueue;
+    // Packages the viewport asked for first; drained before m_iconQueue.
+    QStringList m_viewport;
     std::map<std::uint32_t, QString> m_iconRequests;
     std::map<QString, int> m_retries;
     Actions m_actions;

@@ -81,10 +81,14 @@ function Get-ProjectInfo {
     $text = Get-Content -Raw -LiteralPath (Join-Path $root 'CMakeLists.txt')
     $version = [regex]::Match($text, 'project\(\s*GameScrcpy\s+VERSION\s+(\d+\.\d+\.\d+)')
     if (-not $version.Success) { throw 'CMakeLists.txt gives no project version' }
+    # GS_PRODUCT_VERSION is the readable "<upstream>.Modify<YYMMDD><NN>" string; the plain Version is
+    # still needed for Inno Setup's numeric VersionInfoVersion.
+    $product = [regex]::Match($text, 'set\(\s*GS_PRODUCT_VERSION\s+"([^"]+)"')
     $url = [regex]::Match($text, 'HOMEPAGE_URL\s+"([^"]+)"')
     [pscustomobject]@{
-        Version = $version.Groups[1].Value
-        Url     = $(if ($url.Success) { $url.Groups[1].Value } else { '' })
+        Version        = $version.Groups[1].Value
+        ProductVersion = $(if ($product.Success) { $product.Groups[1].Value } else { $version.Groups[1].Value })
+        Url            = $(if ($url.Success) { $url.Groups[1].Value } else { '' })
     }
 }
 
@@ -393,13 +397,22 @@ function Write-Zip([string]$Path, [object[]]$Entries) {
 }
 
 $project = Get-ProjectInfo
-$version = $project.Version
+$version = $project.ProductVersion
 Assert-ReleaseBuild
 $name = "GameScrcpy-$version"
 $stage = Join-Path $OutDir $name
 Write-Host "Packing $name from $bin"
 Reset-Directory $stage
 Copy-Release $stage
+# The runtime and the updater find the phone apps by their fixed names; a versioned copy rides
+# alongside so a downloaded apk says which build it is.
+foreach ($apk in 'gs-server.apk', 'gs-companion.apk') {
+    $source = Join-Path $stage $apk
+    if (Test-Path -LiteralPath $source) {
+        $leaf = [IO.Path]::GetFileNameWithoutExtension($apk)
+        Copy-Item -LiteralPath $source -Destination (Join-Path $stage "$leaf-$version.apk")
+    }
+}
 Assert-NoCommunity $stage
 Copy-Item -Path (Join-Path (Find-VcRuntime) '*.dll') -Destination $stage
 Assert-Samples $stage @(Add-Samples $stage)
@@ -428,9 +441,11 @@ if ($Smoke) {
 $outputs = @()
 if (-not $NoSetup) {
     $iscc = Find-Iscc
-    & $iscc '/Qp' "/DAppVersion=$version" "/DReleaseDir=$stage" "/DOutputDir=$OutDir" "/DAppUrl=$($project.Url)" (Join-Path $root 'packaging\GameScrcpy.iss')
+    # Inno Setup's VersionInfoVersion must stay numeric, so the installer keeps the bare version
+    # while the zips carry the readable product version.
+    & $iscc '/Qp' "/DAppVersion=$($project.Version)" "/DReleaseDir=$stage" "/DOutputDir=$OutDir" "/DAppUrl=$($project.Url)" (Join-Path $root 'packaging\GameScrcpy.iss')
     Assert-ExitCode 'ISCC'
-    $outputs += Join-Path $OutDir "$name-setup.exe"
+    $outputs += Join-Path $OutDir "GameScrcpy-$($project.Version)-setup.exe"
 }
 $portable = Join-Path $OutDir "$name-portable.zip"
 Write-Zip $portable (@(Get-FolderEntries $stage "$name/") + [pscustomobject]@{ File = $null; Name = "$name/portable.flag" })

@@ -27,6 +27,13 @@ public final class AppService implements AutoCloseable {
     private static final int NAME_LIMIT = 255;
     private static final int MESSAGE_LIMIT = 1000;
 
+    // A 1x1 transparent PNG: what the client gets when an icon cannot be drawn, so one bad icon
+    // neither fails the whole list nor crashes the session. The client reads the 1-pixel width as
+    // "failed" and shows the app's first letter instead. Decoded from a constant because the
+    // android.graphics types are stubs under the JVM unit tests.
+    private static final byte[] PLACEHOLDER_PNG = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=");
+
     public record App(String packageName, String label, long versionCode, boolean system, boolean enabled,
                       boolean game) {
     }
@@ -61,6 +68,9 @@ public final class AppService implements AutoCloseable {
     private final BulkRequests bulk;
     private final boolean ownsBulk;
     private final ExecutorService requests = Executors.newSingleThreadExecutor(runnable -> worker(runnable, "gs-bulk"));
+    // Icons get their own thread: drawing one natively-bad icon must not starve the list or the
+    // screenshot, which share the bulk thread.
+    private final ExecutorService icons = Executors.newSingleThreadExecutor(runnable -> worker(runnable, "gs-icons"));
     private final ExecutorService launches = Executors.newSingleThreadExecutor(runnable -> worker(runnable, "gs-launch"));
 
     public AppService(Platform platform, IntSupplier videoDisplay, Notices notices) {
@@ -98,16 +108,19 @@ public final class AppService implements AutoCloseable {
         final long requestId = request.requestId;
         final String packageName = request.packageName;
         final int sizePx = request.sizePx;
-        bulk.submit(requestId, requests, () -> {
-            final byte[] png = platform.icon(packageName, sizePx);
-            if (png.length > MAX_ICON_BYTES) {
-                throw new Failure(ErrorCode.INTERNAL_ERROR, "the icon of " + packageName + " takes " + png.length
-                        + " bytes, over the limit");
-            }
+        bulk.submit(requestId, icons, () -> {
             final AppIcon icon = new AppIcon();
             icon.requestId = requestId;
             icon.packageName = packageName;
-            icon.png = png;
+            try {
+                final byte[] png = platform.icon(packageName, sizePx);
+                icon.png = png.length > MAX_ICON_BYTES ? PLACEHOLDER_PNG : png;
+            } catch (Throwable t) {
+                // A single icon that cannot be drawn must not fail the whole list, nor crash the
+                // session: answer with the 1x1 placeholder so the client shows the app's letter.
+                Log.d("icon of " + packageName + " fell back to a placeholder: " + t);
+                icon.png = PLACEHOLDER_PNG;
+            }
             return icon;
         });
     }
@@ -135,6 +148,7 @@ public final class AppService implements AutoCloseable {
     @Override
     public void close() {
         requests.shutdownNow();
+        icons.shutdownNow();
         launches.shutdownNow();
         if (ownsBulk) {
             bulk.close();

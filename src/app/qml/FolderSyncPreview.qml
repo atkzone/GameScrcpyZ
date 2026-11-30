@@ -111,6 +111,18 @@ Item {
         board.anchorRel = ""
     }
 
+    // Ctrl+A takes every row the board is currently showing, respecting the active group filter the
+    // same way the file list's select-all only takes the visible rows.
+    function selectAllRows() {
+        if (board.items.length === 0)
+            return
+        const next = {}
+        for (const item of board.items)
+            next[item.rel] = true
+        board.selected = next
+        board.anchorRel = ""
+    }
+
     // Picking rows the way a file manager does: a click takes one, Ctrl adds and removes, Shift takes
     // the run from the last click to this one.
     function pick(item, modifiers) {
@@ -232,7 +244,9 @@ Item {
         case "pull":
             return qsTr("Copy here")
         case "adopt":
-            return qsTr("Copy to the phone")
+            // Both sides already hold the same file; the run only records the baseline and moves
+            // nothing, so this reads as "same" rather than "copy".
+            return qsTr("Same on both")
         case "conflict":
             return qsTr("Conflict")
         case "quarantine-local":
@@ -472,6 +486,17 @@ Item {
             detail: board.preview.problem
         }
 
+        // A damaged record does not stop the plan, but without it every file reads as "same" only
+        // because the run has no history to compare against, so the person is told why.
+        InlineAlert {
+            Layout.fillWidth: true
+            visible: board.ready && board.preview.problem === ""
+                     && (board.preview.baselineProblem ?? "") !== ""
+            tone: "warn"
+            title: qsTr("The last sync record could not be read")
+            detail: board.preview.baselineProblem
+        }
+
         // The two folder names over their half of the table, so a row reads "this here, that there".
         Row {
             Layout.fillWidth: true
@@ -576,6 +601,15 @@ Item {
                 boundsBehavior: Flickable.StopAtBounds
                 model: board.ready ? board.items : []
 
+                // Ctrl+A takes every visible row, the way the file list does. It needs the list to
+                // hold focus, which a row click hands over.
+                focus: board.ready
+                Shortcut {
+                    sequence: StandardKey.SelectAll
+                    enabled: rows.activeFocus && board.ready
+                    onActivated: board.selectAllRows()
+                }
+
                 delegate: Item {
                     id: line
 
@@ -609,7 +643,10 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         acceptedButtons: Qt.LeftButton
-                        onClicked: mouse => board.pick(line.modelData, mouse.modifiers)
+                        onClicked: mouse => {
+                            rows.forceActiveFocus()
+                            board.pick(line.modelData, mouse.modifiers)
+                        }
                     }
 
                     Row {

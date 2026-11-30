@@ -172,7 +172,7 @@ class AppServiceTest {
     }
 
     @Test
-    void iconsArriveAsPngAndAMissingPackageFailsWithNotFound() throws Exception {
+    void iconsArriveAsPngAndAMissingPackageFallsBackToAPlaceholder() throws Exception {
         final Bulk bulk = new Bulk();
         service.bulkOpened(bulk);
 
@@ -182,10 +182,13 @@ class AppServiceTest {
         assertEquals("com.example.game", icon.packageName);
         assertArrayEquals(new byte[] {(byte) 0x89, 'P', 'N', 'G', 96}, icon.png);
 
+        // An icon that cannot be drawn no longer fails the request: it comes back as the 1x1
+        // placeholder, so one bad icon neither fails the list nor crashes the session.
         service.icon(iconRequest(4, "gone"));
-        final RequestFailed failed = assertInstanceOf(RequestFailed.class, bulk.next());
-        assertEquals(4, failed.requestId);
-        assertEquals(ErrorCode.NOT_FOUND, failed.code);
+        final AppIcon fallback = assertInstanceOf(AppIcon.class, bulk.next());
+        assertEquals(4, fallback.requestId);
+        assertEquals("gone", fallback.packageName);
+        assertTrue(fallback.png.length > 0);
     }
 
     @Test

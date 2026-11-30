@@ -59,9 +59,13 @@ QString textOf(const fs::path& path)
 
 std::string releasedVersionText()
 {
+    // Mirrors ExtensionExport's gameVersionText(): the leading two components plus ".0", so a
+    // ".Modify<stamp>" product version still reads as major.minor.0.
     const std::string_view version = gs::buildInfo().version;
-    const std::size_t last = version.rfind('.');
-    return std::string(last == std::string_view::npos ? version : version.substr(0, last)) + ".0";
+    const std::size_t first = version.find('.');
+    const std::size_t second =
+        first == std::string_view::npos ? std::string_view::npos : version.find('.', first + 1);
+    return std::string(second == std::string_view::npos ? version : version.substr(0, second)) + ".0";
 }
 
 std::vector<std::string> archived(const fs::path& archive)

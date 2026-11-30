@@ -5,7 +5,7 @@ namespace gs {
 BuildInfo buildInfo() noexcept
 {
     return BuildInfo{
-        .version = "@PROJECT_VERSION@",
+        .version = "@GS_PRODUCT_VERSION@",
         .revision = "@GS_SOURCE_REVISION@",
     };
 }

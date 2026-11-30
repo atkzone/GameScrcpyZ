@@ -1,5 +1,7 @@
 #include "PhoneFiles.h"
 
+#include "ClipboardFiles.h"
+
 #include <QCollator>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -674,11 +676,15 @@ void PhoneFiles::close()
     open({});
 }
 
-void PhoneFiles::openFolder(const QString& path)
+bool PhoneFiles::openFolder(const QString& path)
 {
+    if (m_serial.isEmpty()) {
+        return false;
+    }
     const std::optional<QString> folder = phoneFolder(path);
-    if (!folder || m_serial.isEmpty()) {
-        return;
+    if (!folder) {
+        emit notice(tr("That is not a folder on the phone: %1").arg(path.trimmed()), QStringLiteral("warn"));
+        return false;
     }
     m_restoring = false;
     m_restoreHops = 0;
@@ -689,6 +695,7 @@ void PhoneFiles::openFolder(const QString& path)
     emit folderChanged();
     list(true);
     emit stateChanged();
+    return true;
 }
 
 void PhoneFiles::enter(int row)
@@ -961,6 +968,16 @@ int PhoneFiles::upload(const QList<QUrl>& urls)
     return queued;
 }
 
+int PhoneFiles::pasteFromSystemClipboard()
+{
+    const QList<QUrl> files = ClipboardFiles::take();
+    if (files.isEmpty()) {
+        emit notice(tr("The clipboard holds no file or picture to copy here"), QStringLiteral("warn"));
+        return 0;
+    }
+    return upload(files);
+}
+
 int PhoneFiles::downloadSelected(const QUrl& folder)
 {
     const QString local = folder.isLocalFile() ? folder.toLocalFile() : QString();
@@ -986,10 +1003,14 @@ QString PhoneFiles::prepareDrag()
     if (chosen.empty()) {
         return tr("Select the files to drag out first");
     }
-    if (std::ranges::any_of(chosen, &PhoneEntry::directory)) {
-        return tr("Folders cannot be dragged out. Use Download to… instead");
+    // Folders drag out too. The 200 MB cap only budgets the regular files, because a folder's own
+    // listed size is not the size of its contents.
+    quint64 bytes = 0;
+    for (const PhoneEntry& each : chosen) {
+        if (!each.directory) {
+            bytes += static_cast<quint64>(each.size);
+        }
     }
-    const quint64 bytes = m_model.selectedBytes();
     if (bytes > static_cast<quint64>(kDragLimit)) {
         return tr("Files over 200 MB in total cannot be dragged out. Use Download to… instead");
     }

@@ -8350,6 +8350,10 @@
         <translation>两边一致</translation>
     </message>
     <message>
+        <source>The last sync record could not be read</source>
+        <translation>上次的同步记录无法读取</translation>
+    </message>
+    <message>
         <source>Back</source>
         <translation>返回</translation>
     </message>
@@ -22644,6 +22648,10 @@
         <translation>请在手机上输入密码或刷脸解锁</translation>
     </message>
     <message>
+        <source>The clipboard holds no file or picture to send</source>
+        <translation>剪贴板里没有可发送的文件或图片</translation>
+    </message>
+    <message>
         <source>Delay is high</source>
         <translation>延迟偏高</translation>
     </message>
@@ -24180,6 +24188,14 @@
     <message>
         <source>Folder no longer exists</source>
         <translation>文件夹已经不在了</translation>
+    </message>
+    <message>
+        <source>That is not a folder on the phone: %1</source>
+        <translation>这不是手机上的文件夹：%1</translation>
+    </message>
+    <message>
+        <source>The clipboard holds no file or picture to copy here</source>
+        <translation>剪贴板里没有可复制到这里的文件或图片</translation>
     </message>
     <message>
         <source>Connect this phone with USB debugging or wireless debugging to see its files</source>
