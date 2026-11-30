@@ -2758,3 +2758,57 @@ const bool refused = !ok && closedAfterWrite(folder, detail);
 - Android `:server:testDebugUnitTest` BUILD SUCCESSFUL。
 - `FolderSyncPlanTests` 4 case / 37 assertions 全绿。
 - Windows release + CTest 串行、出包见本轮交付记录。
+
+## 2026-11-30（第二十二轮）· 版本号收敛、同步 Adopt 修复、文件/剪贴板/图标
+
+### 一、版本号跟随上游 + 本仓构建标记
+
+- 规则：`<上游版本>.Modify<YYMMDD><NN>`（NN 跨天重置）。当前 `2.2.0.Modify26113001`（上游 NuoRan/GameScrcpy 2.2.0）。
+- `CMakeLists.txt`：`project VERSION 2.2.0`（CMake 只认纯数字）+ `set(GS_PRODUCT_VERSION "2.2.0.Modify26113001")`；
+  `BuildInfo.version` 用 `GS_PRODUCT_VERSION`（`gs --version` 显示完整串）。
+- `package.ps1` 读 `GS_PRODUCT_VERSION`：zip 名 `GameScrcpy-<ver>-portable.zip`；apk 复制版本名副本
+  （固定名 `gs-server.apk` 保留，运行时硬编码依赖）。
+- 三处对齐：`server/build.gradle.kts`、`companion/build.gradle.kts` 的 `versionName`，`Main.java` 的 `SERVER_VERSION`。
+- ⚠️ 产品版本 4 段 vs 扩展系统 3 段：`ExtensionHost::hostVersion()` parse 失败回退取 major.minor；测试 helper
+  `releasedVersionText()` 改「前两段 + `.0`」（与生产 `gameVersionText()` 一致）。
+
+### 二、同步 Adopt 显示为「一致」（真因修复）
+
+- 真因：基线为空（首次/未跑完/损坏）时，两边相同的文件被判 `Adopt`；计划板把 Adopt 显示成「复制到手机」、
+  计数成「复制」，执行时却只写基线不搬字节 → 用户看到「复制 130 / 一致 0」。
+- 修：`FolderSyncPreview.qml` 的 `actionText` adopt → `Same on both`；`FolderSyncService.cpp` 计数把 Adopt 归
+  `same`、`syncGroupOf(Adopt)` 归 `same`（图标/颜色与文字一致）；`baselineProblem` 上抛并在计划板显示提示。
+
+### 三、同步 Ctrl+A 全选
+
+- `ListView` 加 `focus: true` + `Shortcut { sequence: StandardKey.SelectAll }`；`selectAllRows()` 只选 `board.items`
+  （受分组筛选约束）；行点击 `forceActiveFocus()` 让快捷键生效。
+
+### 四、文件管理
+
+- 地址栏：失焦「仅路径有改动才跳」（`commitAddress` + `addressInitial`；`Esc` 先复位 text 再退出，防反向跳转）；
+  `PhoneFiles::openFolder` 返回 bool，非法路径 `notice`。
+- 拖出：放开文件夹（`prepareDrag` 去 `Folders cannot be dragged out`，只对普通文件限 200MB）。
+- 拖入：`DropArea` 热区 `anchors.fill: list` → `parent`（整页）。
+
+### 五、剪贴板：Windows 文件/截图 Ctrl+V 上传
+
+- **不改协议**（app_process 无法签发 URI 权限写手机系统剪贴板）。新增 `ClipboardFiles::take()`：读
+  `QGuiApplication::clipboard()->mimeData()`，`hasUrls()`→本地文件、`hasImage()`→临时 PNG。
+- 文件页 `Ctrl+V` → `PhoneFiles::pasteFromSystemClipboard()` → `upload()` 到当前文件夹。
+- 投屏窗口 `Ctrl+V` → `DeviceManager::pasteOnMirror()` → `dropOnMirror(false)` 落到 `dropFolderOf`
+  （默认 `/sdcard/Download/gamescrcpy`）。
+
+### 六、应用列表图标断连（客户端 + 服务端）
+
+- 客户端：`AppCatalog::setViewportIndexes` + `pumpIcons` 可视优先；`AppsPage.qml` 失败（`Image.Error` 或
+  `sourceSize.width <= 1`）显示首字母。
+- 服务端：`AppService` 图标专用线程 `gs-icons`；`Apps.icon` `sizePx` clamp 128；`icon()` 失败/超限回 1×1 透明
+  PNG 占位（`java.util.Base64` 常量，避免 JVM 单测里 `Bitmap` 是 stub）。
+
+### 测试与门禁
+
+- debug 编译 + `all_qmllint` 0 warning；`check_translations` 0 missing；`check_source_rules` 0 violation。
+- `gs_app_tests` 全量 1345/1345、49564 断言。
+- Android `:server:testDebugUnitTest` + `:companion:assembleDebug` BUILD SUCCESSFUL。
+- Windows release + CTest 串行 + 出包见本轮交付记录。

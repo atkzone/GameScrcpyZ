@@ -43,7 +43,7 @@ gs_add_unit_test(gs_base_tests
     LIBRARIES
         gs::base
 )
-target_compile_definitions(gs_base_tests PRIVATE GS_EXPECTED_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(gs_base_tests PRIVATE GS_EXPECTED_VERSION="${GS_PRODUCT_VERSION}")
 
 add_executable(gs_atomic_write_child unit/platform/AtomicWriteChild.cpp)
 target_link_libraries(gs_atomic_write_child PRIVATE gs::platform)
