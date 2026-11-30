@@ -2712,4 +2712,49 @@ const bool refused = !ok && closedAfterWrite(folder, detail);
   selection`、`nothing is chosen`、`the ignore list is full` 已补中译）。
 - Windows release + CTest、出包见本轮交付记录。
 
+## 2026-11-30（第二十一轮）· 同步一致判据修好、地址栏可输路径、图标二次加固
 
+### 一、同步：左右大小时间都相同却仍判「不一致」
+
+- 症状：预览计划里两边文件大小相同、修改时间也相同，计划却还要再复制一遍。
+- 根因：三方比对拿「上次同步留下的基线」去比「现在」。基线记录的那一秒和现在读到的这一秒
+  差个一两秒，就满足不了「没变」的判据，被当成「改过了」，于是同一个文件被反复搬。
+- 修复（`FolderSyncPlan.cpp`）：`here` 和 `there` 都存在时，先用 `syncEntriesAgree(*here, *there, slack)`
+  判断「此刻两边是否一致」；一致且**两边相对基线的大小都没变**（纯 mtime 漂移）就直接
+  `None`/`Unchanged`，**不再翻旧账**；一致但两边都把大小改成了同一个新值，仍是 `BothChanged` 冲突，
+  交给冲突策略（NewerWins 在时间打平时保留两份）。只有两边真的不一致，才继续按基线分辨 local/remote 改。
+- 回归（`FolderSyncPlanTests.cpp`）新增 `both sides now agree even though the record is stale`：
+  baseline 过时、但当前 local/remote 同 size 同 mtime，断言 `None/Unchanged`。4 case / 37 assertions 全绿。
+
+### 二、文件管理：地址栏点击可输路径直接跳转
+
+- 需求：地址栏可点击后输入路径，确认后直接跳转。
+- 实现（`FilesPage.qml`）：
+  - 新增 `property bool addressEditing`；`crumbList` 加 `visible: !page.addressEditing`。
+  - 当前所在文件夹那段面包屑（`hereLabel`）包一层 `MouseArea`（仅 `crumb.last` 可见，`IBeamCursor`），
+    点击 `addressEditing = true`。
+  - 新增 `TextField`（`objectName: "filesAddress"`，`mono: true`）：显示时预填 `page.files.folder`、
+    `selectAll()`、`forceActiveFocus()`；`onAccepted` 调 `page.files.openFolder(text)` 后退出编辑；
+    `Keys.onEscapePressed` 退出；失焦退出编辑、留在原地。
+- 无新增用户可见字符串，不需补译文。
+
+### 三、应用列表图标二次加固（`Apps.java`）
+
+- 上一轮已做「复制 Drawable + 去 recycle + catch(Throwable) + 逐项日志 + 客户端降尺寸/降并发」，
+  真机仍反馈图标加载时断连。本轮把 `source.getConstantState().newDrawable()` 这步也纳入同一个
+  `try/catch`，任何一步抛异常都报「cannot draw the icon of <包名>」，不再让进程裸崩。
+- 当前日志无 `exit code 139`、无 `icon: drawing` 崩溃行，不能确认是否仍 SIGSEGV；待真机用新包复测，
+  若再断连需抓新日志看 `exited with code 139` 与 `icon: drawing <包名>` 定位到具体应用。
+
+### 四、`syncTouchCommand` 时间戳格式 `hh` → `HH`
+
+- 顺手把 `QDateTime` 格式串从 `yyyyMMddhhmm.ss` 改成 `yyyyMMddHHmm.ss`，明确 24 小时制。
+- 现有测试已证明 `hh`（无 AM/PM 标记时）在 Qt 里就是 24 小时制（`1764260000 → 202511271613.20`），
+  因此这条只算可读性改进，**不作为 bug 写入 CHANGELOG**。
+
+### 测试与门禁
+
+- Windows debug 增量编译 107/107 通过；`all_qmllint` 0 warning。
+- Android `:server:testDebugUnitTest` BUILD SUCCESSFUL。
+- `FolderSyncPlanTests` 4 case / 37 assertions 全绿。
+- Windows release + CTest 串行、出包见本轮交付记录。

@@ -218,20 +218,38 @@ std::vector<SyncStep> planFolderSync(const SyncPair& pair, const SyncTree& basel
                 continue;
             }
         } else if (here != nullptr && there != nullptr) {
-            const bool localChanged = !syncEntriesAgree(*baseHere, *here, options.mtimeSlack);
-            const bool remoteChanged = !syncEntriesAgree(*baseThere, *there, options.mtimeSlack);
-            if (!localChanged && !remoteChanged) {
-                step.action = SyncAction::None;
-                step.reason = SyncReason::Unchanged;
-            } else if (localChanged && remoteChanged) {
-                step.action = SyncAction::Conflict;
-                step.reason = SyncReason::BothChanged;
-            } else if (localChanged) {
-                step.action = SyncAction::Push;
-                step.reason = SyncReason::ChangedLocal;
+            // When the two sides already agree there is normally nothing to move, and a baseline
+            // taken at a different instant must not re-copy the file forever just because its time
+            // drifted a second or two. But "agree" must not paper over a real edit: when both sides
+            // changed size since the baseline and happened to land on the same size, that is a
+            // both-changed conflict the conflict policy still has to settle (NewerWins leaves a
+            // whole-second tie alone). A pure mtime drift with the size untouched is not a change.
+            if (syncEntriesAgree(*here, *there, options.mtimeSlack)) {
+                const bool localResized = baseHere->size != here->size;
+                const bool remoteResized = baseThere->size != there->size;
+                if (localResized && remoteResized) {
+                    step.action = SyncAction::Conflict;
+                    step.reason = SyncReason::BothChanged;
+                } else {
+                    step.action = SyncAction::None;
+                    step.reason = SyncReason::Unchanged;
+                }
             } else {
-                step.action = SyncAction::Pull;
-                step.reason = SyncReason::ChangedRemote;
+                const bool localChanged = !syncEntriesAgree(*baseHere, *here, options.mtimeSlack);
+                const bool remoteChanged = !syncEntriesAgree(*baseThere, *there, options.mtimeSlack);
+                if (!localChanged && !remoteChanged) {
+                    step.action = SyncAction::None;
+                    step.reason = SyncReason::Unchanged;
+                } else if (localChanged && remoteChanged) {
+                    step.action = SyncAction::Conflict;
+                    step.reason = SyncReason::BothChanged;
+                } else if (localChanged) {
+                    step.action = SyncAction::Push;
+                    step.reason = SyncReason::ChangedLocal;
+                } else {
+                    step.action = SyncAction::Pull;
+                    step.reason = SyncReason::ChangedRemote;
+                }
             }
         } else if (here != nullptr) {
             // Rows 11 and 12: the phone lost the file. A local change has to go back up, otherwise

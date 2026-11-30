@@ -142,6 +142,18 @@ TEST_CASE("row 5 to 8: both sides have a baseline")
         CHECK(steps.front().action == SyncAction::Conflict);
         CHECK(steps.front().reason == SyncReason::BothChanged);
     }
+
+    SUBCASE("both sides now agree even though the record is stale")
+    {
+        // The baseline was taken at a different instant, but the two sides hold the same file now:
+        // there is nothing to move, so a drifted record must not re-copy it forever.
+        const SyncTree local{{QStringLiteral("a.png"), file(10, 105)}};
+        const SyncTree remote{{QStringLiteral("a.png"), file(10, 105)}};
+        const std::vector<SyncStep> steps = planFolderSync(pair, baseLocal, baseRemote, local, remote);
+        REQUIRE(steps.size() == 1);
+        CHECK(steps.front().action == SyncAction::None);
+        CHECK(steps.front().reason == SyncReason::Unchanged);
+    }
 }
 
 TEST_CASE("row 9 to 12: one side lost the file")

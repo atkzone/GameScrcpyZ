@@ -74,6 +74,9 @@ Item {
     property bool compact: false
     property bool transfersOpen: false
     property int lastRow: -1
+    // Clicking the current folder in the path bar turns it into a field the person can type a path
+    // into; Enter jumps there, Escape goes back to the breadcrumbs.
+    property bool addressEditing: false
     readonly property bool canChange: page.files.online && !page.files.busy
     readonly property int tabCount: page.pane === 0 ? FilePanes.count : FilePanes.countSecond
     readonly property int activeTab: page.pane === 0 ? FilePanes.activeIndex : FilePanes.activeIndexSecond
@@ -709,6 +712,7 @@ Item {
             id: crumbList
 
             objectName: "filesCrumbs"
+            visible: !page.addressEditing
             anchors.left: upButton.right
             anchors.right: actions.left
             anchors.leftMargin: Theme.space.xs
@@ -752,6 +756,7 @@ Item {
                 }
 
                 Text {
+                    id: hereLabel
                     objectName: "filesCrumbHere"
                     anchors.verticalCenter: parent.verticalCenter
                     visible: crumb.last
@@ -763,6 +768,44 @@ Item {
                     font.pixelSize: Theme.type.caption.size
                     font.weight: Font.Medium
                 }
+
+                MouseArea {
+                    anchors.fill: hereLabel
+                    visible: crumb.last
+                    cursorShape: Qt.IBeamCursor
+                    onClicked: page.addressEditing = true
+                }
+            }
+        }
+
+        TextField {
+            id: addressField
+
+            objectName: "filesAddress"
+            visible: page.addressEditing
+            anchors.left: upButton.right
+            anchors.right: actions.left
+            anchors.leftMargin: Theme.space.xs
+            anchors.rightMargin: Theme.space.md
+            anchors.verticalCenter: parent.verticalCenter
+            height: Theme.size.controlSmall
+            mono: true
+            text: page.files.folder
+            onVisibleChanged: {
+                if (visible) {
+                    text = page.files.folder
+                    selectAll()
+                    forceActiveFocus()
+                }
+            }
+            onAccepted: {
+                page.files.openFolder(text)
+                page.addressEditing = false
+            }
+            Keys.onEscapePressed: page.addressEditing = false
+            onActiveFocusChanged: {
+                if (!activeFocus)
+                    page.addressEditing = false
             }
         }
 

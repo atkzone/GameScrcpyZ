@@ -104,9 +104,11 @@ public final class Apps implements AppService.Platform {
         // Some ColorOS 17 icons crash the renderer natively (SIGSEGV) when drawn from the package
         // manager's shared instance. Take an independent copy and let the garbage collector reclaim
         // the bitmap instead of recycling it by hand: recycling under a live Canvas/Drawable has
-        // been seen to crash native graphics code on a OnePlus 15.
-        final Drawable icon = source.getConstantState() == null ? source : source.getConstantState().newDrawable();
+        // been seen to crash native graphics code on a OnePlus 15. The copy itself is made inside the
+        // same guard as the draw, so a bad drawable state cannot escape as an unwrapped exception.
+        final Drawable icon;
         try {
+            icon = source.getConstantState() == null ? source : source.getConstantState().newDrawable();
             Log.i("icon: drawing " + packageName + " at " + sizePx + "px");
             final Bitmap bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
             final Canvas canvas = new Canvas(bitmap);

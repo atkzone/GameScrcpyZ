@@ -570,7 +570,7 @@ QString syncChmodCommand(const QString& remotePath, std::int32_t mode)
 QString syncTouchCommand(const QString& remotePath, std::int64_t mtime)
 {
     const QString stamp =
-        QDateTime::fromSecsSinceEpoch(mtime).toUTC().toString(QStringLiteral("yyyyMMddhhmm.ss"));
+        QDateTime::fromSecsSinceEpoch(mtime).toUTC().toString(QStringLiteral("yyyyMMddHHmm.ss"));
     return QStringLiteral("TZ=UTC touch -t %1 %2").arg(stamp, quotedRemote(remotePath));
 }
 
