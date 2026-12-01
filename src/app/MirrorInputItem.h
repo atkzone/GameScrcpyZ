@@ -57,6 +57,9 @@ public:
 
 signals:
     void touched(gs::input::CursorPhase phase, gs::input::Vec2 position);
+    // Two fingers moving apart or together: the pinch that the phone sees as a zoom. Ctrl with the
+    // left button held stands in for the second finger on a mouse.
+    void pinched(gs::input::CursorPhase phase, gs::input::Vec2 first, gs::input::Vec2 second);
     void scrolled(gs::input::Vec2 position, int horizontal, int vertical);
     void androidKey(int keycode, int metaState, bool down, int repeat);
     void typed(const QString& text);
@@ -92,12 +95,19 @@ private:
     void releaseKeys();
     void follow(QPointF position);
     [[nodiscard]] bool pressRelative(QMouseEvent* event, bool down);
+    // The two fingers of the pinch, around the point the gesture started at. Half the distance
+    // between them comes from the height the mouse has travelled since the press.
+    [[nodiscard]] std::pair<input::Vec2, input::Vec2> pinchFingers(double slide) const;
 
     QRectF m_content;
     QPointF m_lastPress;
     bool m_capturing = false;
     bool m_typing = false;
     bool m_touching = false;
+    bool m_pinching = false;
+    // Where the pinch started, as a normalised point, and how far the fingers were apart.
+    input::Vec2 m_pinchCentre;
+    double m_pinchSlide = 0;
     bool m_relative = false;
     settings::ScreenToggle m_doubleTap = settings::ScreenToggle::Frame;
     QElapsedTimer m_lastToggle;

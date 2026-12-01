@@ -138,6 +138,7 @@ signals:
     void miniChanged();
     void pictureAreaChanged(const QRectF& share);
     void cursorTouched(gs::input::CursorPhase phase, gs::input::Vec2 position);
+    void cursorPinched(gs::input::CursorPhase phase, gs::input::Vec2 first, gs::input::Vec2 second);
     void cursorScrolled(gs::input::Vec2 position, int horizontal, int vertical);
     void cursorKey(int keycode, int metaState, bool down, int repeat);
     void cursorTyped(const QString& text);

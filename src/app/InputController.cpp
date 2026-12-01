@@ -126,6 +126,15 @@ void InputController::cursor(const QString& serial, std::shared_ptr<ControlChann
     m_capture.post([host = &m_host, phase, position] { host->cursor(phase, position, platform::InputCapture::now()); });
 }
 
+void InputController::pinch(const QString& serial, std::shared_ptr<ControlChannel> channel, std::uintptr_t window,
+                            input::CursorPhase phase, input::Vec2 first, input::Vec2 second)
+{
+    setTarget(serial, std::move(channel), window);
+    m_capture.post([host = &m_host, phase, first, second] {
+        host->pinch(phase, first, second, platform::InputCapture::now());
+    });
+}
+
 void InputController::setPictureArea(const QString& serial, const QRectF& share)
 {
     m_pictures[serial] = share;

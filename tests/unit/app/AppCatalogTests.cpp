@@ -65,6 +65,7 @@ struct FakePhone {
     QStringList pinnedPackages;
     QStringList pinnedCalls;
     QStringList unpinnedCalls;
+    std::vector<QStringList> pinnedOrders;
     quint64 lastJob = 0;
 
     AppCatalog::Actions actions()
@@ -103,7 +104,9 @@ struct FakePhone {
                 },
                 .pinned = [this](const QString&) { return pinnedPackages; },
                 .pin = [this](const QString&, const QString& package) { pinnedCalls.append(package); },
-                .unpin = [this](const QString&, const QString& package) { unpinnedCalls.append(package); }};
+                .unpin = [this](const QString&, const QString& package) { unpinnedCalls.append(package); },
+                .orderPinned =
+                    [this](const QString&, const QStringList& packages) { pinnedOrders.push_back(packages); }};
     }
 };
 
@@ -438,6 +441,20 @@ TEST_CASE("pinned apps come back in pin order and pinning asks the source")
     // Toggling again unpins.
     catalog.togglePinned(QStringLiteral("com.notes"));
     CHECK(phone.unpinnedCalls == QStringList{QStringLiteral("com.notes")});
+
+    // Dragging a favourite past its neighbour rewrites the row in the order it was let go in.
+    phone.pinnedPackages = QStringList{QStringLiteral("com.browser"), QStringLiteral("com.notes")};
+    catalog.movePinned(0, 1);
+    REQUIRE(phone.pinnedOrders.size() == 1);
+    CHECK(phone.pinnedOrders[0] == QStringList{QStringLiteral("com.notes"), QStringLiteral("com.browser")});
+
+    // A move that changes nothing is not written; a move past the end lands at the end.
+    catalog.movePinned(0, 0);
+    catalog.movePinned(7, 0);
+    CHECK(phone.pinnedOrders.size() == 1);
+    catalog.movePinned(0, 9);
+    REQUIRE(phone.pinnedOrders.size() == 2);
+    CHECK(phone.pinnedOrders[1] == QStringList{QStringLiteral("com.notes"), QStringLiteral("com.browser")});
 }
 
 TEST_CASE("the catalog's filter and query reach the grid")

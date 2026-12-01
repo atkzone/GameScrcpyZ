@@ -271,6 +271,8 @@ public:
     [[nodiscard]] QByteArray resolveAppIcon(const QString& serial, const QString& package);
     void launchApp(const QString& serial, const QString& package, const QString& label, bool independent,
                    bool tablet = false, const AppProfile& profile = {});
+    // Rewrites the favourites of a phone in the order the user arranged them.
+    void orderPinnedApps(const QString& serial, const QStringList& packages);
     Q_INVOKABLE void pushFiles(const QStringList& serials, const QStringList& localPaths,
                                const QString& remoteDir = QStringLiteral("/sdcard/Download"));
     // `installApks` is what the drop prompt answers: a list of APKs can either be copied like any

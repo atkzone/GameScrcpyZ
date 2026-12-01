@@ -657,7 +657,10 @@ int main(int argc, char* argv[])
          },
          .pinned = [&devices](const QString& serial) { return devices.pinnedApps(serial); },
          .pin = [&devices](const QString& serial, const QString& package) { devices.pinApp(serial, package); },
-         .unpin = [&devices](const QString& serial, const QString& package) { devices.unpinApp(serial, package); }});
+         .unpin = [&devices](const QString& serial, const QString& package) { devices.unpinApp(serial, package); },
+         .orderPinned = [&devices](const QString& serial, const QStringList& packages) {
+             devices.orderPinnedApps(serial, packages);
+         }});
     devices.setAppCatalog(&appCatalog);
     const auto detachCatalog = qScopeGuard([&devices] { devices.setAppCatalog(nullptr); });
     gs::app::WirelessController wireless(adb, settings);

@@ -69,6 +69,7 @@ MirrorWindow::MirrorWindow(const render::GraphicsDevice& graphics, std::shared_p
     connect(m_video, &render::VideoItem::contentRectChanged, m_pointer,
             [this] { m_pointer->setContentRect(m_video->contentRect()); });
     connect(m_pointer, &MirrorInputItem::touched, this, &MirrorWindow::cursorTouched);
+    connect(m_pointer, &MirrorInputItem::pinched, this, &MirrorWindow::cursorPinched);
     connect(m_pointer, &MirrorInputItem::scrolled, this, &MirrorWindow::cursorScrolled);
     connect(m_pointer, &MirrorInputItem::androidKey, this, &MirrorWindow::cursorKey);
     connect(m_pointer, &MirrorInputItem::typed, this, &MirrorWindow::cursorTyped);

@@ -250,8 +250,8 @@ Item {
                     MenuItem {
                         objectName: "pinApp"
                         iconName: "pin"
-                        text: AppCatalog.currentPinned ? qsTr("Unpin from the casting list")
-                                                       : qsTr("Pin to the casting list")
+                        text: AppCatalog.currentPinned ? qsTr("Remove from favorites")
+                                                       : qsTr("Add to favorites")
                         enabled: page.canLaunch
                         onTriggered: AppCatalog.togglePinned(AppCatalog.current)
                     }
@@ -320,36 +320,189 @@ Item {
         onActivated: index => AppCatalog.filter = index
     }
 
-    Row {
-        id: pinnedBar
+    // The favourites: the same icon and name the grid shows, one tap to pick the app, a long press
+    // then a sideways drag to change the order (kept for this phone), and the same right-click menu
+    // the grid's tiles have.
+    Item {
+        id: favorites
 
-        objectName: "pinnedBar"
+        objectName: "favoritesBar"
         x: Theme.size.panelPaddingH
         anchors.top: tabs.bottom
         anchors.topMargin: Theme.space.md
+        width: Math.max(0, Math.min(favoritesRow.width + favoritesLabel.width + Theme.space.sm,
+                                    page.width - 2 * Theme.size.panelPaddingH))
+        height: favorites.tileHeight
         visible: AppCatalog.pinned.length > 0 && !AppCatalog.selecting
-        spacing: Theme.space.sm
+        clip: true
+
+        readonly property int tileWidth: Theme.size.iconHero + Theme.space.xl
+        readonly property int tileHeight: Theme.size.iconHero + Theme.space.sm
+                                          + Theme.type.caption.lineHeight + Theme.space.md
+        readonly property int step: tileWidth + Theme.space.sm
 
         Text {
+            id: favoritesLabel
+
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: qsTr("Pinned")
+            text: qsTr("Favorites")
             color: Theme.colors.textTertiary
             font.pixelSize: Theme.type.caption.size
         }
 
-        Repeater {
-            model: AppCatalog.pinned
+        Item {
+            id: favoritesRow
 
-            delegate: Button {
-                required property var modelData
+            anchors.left: favoritesLabel.right
+            anchors.leftMargin: Theme.space.sm
+            anchors.verticalCenter: parent.verticalCenter
+            width: AppCatalog.pinned.length === 0 ? 0
+                                                  : AppCatalog.pinned.length * favorites.step - Theme.space.sm
+            height: favorites.height
 
-                objectName: "pinnedApp"
-                small: true
-                tone: "ghost"
-                iconName: "pin"
-                text: modelData.label
-                onClicked: page.castPinned(modelData.package)
+            Repeater {
+                model: AppCatalog.pinned
+
+                delegate: Item {
+                    id: favoriteTile
+
+                    required property var modelData
+                    required property int index
+
+                    objectName: "favoriteApp"
+                    width: favorites.tileWidth
+                    height: favorites.tileHeight
+                    x: index * favorites.step + dragOffset
+                    z: dragged ? 1 : 0
+
+                    // A drag only moves the tile once a long press has armed it, so a plain press
+                    // still picks the app and a scroll does not reorder the row by accident.
+                    property real dragOffset: 0
+                    property bool armed: false
+                    property bool dragged: false
+                    readonly property bool badIcon: favoritePicture.status === Image.Error
+                                                    || (favoritePicture.status === Image.Ready
+                                                        && favoritePicture.sourceSize.width <= 1)
+
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: Theme.space.xxs
+                        radius: Theme.radius.lg
+                        color: favoriteTile.dragged ? Theme.colors.bgElevated
+                                                    : favoriteHover.hovered ? Theme.colors.stateHover
+                                                                            : "transparent"
+                    }
+
+                    Column {
+                        y: Theme.space.md
+                        width: parent.width
+                        spacing: Theme.space.sm
+
+                        Item {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: Theme.size.iconHero
+                            height: Theme.size.iconHero
+
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: favoritePicture.status !== Image.Ready || favoriteTile.badIcon
+                                radius: Theme.radius.xl
+                                color: Theme.colors.bgSunken
+                                border.width: Theme.size.stroke
+                                border.color: Theme.colors.strokeSubtle
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: favoriteTile.badIcon && favoriteTile.modelData.label !== ""
+                                    textFormat: Text.PlainText
+                                    text: favoriteTile.modelData.label.charAt(0).toUpperCase()
+                                    color: Theme.colors.textSecondary
+                                    font.pixelSize: Theme.type.title.size
+                                    font.weight: Font.DemiBold
+                                }
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    visible: !favoriteTile.badIcon || favoriteTile.modelData.label === ""
+                                    name: "smartphone"
+                                    size: Theme.size.icon
+                                    color: Theme.colors.textTertiary
+                                }
+                            }
+
+                            Image {
+                                id: favoritePicture
+
+                                anchors.fill: parent
+                                source: favoriteTile.modelData.icon ?? ""
+                                sourceSize: Qt.size(Theme.size.iconHero, Theme.size.iconHero)
+                                fillMode: Image.PreserveAspectFit
+                                asynchronous: true
+                                smooth: true
+                                mipmap: true
+                            }
+                        }
+
+                        Text {
+                            width: parent.width - 2 * Theme.space.xxs
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            horizontalAlignment: Text.AlignHCenter
+                            textFormat: Text.PlainText
+                            text: favoriteTile.modelData.label
+                            elide: Text.ElideRight
+                            color: Theme.colors.textPrimary
+                            font.pixelSize: Theme.type.caption.size
+                        }
+                    }
+
+                    HoverHandler {
+                        id: favoriteHover
+                    }
+
+                    TapHandler {
+                        acceptedButtons: Qt.LeftButton
+                        onLongPressed: favoriteTile.armed = true
+                        onTapped: page.castPinned(favoriteTile.modelData.package)
+                    }
+
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: {
+                            page.choose(favoriteTile.modelData.package)
+                            appMenu.popup()
+                        }
+                    }
+
+                    DragHandler {
+                        id: favoriteDrag
+
+                        target: null
+                        xAxis.enabled: true
+                        yAxis.enabled: false
+
+                        onActiveChanged: {
+                            if (active) {
+                                favoriteTile.dragged = favoriteTile.armed
+                                return
+                            }
+                            if (favoriteTile.dragged) {
+                                // Let go: the nearest slot is where it lands, and the row is rewritten.
+                                const to = Math.max(0, Math.min(AppCatalog.pinned.length - 1,
+                                                                Math.round(favoriteTile.x / favorites.step)))
+                                if (to !== favoriteTile.index)
+                                    AppCatalog.movePinned(favoriteTile.index, to)
+                            }
+                            favoriteTile.dragOffset = 0
+                            favoriteTile.dragged = false
+                            favoriteTile.armed = false
+                        }
+                        onTranslationChanged: {
+                            if (active && favoriteTile.armed)
+                                favoriteTile.dragOffset = translation.x
+                        }
+                    }
+                }
             }
         }
     }
@@ -359,7 +512,7 @@ Item {
 
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: pinnedBar.visible ? pinnedBar.bottom : tabs.bottom
+        anchors.top: favorites.visible ? favorites.bottom : tabs.bottom
         anchors.leftMargin: Theme.size.panelPaddingH
         anchors.rightMargin: Theme.size.panelPaddingH
         anchors.topMargin: Theme.space.md
@@ -507,7 +660,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: selectionBar.visible ? selectionBar.bottom : alert.visible ? alert.bottom
-                                          : pinnedBar.visible ? pinnedBar.bottom : tabs.bottom
+                                          : favorites.visible ? favorites.bottom : tabs.bottom
         anchors.bottom: parent.bottom
         anchors.leftMargin: Theme.size.panelPaddingH
         anchors.rightMargin: Theme.size.panelPaddingH
@@ -768,8 +921,8 @@ Item {
         MenuItem {
             objectName: "appMenuPin"
             iconName: "pin"
-            text: AppCatalog.currentPinned ? qsTr("Unpin from the casting list")
-                                           : qsTr("Pin to the casting list")
+            text: AppCatalog.currentPinned ? qsTr("Remove from favorites")
+                                           : qsTr("Add to favorites")
             enabled: page.canLaunch
             onTriggered: AppCatalog.togglePinned(page.selected)
         }

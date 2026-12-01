@@ -1472,14 +1472,6 @@
         <translation>在独立显示器上启动</translation>
     </message>
     <message>
-        <source>Unpin from the casting list</source>
-        <translation>从投屏列表取消置顶</translation>
-    </message>
-    <message>
-        <source>Pin to the casting list</source>
-        <translation>置顶到投屏列表</translation>
-    </message>
-    <message>
         <source>Force stop</source>
         <translation>强行停止</translation>
     </message>
@@ -1510,10 +1502,6 @@
     <message>
         <source>System</source>
         <translation>系统</translation>
-    </message>
-    <message>
-        <source>Pinned</source>
-        <translation>已置顶</translation>
     </message>
     <message>
         <source>Try again</source>
@@ -1692,6 +1680,18 @@
     <message>
         <source>A wide display, so an app draws its tablet layout</source>
         <translation>更宽的显示器，应用会画出平板布局</translation>
+    </message>
+    <message>
+        <source>Remove from favorites</source>
+        <translation>取消收藏</translation>
+    </message>
+    <message>
+        <source>Add to favorites</source>
+        <translation>加入收藏夹</translation>
+    </message>
+    <message>
+        <source>Favorites</source>
+        <translation>收藏夹</translation>
     </message>
     <message>
         <source>Cast each…</source>

@@ -3020,6 +3020,15 @@ void DeviceManager::openMirror(Row& row)
                                     phase, position);
                 }
             });
+    connect(row.mirror, &MirrorWindow::cursorPinched, this,
+            [this, serial](input::CursorPhase phase, input::Vec2 first, input::Vec2 second) {
+                const int at = indexOf(serial);
+                if (at >= 0 && m_rows[static_cast<std::size_t>(at)].mirror != nullptr) {
+                    const Row& target = m_rows[static_cast<std::size_t>(at)];
+                    m_input->pinch(serial, channelOf(target), static_cast<std::uintptr_t>(target.mirror->winId()),
+                                   phase, first, second);
+                }
+            });
     connect(row.mirror, &MirrorWindow::cursorScrolled, this,
             [this, serial](input::Vec2 position, int horizontal, int vertical) {
                 sendScroll(serial, position, horizontal, vertical);
@@ -4527,6 +4536,40 @@ void DeviceManager::unpinApp(const QString& serial, const QString& package)
         return;
     }
     device.pinnedApps.erase(at);
+    m_settings.setDevice(key, device);
+}
+
+void DeviceManager::orderPinnedApps(const QString& serial, const QStringList& packages)
+{
+    const int index = indexOf(serial);
+    if (index < 0 || packages.isEmpty()) {
+        return;
+    }
+    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.deviceId.isEmpty()) {
+        return;
+    }
+    const std::string key = row.deviceId.toStdString();
+    settings::DeviceSettings device = m_settings.device(key);
+    std::vector<std::string> wanted;
+    wanted.reserve(packages.size());
+    for (const QString& package : packages) {
+        const std::string name = package.toStdString();
+        if (!name.empty() && std::find(wanted.begin(), wanted.end(), name) == wanted.end()) {
+            wanted.push_back(name);
+        }
+    }
+    // A favourite the caller did not mention keeps its place at the end: a list that is one step out
+    // of date must not quietly drop one.
+    for (const std::string& existing : device.pinnedApps) {
+        if (std::find(wanted.begin(), wanted.end(), existing) == wanted.end()) {
+            wanted.push_back(existing);
+        }
+    }
+    if (wanted == device.pinnedApps) {
+        return;
+    }
+    device.pinnedApps = std::move(wanted);
     m_settings.setDevice(key, device);
 }
 

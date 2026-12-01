@@ -287,6 +287,24 @@ void MirrorInputItem::mousePressEvent(QMouseEvent* event)
         event->setAccepted(pressRelative(event, true));
         return;
     }
+    // Ctrl with the left button is the second finger of a pinch: the mouse slides up or down and the
+    // fingers move apart or together, which is how a zoom is done without a touch screen.
+    if (button == Qt::LeftButton && event->modifiers().testFlag(Qt::ControlModifier) && !m_touching) {
+        const std::optional<input::Vec2> at = normalized(m_content, event->position(), false);
+        if (!at) {
+            event->ignore();
+            return;
+        }
+        m_pinching = true;
+        m_pinchSlide = 0;
+        m_pinchCentre = *at;
+        m_lastPress = event->position();
+        forceActiveFocus(Qt::MouseFocusReason);
+        const auto [first, second] = pinchFingers(0);
+        emit pinched(input::CursorPhase::Down, first, second);
+        event->accept();
+        return;
+    }
     if (button == Qt::LeftButton) {
         const std::optional<input::Vec2> at = normalized(m_content, event->position(), false);
         if (!at || m_touching) {
@@ -318,6 +336,14 @@ void MirrorInputItem::mouseMoveEvent(QMouseEvent* event)
         event->accept();
         return;
     }
+    if (m_pinching) {
+        // Upwards opens the fingers (zoom in), downwards closes them (zoom out).
+        m_pinchSlide = (m_lastPress.y() - event->position().y()) / std::max(m_content.height(), 1.0);
+        const auto [first, second] = pinchFingers(m_pinchSlide);
+        emit pinched(input::CursorPhase::Move, first, second);
+        event->accept();
+        return;
+    }
     if (m_touching && event->buttons().testFlag(Qt::LeftButton)) {
         if (const std::optional<input::Vec2> at = normalized(m_content, event->position(), true)) {
             emit touched(input::CursorPhase::Move, *at);
@@ -334,6 +360,13 @@ void MirrorInputItem::mouseReleaseEvent(QMouseEvent* event)
         event->accept();
         return;
     }
+    if (m_pinching) {
+        m_pinching = false;
+        const auto [first, second] = pinchFingers(m_pinchSlide);
+        emit pinched(input::CursorPhase::Up, first, second);
+        event->accept();
+        return;
+    }
     if (button == Qt::LeftButton && std::exchange(m_touching, false)) {
         const std::optional<input::Vec2> at = normalized(m_content, event->position(), true);
         emit touched(at ? input::CursorPhase::Up : input::CursorPhase::Cancel, at.value_or(input::Vec2{}));
@@ -344,6 +377,16 @@ void MirrorInputItem::mouseReleaseEvent(QMouseEvent* event)
         }
     }
     event->accept();
+}
+
+std::pair<input::Vec2, input::Vec2> MirrorInputItem::pinchFingers(double slide) const
+{
+    // A quarter of the picture is the comfortable starting spread; a full height of mouse travel
+    // then halves or doubles the distance, which is what a pinch needs to feel like one.
+    const double half = std::clamp(0.12 + slide * 0.5, 0.01, 0.49);
+    const auto clamp01 = [](double value) { return std::clamp(value, 0.0, 1.0); };
+    return {input::Vec2{m_pinchCentre.x, clamp01(m_pinchCentre.y - half)},
+            input::Vec2{m_pinchCentre.x, clamp01(m_pinchCentre.y + half)}};
 }
 
 bool MirrorInputItem::tryToggleScreen(QPointF position, Qt::KeyboardModifiers modifiers)
@@ -481,6 +524,10 @@ void MirrorInputItem::cancel()
 {
     if (std::exchange(m_touching, false)) {
         emit touched(input::CursorPhase::Cancel, input::Vec2{});
+    }
+    if (std::exchange(m_pinching, false)) {
+        const auto [first, second] = pinchFingers(m_pinchSlide);
+        emit pinched(input::CursorPhase::Cancel, first, second);
     }
     if (std::exchange(m_buttons, 0) != 0) {
         emit mouseButtonsChanged(0);

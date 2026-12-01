@@ -2868,3 +2868,40 @@ const bool refused = !ok && closedAfterWrite(folder, detail);
 
 - `tools/package.ps1` 新增 `-Symbols`；`Symbols` 这个变量原本是 PDB 清单，已改名为 `SymbolFiles`，
   否则和开关同名互相覆盖。默认只出 portable（`-NoSetup` 时不出安装包）。
+
+## 右键菜单弹不出来 / 常用应用区可拖动排序
+
+### 一、右键菜单为什么整块不显示
+
+`src/ui/controls/Menu.qml` 的宽度原先按"最宽的一项"算：
+
+```qml
+implicitWidth: { let widest = 0; for (…) widest = Math.max(widest, control.itemAt(i).implicitWidth); return widest }
+```
+
+两个坑都出在这行：
+
+1. `control.itemAt(i)` 在菜单项还没被内容模型创建出来时返回 `null`，`null.implicitWidth` 抛异常 →
+   函数返回 `undefined` → 菜单宽高变成 `NaN` → **popup 尺寸无效，整块菜单不显示**（不是"显示在屏幕外"，
+   是根本没有可见矩形）。菜单项越多越容易撞上，所以是在加了两个新项之后才暴露。
+2. 一项的 `description` 文本多长，菜单就多宽。上一轮加的
+   `"Size, resolution, bit rate, sound and screen, just for this app"` 单项就把菜单撑到 500+ px，
+   在高 DPI 下可能比窗口还宽。
+
+修法：`itemAt()` 逐项判空 + 宽度下限 `Theme.size.menuMinWidth`；`MenuItem` 的 description 文本
+`width: Math.min(implicitWidth, Theme.size.menuDescriptionMaxWidth)` + `elide`（提示文案只是提示，
+该让路由它让）。**审计要点：任何"按子项尺寸求和算自己尺寸"的控件，子项都是延迟创建的。**
+
+### 二、常用应用（原"置顶"）
+
+- 名称：`pinned` API 保留（`AppCatalog::pinned/currentPinned/togglePinned`），**界面文案改"常用"**
+  （`Favorites` / `Add to favorites` / `Remove from favorites`）。改动只在 QML 文案与译文，不动存储字段
+  `DeviceSettings::pinnedApps`，老的置顶数据直接沿用。
+- 位置：`AppsPage.qml` 顶部的 `favorites` 区（原 `pinnedBar`），`Repeater` 自排 `x = index * step + dragOffset`，
+  不用 `Row`（Row 会覆盖拖动中的 x）。
+- 拖动排序：每块挂 `DragHandler`（`target: null`，只开 x 轴），拖动中只改 `dragOffset`；松手按
+  `Math.round(x / step)` 求目标槽位，调用 `AppCatalog::movePinned(from, to)`。
+- 写回：`AppCatalog::movePinned` 把**界面顺序**（`pinned()`，已过滤掉不在列表里的包）交给
+  `Source::orderPinned` → `DeviceManager::orderPinnedApps`，后者把"调用方没提到的旧收藏"追加在末尾，
+  所以一份过期列表不会静默丢收藏；顺序按 `deviceId` 分别存。
+- `movePinned` 越界的 `to` 夹到末尾；`from` 越界或 `from == to` 直接不写盘（避免每次松手都写一次设置）。

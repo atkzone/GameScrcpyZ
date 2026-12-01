@@ -81,6 +81,9 @@ public:
     void setActive(bool on, Microseconds now);
     void setCameraLock(input::Switch action, Microseconds now);
     void cursor(input::CursorPhase phase, input::Vec2 position, Microseconds now);
+    // Two fingers moving, which the phone turns into a zoom. Both points are normalised like a
+    // cursor; the frame carries them together so Android sees one gesture.
+    void pinch(input::CursorPhase phase, input::Vec2 first, input::Vec2 second, Microseconds now);
 
     void attach(const std::shared_ptr<ControlChannel>& channel, std::shared_ptr<const input::Profile> profile,
                 std::shared_ptr<LaneObserver> observer, Microseconds now);

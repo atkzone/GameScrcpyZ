@@ -703,6 +703,29 @@ void AppCatalog::togglePinned(const QString& package)
     emit pinnedChanged();
 }
 
+void AppCatalog::movePinned(int from, int to)
+{
+    if (!m_source.orderPinned || from == to) {
+        return;
+    }
+    const QVariantList entries = pinned();
+    QStringList packages;
+    packages.reserve(entries.size());
+    for (const QVariant& entry : entries) {
+        packages.append(entry.toMap().value(QStringLiteral("package")).toString());
+    }
+    if (from < 0 || from >= packages.size()) {
+        return;
+    }
+    to = std::clamp(to, 0, static_cast<int>(packages.size()) - 1);
+    if (from == to) {
+        return;
+    }
+    packages.move(from, to);
+    m_source.orderPinned(m_serial, packages);
+    emit pinnedChanged();
+}
+
 QVariantMap AppCatalog::profile(const QString& package) const
 {
     const auto found = m_profiles.find(package);

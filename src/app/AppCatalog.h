@@ -175,6 +175,8 @@ public:
         std::function<QStringList(const QString& serial)> pinned;
         std::function<void(const QString& serial, const QString& package)> pin;
         std::function<void(const QString& serial, const QString& package)> unpin;
+        // Writes the favourites back in the order the user dragged them into.
+        std::function<void(const QString& serial, const QStringList& packages)> orderPinned;
     };
 
     struct Actions {
@@ -231,6 +233,9 @@ public:
     Q_INVOKABLE void copyPackage(const QString& package) const;
     Q_INVOKABLE void toggleChecked(const QString& package);
     Q_INVOKABLE void togglePinned(const QString& package);
+    // Moves a favourite to another place in the row; the row is dragged, so the caller only names
+    // where it started and where it was let go.
+    Q_INVOKABLE void movePinned(int from, int to);
     Q_INVOKABLE void setProfile(const QString& package, const QVariantMap& values);
     Q_INVOKABLE void clearProfile(const QString& package);
     Q_INVOKABLE bool hasProfile(const QString& package) const;

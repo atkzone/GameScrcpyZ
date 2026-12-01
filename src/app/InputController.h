@@ -55,6 +55,9 @@ public:
     void setPictureArea(const QString& serial, const QRectF& share);
     void cursor(const QString& serial, std::shared_ptr<ControlChannel> channel, std::uintptr_t window,
                 input::CursorPhase phase, input::Vec2 position);
+    // Two fingers of a pinch, in the same normalised coordinates as a cursor.
+    void pinch(const QString& serial, std::shared_ptr<ControlChannel> channel, std::uintptr_t window,
+               input::CursorPhase phase, input::Vec2 first, input::Vec2 second);
     void setProfile(std::shared_ptr<const input::Profile> profile, bool revision = false);
     void setKeymap(bool on);
     void setCameraLock(input::Switch action);

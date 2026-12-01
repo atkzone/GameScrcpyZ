@@ -33,6 +33,7 @@ QtObject {
     final readonly property int tooltipWide: 300
     final readonly property int menuItem: 32
     final readonly property int menuMinWidth: 200
+    final readonly property int favoriteTile: 64
     final readonly property int navRail: 76
     final readonly property int navItemWidth: 60
     final readonly property int navItemHeight: 56

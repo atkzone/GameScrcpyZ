@@ -399,6 +399,36 @@ void InputHost::cursor(input::CursorPhase phase, input::Vec2 position, Microseco
     }
 }
 
+void InputHost::pinch(input::CursorPhase phase, input::Vec2 first, input::Vec2 second, Microseconds now)
+{
+    static_cast<void>(now);
+    Lane* lane = m_target;
+    if (lane == nullptr || lane->channel == nullptr || !usable(*lane)) {
+        return;
+    }
+    const std::optional<InputScreen> screen = lane->channel->screen();
+    if (!screen) {
+        return;
+    }
+    const bool lifting = phase == input::CursorPhase::Up || phase == input::CursorPhase::Cancel;
+    const protocol::TouchAction action = phase == input::CursorPhase::Down ? protocol::TouchAction::Down
+                                          : phase == input::CursorPhase::Move ? protocol::TouchAction::Move
+                                                                              : protocol::TouchAction::Up;
+    // Both fingers travel in one frame, so Android receives a single gesture rather than two taps.
+    protocol::TouchFrame frame;
+    frame.videoSession = screen->videoSession;
+    const auto point = [&](std::uint8_t pointer, input::Vec2 at) {
+        return protocol::TouchPoint{.action = action,
+                                    .pointerId = pointer,
+                                    .x = input::fixedCoordinate(at.x),
+                                    .y = input::fixedCoordinate(at.y),
+                                    .pressure = lifting ? std::uint16_t{0} : std::uint16_t{0xFFFF}};
+    };
+    frame.points.push_back(point(0, first));
+    frame.points.push_back(point(1, second));
+    static_cast<void>(lane->channel->send(frame));
+}
+
 void InputHost::attach(const std::shared_ptr<ControlChannel>& channel, std::shared_ptr<const input::Profile> profile,
                        std::shared_ptr<LaneObserver> observer, Microseconds now)
 {
