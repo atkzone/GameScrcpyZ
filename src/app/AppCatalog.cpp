@@ -2,6 +2,7 @@
 
 #include <QClipboard>
 #include <QCollator>
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJSEngine>
@@ -499,6 +500,7 @@ void AppCatalog::listed(const QString& serial, std::uint32_t requestId, const st
     }
     m_iconQueue.clear();
     m_viewport.clear();
+    m_iconFailed.clear();
     for (const AppItem& app : m_model.all()) {
         if (app.icon.isEmpty() && validPackageName(app.package)) {
             m_iconQueue.push_back(app.package);
@@ -999,7 +1001,7 @@ std::pair<QString, QString> AppCatalog::summary(const Batch& batch)
 
 void AppCatalog::pumpIcons()
 {
-    if (!ready() || !m_source.icon) {
+    if (!ready() || !m_source.resolveIcon) {
         return;
     }
     const auto requestable = [this](const QString& package) {
@@ -1007,10 +1009,9 @@ void AppCatalog::pumpIcons()
         if (app == nullptr || !app->icon.isEmpty()) {
             return false;
         }
-        return std::ranges::none_of(m_iconRequests,
-                                    [&package](const auto& entry) { return entry.second == package; });
+        return !m_iconResolving.contains(package) && !m_iconFailed.contains(package);
     };
-    while (m_iconRequests.size() < kIconsInFlight) {
+    while (m_iconResolving.size() < kIconsInFlight) {
         // The tiles on screen go first; only then the queued list behind them.
         QString package;
         while (!m_viewport.isEmpty() && package.isEmpty()) {
@@ -1029,12 +1030,29 @@ void AppCatalog::pumpIcons()
         if (package.isEmpty()) {
             return;
         }
-        const std::uint32_t requestId = nextRequest();
-        if (!m_source.icon(m_serial, requestId, package, kIconSize)) {
-            m_iconQueue.push_front(package);
-            return;
-        }
-        m_iconRequests.emplace(requestId, package);
+        m_iconResolving.insert(package);
+        const QString serial = m_serial;
+        m_iconPool.start([this, serial, package] {
+            // Resolving an icon pulls the app's apk and unpacks it on this computer; it must not
+            // run on the UI thread. The result comes back through the event loop.
+            const QByteArray png = m_source.resolveIcon(serial, package);
+            QMetaObject::invokeMethod(
+                this,
+                [this, package, png] {
+                    m_iconResolving.erase(package);
+                    if (!png.isEmpty()) {
+                        if (const AppItem* app = m_model.find(package); app != nullptr) {
+                            if (const std::optional<QString> url = store(*app, png); url) {
+                                m_model.setIcon(package, *url);
+                            }
+                        }
+                    } else {
+                        m_iconFailed.insert(package);
+                    }
+                    pumpIcons();
+                },
+                Qt::QueuedConnection);
+        });
     }
 }
 

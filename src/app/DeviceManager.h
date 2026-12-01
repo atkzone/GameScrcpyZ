@@ -264,6 +264,10 @@ public:
     [[nodiscard]] AppAvailability appAvailability(const QString& serial) const;
     bool requestApps(const QString& serial, std::uint32_t requestId);
     bool requestAppIcon(const QString& serial, std::uint32_t requestId, const QString& package, int sizePx);
+    // Pulls the app's apk and unpacks its launcher icon on this computer, without asking the phone
+    // to draw it (drawing an adaptive icon on ColorOS 17 has crashed the server natively). Returns
+    // the PNG bytes, empty when the icon could not be found.
+    [[nodiscard]] QByteArray resolveAppIcon(const QString& serial, const QString& package);
     void launchApp(const QString& serial, const QString& package, const QString& label, bool independent,
                    bool tablet = false);
     Q_INVOKABLE void pushFiles(const QStringList& serials, const QStringList& localPaths,

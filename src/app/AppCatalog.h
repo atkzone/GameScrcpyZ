@@ -12,6 +12,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <QUrl>
 #include <QVariant>
 #include <QVariantMap>
@@ -141,7 +142,9 @@ public:
     struct Source {
         std::function<AppAvailability(const QString& serial)> availability;
         std::function<bool(const QString& serial, std::uint32_t requestId)> list;
-        std::function<bool(const QString& serial, std::uint32_t requestId, const QString& package, int sizePx)> icon;
+        // Pulls the app's icon PNG out of its apk on this computer instead of asking the phone to
+        // draw it, so one bad icon can neither crash the server nor fail the list.
+        std::function<QByteArray(const QString& serial, const QString& package)> resolveIcon;
         std::function<void(const QString& serial, const QString& package, const QString& label, bool independent,
                            bool tablet)>
             launch;
@@ -176,7 +179,7 @@ public:
     void setQuery(const QString& query);
     [[nodiscard]] int filter() const noexcept { return m_filter; }
     void setFilter(int filter);
-    [[nodiscard]] std::size_t iconsInFlight() const noexcept { return m_iconRequests.size(); }
+    [[nodiscard]] std::size_t iconsInFlight() const noexcept { return m_iconResolving.size(); }
     void setActions(Actions actions);
     [[nodiscard]] const QString& current() const noexcept { return m_current; }
     void setCurrent(const QString& package);
@@ -275,6 +278,12 @@ private:
     std::deque<QString> m_iconQueue;
     // Packages the viewport asked for first; drained before m_iconQueue.
     QStringList m_viewport;
+    QThreadPool m_iconPool;
+    // Packages an icon is being resolved for right now.
+    std::set<QString> m_iconResolving;
+    // Packages whose icon could not be resolved: they keep the first-letter fallback and are never
+    // pulled again until the list is reloaded.
+    std::set<QString> m_iconFailed;
     std::map<std::uint32_t, QString> m_iconRequests;
     std::map<QString, int> m_retries;
     Actions m_actions;

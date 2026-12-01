@@ -10,6 +10,11 @@ import GameScrcpy.App
 Item {
     id: page
 
+    // The file manager's keys stay in the file manager: a press that no other control claims (a
+    // button, the background) falls back to the list, so Delete/F2/Backspace and the navigation
+    // keys keep working even when the list itself does not hold focus.
+    Keys.forwardTo: [list]
+
     // A column head. Clicking one orders the folder by it; the same head again turns the order
     // around. Both panes read the one order FilePanes keeps, so the caret here is never a second
     // opinion about what the list is doing.
@@ -667,6 +672,29 @@ Item {
             Accessible.name: qsTr("New tab")
             onClicked: FilePanes.newTabIn(page.pane)
         }
+    }
+
+    // These live here rather than on the list, so the file manager claims them even when the focus
+    // is on a button. Ctrl+F is claimed here too, otherwise the global "search settings" takes it.
+    Shortcut {
+        sequence: "Ctrl+F"
+        enabled: !FilePanes.split || FilePanes.focus === page.pane
+        onActivated: {
+            filterField.forceActiveFocus()
+            filterField.selectAll()
+        }
+    }
+
+    Shortcut {
+        sequence: "Ctrl+C"
+        enabled: (!FilePanes.split || FilePanes.focus === page.pane) && page.files.selectedCount > 0
+        onActivated: page.files.copySelection(false)
+    }
+
+    Shortcut {
+        sequence: "Ctrl+X"
+        enabled: (!FilePanes.split || FilePanes.focus === page.pane) && page.files.selectedCount > 0
+        onActivated: page.files.copySelection(true)
     }
 
     // Only the pane with the keyboard takes these, or two panes would claim the same sequence.

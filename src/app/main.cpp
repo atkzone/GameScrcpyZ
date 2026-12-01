@@ -648,8 +648,9 @@ int main(int argc, char* argv[])
          .list = [&devices](const QString& serial, std::uint32_t requestId) {
              return devices.requestApps(serial, requestId);
          },
-         .icon = [&devices](const QString& serial, std::uint32_t requestId, const QString& package,
-                            int sizePx) { return devices.requestAppIcon(serial, requestId, package, sizePx); },
+         .resolveIcon = [&devices](const QString& serial, const QString& package) {
+             return devices.resolveAppIcon(serial, package);
+         },
          .launch = [&devices](const QString& serial, const QString& package, const QString& label, bool independent,
                               bool tablet) { devices.launchApp(serial, package, label, independent, tablet); },
          .pinned = [&devices](const QString& serial) { return devices.pinnedApps(serial); },

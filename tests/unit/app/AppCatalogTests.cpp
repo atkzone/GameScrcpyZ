@@ -2,6 +2,8 @@
 
 #include <doctest/doctest.h>
 
+#include <QCoreApplication>
+#include <QEventLoop>
 #include <QFile>
 #include <QList>
 #include <QObject>
@@ -10,9 +12,13 @@
 #include <QUrl>
 #include <QVariantMap>
 
+#include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -26,11 +32,31 @@ namespace protocol = gs::protocol;
 
 namespace {
 
+QByteArray png(char tag);
+
+// The icon tests resolve on a worker thread and come back through a queued call, which needs an
+// event loop; provide one the way the other async tests do.
+class AppCatalogApplication {
+public:
+    AppCatalogApplication()
+    {
+        if (QCoreApplication::instance() == nullptr) {
+            m_application = std::make_unique<QCoreApplication>(m_argc, m_argv.data());
+        }
+    }
+
+private:
+    int m_argc = 1;
+    std::string m_name = "gs_app_tests";
+    std::array<char*, 2> m_argv{m_name.data(), nullptr};
+    std::unique_ptr<QCoreApplication> m_application;
+};
+
 struct FakePhone {
     AppAvailability availability{
         .name = QStringLiteral("Pixel 8"), .connected = true, .apps = true, .bulk = true, .independent = true};
     std::vector<std::uint32_t> lists;
-    std::vector<std::pair<std::uint32_t, QString>> icons;
+    std::vector<QString> icons;
     QStringList launches;
     bool refuseIcons = false;
     std::vector<std::tuple<quint64, PackageAction, QString>> acts;
@@ -62,14 +88,10 @@ struct FakePhone {
                         lists.push_back(requestId);
                         return true;
                     },
-                .icon =
-                    [this](const QString&, std::uint32_t requestId, const QString& package, int sizePx) {
-                        CHECK(sizePx == AppCatalog::kIconSize);
-                        if (refuseIcons) {
-                            return false;
-                        }
-                        icons.emplace_back(requestId, package);
-                        return true;
+                .resolveIcon =
+                    [this](const QString&, const QString& package) {
+                        icons.push_back(package);
+                        return refuseIcons ? QByteArray{} : png('i');
                     },
                 .launch = [this](const QString& serial, const QString& package, const QString& label, bool independent,
                                  bool tablet) {
@@ -128,6 +150,20 @@ void writeFile(const std::filesystem::path& path, const QByteArray& data)
     QFile file(QString::fromStdWString(path.wstring()));
     REQUIRE(file.open(QIODevice::WriteOnly));
     file.write(data);
+}
+
+template <typename Predicate>
+bool waitUntil(Predicate done)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!done()) {
+        if (std::chrono::steady_clock::now() > deadline) {
+            return false;
+        }
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        std::this_thread::yield();
+    }
+    return true;
 }
 
 protocol::AppEntry disabled(std::string package, std::string label)
@@ -199,8 +235,9 @@ TEST_CASE("the app grid is sorted by name and narrowed by tab and search")
     CHECK(roles.value(AppListModel::IconRole) == "iconUrl");
 }
 
-TEST_CASE("opening a phone lists its apps, then asks for the icons not cached yet, three at a time")
+TEST_CASE("opening a phone lists its apps, then resolves the icons not cached yet")
 {
+    const AppCatalogApplication application;
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
     const auto cached = AppCatalog::iconFile(pathOf(dir), QStringLiteral("com.cached"), 3);
@@ -228,30 +265,17 @@ TEST_CASE("opening a phone lists its apps, then asks for the icons not cached ye
     CHECK(catalog.model().find(QStringLiteral("com.two"))->label == QStringLiteral("com.two"));
     CHECK(iconOf(catalog, QStringLiteral("com.cached")) ==
           QUrl::fromLocalFile(QString::fromStdWString(cached->wstring())).toString());
-    REQUIRE(phone.icons.size() == AppCatalog::kIconsInFlight);
-    CHECK(catalog.iconsInFlight() == AppCatalog::kIconsInFlight);
 
-    const auto [requestId, package] = phone.icons[0];
-    catalog.iconArrived(QStringLiteral("A"), requestId, package, png('1'));
-    CHECK(phone.icons.size() == AppCatalog::kIconsInFlight + 1);
-    const AppItem* answered = catalog.model().find(package);
-    REQUIRE(answered != nullptr);
-    const auto stored = AppCatalog::iconFile(pathOf(dir), package, answered->versionCode);
-    REQUIRE(stored.has_value());
-    CHECK(std::filesystem::exists(*stored));
-    CHECK(answered->icon == QUrl::fromLocalFile(QString::fromStdWString(stored->wstring())).toString());
-
-    for (std::size_t i = 1; i < phone.icons.size(); ++i) {
-        catalog.iconArrived(QStringLiteral("A"), phone.icons[i].first, phone.icons[i].second, png('x'));
-    }
-    CHECK(catalog.iconsInFlight() == 0);
+    // The four uncached icons resolve on a worker thread; com.cached stays cached.
+    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0 && phone.icons.size() == 4; }));
     for (const AppItem& app : catalog.model().all()) {
         CHECK_MESSAGE(!app.icon.isEmpty(), app.package.toStdString());
     }
 }
 
-TEST_CASE("an updated app replaces the icon cached for its old version, and garbage is not cached")
+TEST_CASE("an updated app replaces the icon cached for its old version")
 {
+    const AppCatalogApplication application;
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
     const auto old = AppCatalog::iconFile(pathOf(dir), QStringLiteral("com.game"), 1);
@@ -261,21 +285,32 @@ TEST_CASE("an updated app replaces the icon cached for its old version, and garb
     FakePhone phone;
     AppCatalog catalog(pathOf(dir), phone.source());
     catalog.open(QStringLiteral("A"));
-    catalog.listed(QStringLiteral("A"), phone.lists[0], {entry("com.game", "Game", 2), entry("com.bad", "Bad", 5)});
-    REQUIRE(phone.icons.size() == 2);
-
-    for (const auto& [requestId, package] : phone.icons) {
-        catalog.iconArrived(QStringLiteral("A"), requestId, package,
-                            package == QStringLiteral("com.bad") ? QByteArray("not a png") : png('n'));
-    }
+    catalog.listed(QStringLiteral("A"), phone.lists[0], {entry("com.game", "Game", 2)});
+    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0; }));
     CHECK(std::filesystem::exists(*AppCatalog::iconFile(pathOf(dir), QStringLiteral("com.game"), 2)));
     CHECK_FALSE(std::filesystem::exists(*old));
     CHECK(std::filesystem::exists(*other));
-    CHECK_FALSE(std::filesystem::exists(*AppCatalog::iconFile(pathOf(dir), QStringLiteral("com.bad"), 5)));
-    CHECK(iconOf(catalog, QStringLiteral("com.bad")).isEmpty());
 }
 
-TEST_CASE("a busy phone is asked again, a missing icon is not, and a failed list can be tried again")
+TEST_CASE("an icon that cannot be resolved stays empty and is not asked again until the list is reloaded")
+{
+    const AppCatalogApplication application;
+    QTemporaryDir dir;
+    FakePhone phone;
+    phone.refuseIcons = true;
+    AppCatalog catalog(pathOf(dir), phone.source());
+    catalog.open(QStringLiteral("A"));
+    catalog.listed(QStringLiteral("A"), phone.lists[0], {entry("com.bad", "Bad", 5)});
+    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0; }));
+    CHECK(iconOf(catalog, QStringLiteral("com.bad")).isEmpty());
+    CHECK(phone.icons.size() == 1);
+    // Recomputing the viewport must not pull the failed package a second time.
+    catalog.setViewportIndexes({0});
+    QCoreApplication::processEvents();
+    CHECK(phone.icons.size() == 1);
+}
+
+TEST_CASE("a failed list can be tried again")
 {
     QTemporaryDir dir;
     FakePhone phone;
@@ -290,22 +325,6 @@ TEST_CASE("a busy phone is asked again, a missing icon is not, and a failed list
     catalog.reload();
     REQUIRE(phone.lists.size() == 2);
     CHECK_FALSE(catalog.canRetry());
-    catalog.listed(QStringLiteral("A"), phone.lists[1], {entry("com.busy", "Busy", 1), entry("com.gone", "Gone", 1)});
-    REQUIRE(phone.icons.size() == 2);
-    const auto busy = phone.icons[0];
-    const auto gone = phone.icons[1];
-    catalog.requestFailed(QStringLiteral("A"), gone.first, protocol::ErrorCode::NotFound, QStringLiteral("gone"));
-    catalog.requestFailed(QStringLiteral("A"), busy.first, protocol::ErrorCode::ResourceBusy, QStringLiteral("busy"));
-    REQUIRE(phone.icons.size() == 3);
-    CHECK(phone.icons[2].second == busy.second);
-    catalog.requestFailed(QStringLiteral("A"), phone.icons[2].first, protocol::ErrorCode::ResourceBusy, {});
-    REQUIRE(phone.icons.size() == 4);
-    catalog.requestFailed(QStringLiteral("A"), phone.icons[3].first, protocol::ErrorCode::ResourceBusy, {});
-    CHECK(phone.icons.size() == 4);
-    CHECK(catalog.iconsInFlight() == 0);
-
-    catalog.availabilityChanged(QStringLiteral("A"));
-    CHECK(phone.icons.size() == 4);
 }
 
 TEST_CASE("replies for another phone or an old request are ignored, and a lost phone is asked again when back")

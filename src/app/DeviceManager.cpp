@@ -56,6 +56,7 @@
 #include <gs/adb/ServerLauncher.h>
 #include <gs/capture/MediaFoundationSource.h>
 #include <gs/exthost/Module.h>
+#include <gs/ext/Archive.h>
 #include <gs/input/MappingEngine.h>
 #include <gs/input/Profile.h>
 #include <gs/media/FrameSnapshot.h>
@@ -8317,6 +8318,66 @@ bool DeviceManager::requestAppIcon(const QString& serial, std::uint32_t requestI
     SessionController* controller = index >= 0 ? m_rows[static_cast<std::size_t>(index)].controller : nullptr;
     return controller != nullptr && !controller->showsAppDisplay() &&
            controller->requestAppIcon(requestId, package, sizePx);
+}
+
+QByteArray DeviceManager::resolveAppIcon(const QString& serial, const QString& package)
+{
+    // The phone is never asked to draw the icon: ColorOS 17 has crashed the server natively while
+    // drawing an adaptive icon. Pull the apk here and unpack its launcher PNG instead, so one bad
+    // icon can neither crash the server nor fail the list.
+    const auto which = m_adb.shell(serial.toStdString(), std::string("pm path ") + package.toStdString());
+    if (!which || which->exitCode != 0) {
+        return {};
+    }
+    const auto apkPathOf = [](std::string_view pmOutput) -> std::string {
+        const std::string_view marker = "package:";
+        const std::size_t pos = pmOutput.find(marker);
+        if (pos == std::string_view::npos) {
+            return {};
+        }
+        std::string_view line = pmOutput.substr(pos + marker.size());
+        const std::size_t end = line.find_first_of("\r\n");
+        line = line.substr(0, end);
+        while (!line.empty() && (line.back() == ' ' || line.back() == '\t')) {
+            line.remove_suffix(1);
+        }
+        return std::string(line);
+    };
+    const std::string remote = apkPathOf(which->out);
+    if (remote.empty()) {
+        return {};
+    }
+
+    const QString base = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                             .filePath(QStringLiteral("gamescrcpy-app-icons"));
+    QDir().mkpath(base);
+    const std::filesystem::path local =
+        std::filesystem::path(base.toStdWString()) / (package + ".apk").toStdWString();
+    if (!m_adb.pullFile(serial.toStdString(), remote, local)) {
+        std::error_code removeError;
+        std::filesystem::remove(local, removeError);
+        return {};
+    }
+
+    QByteArray png;
+    static constexpr std::string_view kDpi[] = {"xxxhdpi", "xxhdpi", "xhdpi", "hdpi", "mdpi"};
+    static constexpr std::string_view kSuffix[] = {"-v4", ""};
+    for (const std::string_view dpi : kDpi) {
+        for (const std::string_view suffix : kSuffix) {
+            const std::string entry =
+                "res/mipmap-" + std::string(dpi) + std::string(suffix) + "/ic_launcher.png";
+            if (const std::optional<std::string> bytes = gs::ext::readArchiveFile(local, entry, 1 << 20); bytes) {
+                png = QByteArray::fromStdString(*bytes);
+                break;
+            }
+        }
+        if (!png.isEmpty()) {
+            break;
+        }
+    }
+    std::error_code removeError;
+    std::filesystem::remove(local, removeError);
+    return png;
 }
 
 void DeviceManager::launchApp(const QString& serial, const QString& package, const QString& label, bool independent,
