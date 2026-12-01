@@ -2812,3 +2812,28 @@ const bool refused = !ok && closedAfterWrite(folder, detail);
 - `gs_app_tests` 全量 1345/1345、49564 断言。
 - Android `:server:testDebugUnitTest` + `:companion:assembleDebug` BUILD SUCCESSFUL。
 - Windows release + CTest 串行 + 出包见本轮交付记录。
+
+## 2026-12-01（第二十三轮）· 图标本地解析 + 文件快捷键独立
+
+### 一、应用图标改成电脑本地解析（escrcpy 方案，根治断连）
+
+- **根因**：ColorOS 17 一加 15 的 AdaptiveIcon 在手机端 `Drawable.draw` 触发 native SIGSEGV（Java catch 抓不到），
+  一个坏图标崩掉整个 server 进程 → 主投屏、独立屏全断。
+- **方案**（参考 escrcpy）：设备端**不再画图标**。客户端按需 `pm path <pkg>` 拿 apk 路径 → `pullFile` 到临时 →
+  `gs::ext::readArchiveFile`（miniz）从高到低找 `res/mipmap-{xxxhdpi..mdpi}{-v4,}/ic_launcher.png` → 解码显示。
+- `AppCatalog` 图标改走 `resolveIcon`（Source 新回调）+ `QThreadPool m_iconPool` 异步；结果 QueuedConnection 回
+  主线程 `store`+`setIcon`；失败进 `m_iconFailed` 不再重试（reload 才重试）。缓存层（`store`/`cachedIcon`/`iconFile`）
+  零改动。可视优先（`setViewportIndexes`）保留。
+- 服务端 `AppService.icon`/`Apps.icon`（Drawable.draw）留作死代码；协议 `RequestAppIcon`/`AppIcon` 不再发送。
+
+### 二、文件快捷键独立
+
+- `FilesPage.qml` 根加 `Keys.forwardTo: [list]`：焦点在按钮/空白时，Delete/F2/Backspace/上下/Ctrl+A/V 落回列表。
+- 加 `Shortcut`：`Ctrl+F`（focus 过滤框，抢在全局 `settings.search` 之前）、`Ctrl+C`/`Ctrl+X`（copySelection）。
+- 投屏 keymap 走 Raw Input 且入口有 `isInFront` 前台守卫，文件页前台时投屏不捕获，无需额外改动。
+
+### 测试与门禁
+
+- `AppCatalogTests` 补 QCoreApplication fixture（异步 invokeMethod 需要事件循环）；新增「异步 resolve + 失败不重试」。
+- `gs_app_tests` 全量 1346/1346、49515 断言；`all_qmllint` 0 warning；check_translations / check_source_rules 0。
+- Windows release + CTest 串行 + 出包见本轮交付记录。
