@@ -137,7 +137,7 @@ Build the server APK and the `msvc-release` preset first, then run:
 .\tools\package.ps1 -Smoke
 ```
 
-It collects what a release needs from `build/msvc-release/bin` (no test programs or PDBs), adds the Visual C++ runtime from Visual Studio and the adb pinned in `packaging/adb.json` (downloaded once into `deps/adb` and checked against its SHA-256 and Google's signature), and writes the installer, the portable zip and the symbols zip to `dist/`. Before writing them it checks that every program and DLL in the package finds what it imports in the package or in Windows; `-Smoke` also starts `GameScrcpy.exe --smoke-test` from the package (a window opens).
+It collects what a release needs from `build/msvc-release/bin` (no test programs or PDBs), adds the Visual C++ runtime from Visual Studio and the adb pinned in `packaging/adb.json` (downloaded once into `deps/adb` and checked against its SHA-256 and Google's signature), and writes the installer, the portable zip and, with `-Symbols`, the symbols zip to `dist/`. Before writing them it checks that every program and DLL in the package finds what it imports in the package or in Windows; `-Smoke` also starts `GameScrcpy.exe --smoke-test` from the package (a window opens).
 
 The installer is compiled by Inno Setup 6 or 7 from `packaging/GameScrcpy.iss`; the script looks for `ISCC.exe` in `GS_ISCC`, on PATH and in the usual install folders, and `-NoSetup` skips the installer when it is missing.
 

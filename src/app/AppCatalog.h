@@ -106,6 +106,28 @@ struct AppAvailability {
     bool independent = false;
 };
 
+// What one app is opened with when it gets a display of its own. A zero or negative field follows
+// the phone's own settings, so a profile only ever says what it wants to differ about.
+struct AppProfile {
+    // The display the app draws on; 0 x 0 keeps the default for the chosen size.
+    int width = 0;
+    int height = 0;
+    int density = 0;
+    int maxSize = 0;
+    int maxFps = 0;
+    int bitrateKbps = 0;
+    int codec = -1;
+    int audio = -1;
+    int audioBitrateKbps = 0;
+    int screenOff = -1;
+
+    [[nodiscard]] bool empty() const noexcept
+    {
+        return width <= 0 && height <= 0 && density <= 0 && maxSize <= 0 && maxFps <= 0 && bitrateKbps <= 0 &&
+               codec < 0 && audio < 0 && audioBitrateKbps <= 0 && screenOff < 0;
+    }
+};
+
 class AppCatalog final : public QObject
 {
     Q_OBJECT
@@ -133,11 +155,13 @@ class AppCatalog final : public QObject
     Q_PROPERTY(QString activity READ activity NOTIFY workChanged FINAL)
     Q_PROPERTY(QVariantList pinned READ pinned NOTIFY pinnedChanged FINAL)
     Q_PROPERTY(bool currentPinned READ currentPinned NOTIFY pinnedChanged FINAL)
+    Q_PROPERTY(int profileCount READ profileCount NOTIFY profileChanged FINAL)
 
 public:
     static constexpr int kIconSize = 64;
     static constexpr std::size_t kIconsInFlight = 3;
     static constexpr int kBusyRetries = 2;
+    static constexpr int kProfilesVersion = 1;
 
     struct Source {
         std::function<AppAvailability(const QString& serial)> availability;
@@ -146,7 +170,7 @@ public:
         // draw it, so one bad icon can neither crash the server nor fail the list.
         std::function<QByteArray(const QString& serial, const QString& package)> resolveIcon;
         std::function<void(const QString& serial, const QString& package, const QString& label, bool independent,
-                           bool tablet)>
+                           bool tablet, const AppProfile& profile)>
             launch;
         std::function<QStringList(const QString& serial)> pinned;
         std::function<void(const QString& serial, const QString& package)> pin;
@@ -195,6 +219,10 @@ public:
     // The pinned apps for the current device, as {package, label, icon} entries in pin order.
     [[nodiscard]] QVariantList pinned() const;
     [[nodiscard]] bool currentPinned() const;
+    // The apps that have launch settings of their own.
+    [[nodiscard]] int profileCount() const noexcept { return static_cast<int>(m_profiles.size()); }
+    [[nodiscard]] Q_INVOKABLE QVariantMap profile(const QString& package) const;
+    [[nodiscard]] AppProfile launchProfile(const QString& package) const;
 
     Q_INVOKABLE void open(const QString& serial);
     Q_INVOKABLE void close();
@@ -203,6 +231,14 @@ public:
     Q_INVOKABLE void copyPackage(const QString& package) const;
     Q_INVOKABLE void toggleChecked(const QString& package);
     Q_INVOKABLE void togglePinned(const QString& package);
+    Q_INVOKABLE void setProfile(const QString& package, const QVariantMap& values);
+    Q_INVOKABLE void clearProfile(const QString& package);
+    Q_INVOKABLE bool hasProfile(const QString& package) const;
+    // Where the launch settings live. Defaults to "app-profiles.json" beside the icon folder; tests
+    // point it at their own temporary folder so one test's settings never reach the next.
+    void setProfileFile(std::filesystem::path file);
+    // The display sizes the tablet layout is offered with, in the order the interface shows them.
+    Q_INVOKABLE QVariantList displayPresets() const;
     Q_INVOKABLE void checkAll();
     Q_INVOKABLE void clearChecked();
     Q_INVOKABLE QVariantMap plan(const QString& action, bool batch) const;
@@ -235,6 +271,7 @@ signals:
     void workChanged();
     void reported(const QString& text, const QString& tone);
     void pinnedChanged();
+    void profileChanged();
 
 private:
     struct Running {
@@ -261,10 +298,14 @@ private:
     [[nodiscard]] std::uint32_t nextRequest() noexcept;
     [[nodiscard]] std::optional<QString> cachedIcon(const AppItem& app) const;
     [[nodiscard]] std::optional<QString> store(const AppItem& app, const QByteArray& png) const;
+    void loadProfiles();
+    void saveProfiles() const;
+    [[nodiscard]] std::filesystem::path profileFile() const;
 
     static inline AppCatalog* s_instance = nullptr;
 
     std::filesystem::path m_iconDirectory;
+    std::filesystem::path m_profileFile;
     Source m_source;
     AppListModel m_model;
     QString m_serial;
@@ -294,6 +335,8 @@ private:
     std::map<quint64, QString> m_installs;
     QVariantMap m_installing;
     std::map<QString, std::map<QString, AppItem>> m_turnedOff;
+    // Launch settings per package; they belong to this computer, not to the phone.
+    std::map<QString, AppProfile> m_profiles;
 };
 
 }

@@ -1554,8 +1554,120 @@
         <translation>这里没有应用。</translation>
     </message>
     <message>
+        <source>This app&apos;s launch settings… (changed)</source>
+        <translation>此程序的启动设置…（已改过）</translation>
+    </message>
+    <message>
+        <source>This app&apos;s launch settings…</source>
+        <translation>此程序的启动设置…</translation>
+    </message>
+    <message>
+        <source>Size, resolution, bit rate, sound and screen, just for this app</source>
+        <translation>尺寸、分辨率、码率、声音和屏幕，只对这个程序生效</translation>
+    </message>
+    <message>
         <source>Copy package name</source>
         <translation>复制包名</translation>
+    </message>
+    <message>
+        <source>Follow the phone</source>
+        <translation>跟随手机</translation>
+    </message>
+    <message>
+        <source>H.264</source>
+        <translation>H.264</translation>
+    </message>
+    <message>
+        <source>H.265</source>
+        <translation>H.265</translation>
+    </message>
+    <message>
+        <source>AV1</source>
+        <translation>AV1</translation>
+    </message>
+    <message>
+        <source>How %1 opens on a display of its own</source>
+        <translation>%1 在独立显示器上如何启动</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+    <message>
+        <source>Custom size…</source>
+        <translation>自定义尺寸…</translation>
+    </message>
+    <message>
+        <source>These apply when this app opens on a display of its own; the other apps keep the phone&apos;s settings.</source>
+        <translation>这些设置只在这个程序开到独立显示器时生效；其它程序仍用手机的设置。</translation>
+    </message>
+    <message>
+        <source>Display size</source>
+        <translation>显示尺寸</translation>
+    </message>
+    <message>
+        <source>Custom size</source>
+        <translation>自定义尺寸</translation>
+    </message>
+    <message>
+        <source>Width x height in pixels, and dots per inch</source>
+        <translation>宽 × 高（像素）和每英寸点数</translation>
+    </message>
+    <message>
+        <source>Display width</source>
+        <translation>显示宽度</translation>
+    </message>
+    <message>
+        <source>Display height</source>
+        <translation>显示高度</translation>
+    </message>
+    <message>
+        <source>Display density</source>
+        <translation>显示密度</translation>
+    </message>
+    <message>
+        <source>Resolution limit</source>
+        <translation>分辨率上限</translation>
+    </message>
+    <message>
+        <source>Frame rate limit</source>
+        <translation>帧率上限</translation>
+    </message>
+    <message>
+        <source>Bit rate limit</source>
+        <translation>码率上限</translation>
+    </message>
+    <message>
+        <source> Mbps</source>
+        <translation> Mbps</translation>
+    </message>
+    <message>
+        <source>Video codec</source>
+        <translation>视频编码</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>声音</translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation>开</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>关</translation>
+    </message>
+    <message>
+        <source>Sound bit rate</source>
+        <translation>声音码率</translation>
+    </message>
+    <message>
+        <source>Turn the phone&apos;s screen off</source>
+        <translation>关掉手机屏幕</translation>
+    </message>
+    <message>
+        <source>While this app is on a display of its own</source>
+        <translation>这个程序在独立显示器上时</translation>
     </message>
     <message>
         <source>Install APK on %1</source>
@@ -22311,6 +22423,22 @@
         <translation>正在把 %1 复制到手机… %2%</translation>
     </message>
     <message>
+        <source>The phone&apos;s own size</source>
+        <translation>手机本身的尺寸</translation>
+    </message>
+    <message>
+        <source>Tablet, 1280 x 800</source>
+        <translation>平板 1280 × 800</translation>
+    </message>
+    <message>
+        <source>Large tablet, 1920 x 1200</source>
+        <translation>大平板 1920 × 1200</translation>
+    </message>
+    <message>
+        <source>Desktop, 2560 x 1600</source>
+        <translation>桌面 2560 × 1600</translation>
+    </message>
+    <message>
         <source>Uninstall %1?</source>
         <translation>卸载 %1？</translation>
     </message>
@@ -24272,10 +24400,6 @@
     <message>
         <source>Select the files to drag out first</source>
         <translation>请先选中要拖出的文件</translation>
-    </message>
-    <message>
-        <source>Folders cannot be dragged out. Use Download to… instead</source>
-        <translation>文件夹不能拖出，请改用“下载到…”</translation>
     </message>
     <message>
         <source>Files over 200 MB in total cannot be dragged out. Use Download to… instead</source>

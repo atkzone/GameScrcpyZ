@@ -121,6 +121,9 @@ constexpr std::uint32_t kScreenshotRequests = 0x80000000U;
 constexpr int kTabletDisplayWidth = 1280;
 constexpr int kTabletDisplayHeight = 800;
 constexpr int kTabletDisplayDensity = 160;
+// A display of the app's own without a density named: 160 dpi keeps one pixel to one dp on a phone-
+// sized custom size, which is what someone typing 1080x2400 expects.
+constexpr int kDefaultProfileDensity = 160;
 constexpr std::size_t kMostScreenshotWaits = 16;
 constexpr int kTileGap = 8;
 
@@ -8381,7 +8384,7 @@ QByteArray DeviceManager::resolveAppIcon(const QString& serial, const QString& p
 }
 
 void DeviceManager::launchApp(const QString& serial, const QString& package, const QString& label, bool independent,
-                              bool tablet)
+                              bool tablet, const AppProfile& profile)
 {
     const int index = indexOf(serial);
     if (index < 0 || package.isEmpty()) {
@@ -8409,7 +8412,7 @@ void DeviceManager::launchApp(const QString& serial, const QString& package, con
         showWindow(key);
         return;
     }
-    openAppDisplay(phone, package, label, tablet);
+    openAppDisplay(phone, package, label, tablet, profile);
 }
 
 void DeviceManager::installApk(const QStringList& serials, const QString& apkPath)
@@ -8511,7 +8514,8 @@ void DeviceManager::connectApps(const QString& serial, SessionController* contro
             [this](std::uint32_t requestId, const QImage& image) { finishScreenshot(requestId, image); });
 }
 
-void DeviceManager::openAppDisplay(const Row& phone, const QString& package, const QString& label, bool tablet)
+void DeviceManager::openAppDisplay(const Row& phone, const QString& package, const QString& label, bool tablet,
+                                   const AppProfile& profile)
 {
     Row row;
     row.serial = QStringLiteral("%1#%2").arg(phone.serial).arg(++m_appDisplays);
@@ -8535,9 +8539,16 @@ void DeviceManager::openAppDisplay(const Row& phone, const QString& package, con
     const std::string deviceId = row.deviceId.toStdString();
     auto* controller = new SessionController(m_adb, row.host, m_package, m_graphics, this);
     // 1280x800 at 160 dpi is 1280x800 dp: wider than any phone's smallest width, so an app that has
-    // a tablet layout draws it (a browser keeps its tabs in one row and its toolbar short).
-    controller->showAppDisplay(package, tablet ? QSize(kTabletDisplayWidth, kTabletDisplayHeight) : QSize{},
-                               tablet ? kTabletDisplayDensity : 0);
+    // a tablet layout draws it (a browser keeps its tabs in one row and its toolbar short). A size
+    // of the app's own replaces both, so one app can open on a desktop-sized display while the rest
+    // keep the default.
+    QSize size = tablet ? QSize(kTabletDisplayWidth, kTabletDisplayHeight) : QSize{};
+    int density = tablet ? kTabletDisplayDensity : 0;
+    if (profile.width > 0 && profile.height > 0) {
+        size = QSize(profile.width, profile.height);
+        density = profile.density > 0 ? profile.density : kDefaultProfileDensity;
+    }
+    controller->showAppDisplay(package, size, density);
     controller->forceTouchBackend(m_touchBackend);
     if (phone.transported) {
         controller->setHostFactory(transportHost(*phone.transported));
@@ -8577,7 +8588,31 @@ void DeviceManager::openAppDisplay(const Row& phone, const QString& package, con
         showLatencyTest(measured);
         rowChanged(index);
     });
-    controller->start(transport, m_settings.effective(deviceId));
+    // The app's own settings win over the phone's, field by field, so a profile only says what it
+    // wants to differ about. Everything it leaves alone follows the phone's settings as usual.
+    settings::Settings effective = m_settings.effective(deviceId);
+    if (profile.maxSize > 0) {
+        effective.video.maxSize = profile.maxSize;
+    }
+    if (profile.maxFps > 0) {
+        effective.video.maxFps = profile.maxFps;
+    }
+    if (profile.bitrateKbps > 0) {
+        effective.video.bitrateKbps = profile.bitrateKbps;
+    }
+    if (profile.codec >= 0) {
+        effective.video.codec = static_cast<settings::Codec>(profile.codec);
+    }
+    if (profile.audio >= 0) {
+        effective.audio.enabled = profile.audio == 1;
+    }
+    if (profile.audioBitrateKbps > 0) {
+        effective.audio.bitrateKbps = profile.audioBitrateKbps;
+    }
+    if (profile.screenOff >= 0) {
+        effective.screen.offAfterMirrorStart = profile.screenOff == 1;
+    }
+    controller->start(transport, effective);
 }
 
 void DeviceManager::appDisplayChanged(const QString& key, const session::SessionState& state)

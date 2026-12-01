@@ -652,7 +652,9 @@ int main(int argc, char* argv[])
              return devices.resolveAppIcon(serial, package);
          },
          .launch = [&devices](const QString& serial, const QString& package, const QString& label, bool independent,
-                              bool tablet) { devices.launchApp(serial, package, label, independent, tablet); },
+                              bool tablet, const gs::app::AppProfile& profile) {
+             devices.launchApp(serial, package, label, independent, tablet, profile);
+         },
          .pinned = [&devices](const QString& serial) { return devices.pinnedApps(serial); },
          .pin = [&devices](const QString& serial, const QString& package) { devices.pinApp(serial, package); },
          .unpin = [&devices](const QString& serial, const QString& package) { devices.unpinApp(serial, package); }});

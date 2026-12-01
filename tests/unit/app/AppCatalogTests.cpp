@@ -58,6 +58,7 @@ struct FakePhone {
     std::vector<std::uint32_t> lists;
     std::vector<QString> icons;
     QStringList launches;
+    std::vector<gs::app::AppProfile> launchProfiles;
     bool refuseIcons = false;
     std::vector<std::tuple<quint64, PackageAction, QString>> acts;
     std::vector<std::pair<quint64, QString>> installs;
@@ -94,10 +95,11 @@ struct FakePhone {
                         return refuseIcons ? QByteArray{} : png('i');
                     },
                 .launch = [this](const QString& serial, const QString& package, const QString& label, bool independent,
-                                 bool tablet) {
+                                 bool tablet, const gs::app::AppProfile& profile) {
                     launches.append(QStringLiteral("%1 %2 %3 %4")
                                         .arg(serial, package, label,
                                              tablet ? u"tablet" : independent ? u"independent" : u"phone"));
+                    launchProfiles.push_back(profile);
                 },
                 .pinned = [this](const QString&) { return pinnedPackages; },
                 .pin = [this](const QString&, const QString& package) { pinnedCalls.append(package); },
@@ -795,4 +797,76 @@ TEST_CASE("installs started on the page show their progress, report the result a
     catalog.availabilityChanged(QStringLiteral("A"));
     CHECK(catalog.install({QUrl::fromLocalFile(QStringLiteral("C:/apks/game.apk"))}) == 0);
     CHECK(phone.installs.size() == 2);
+}
+
+TEST_CASE("an app can carry launch settings of its own, kept on this computer")
+{
+    const AppCatalogApplication application;
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const std::filesystem::path settings = pathOf(dir) / "app-profiles.json";
+    FakePhone phone;
+    AppCatalog catalog(pathOf(dir), phone.source());
+    catalog.setProfileFile(settings);
+
+    CHECK(catalog.profileCount() == 0);
+    CHECK_FALSE(catalog.hasProfile(QStringLiteral("com.game")));
+    CHECK(catalog.launchProfile(QStringLiteral("com.game")).empty());
+    CHECK(catalog.profile(QStringLiteral("com.game")).value(QStringLiteral("codec")).toInt() == -1);
+
+    catalog.setProfile(QStringLiteral("com.game"),
+                       {{QStringLiteral("width"), 1920},
+                        {QStringLiteral("height"), 1200},
+                        {QStringLiteral("density"), 240},
+                        {QStringLiteral("maxSize"), 1638},
+                        {QStringLiteral("maxFps"), 60},
+                        {QStringLiteral("bitrateKbps"), 16000},
+                        {QStringLiteral("codec"), 1},
+                        {QStringLiteral("audio"), 0},
+                        {QStringLiteral("audioBitrateKbps"), 192},
+                        {QStringLiteral("screenOff"), 1}});
+    CHECK(catalog.profileCount() == 1);
+    const gs::app::AppProfile saved = catalog.launchProfile(QStringLiteral("com.game"));
+    CHECK(saved.width == 1920);
+    CHECK(saved.height == 1200);
+    CHECK(saved.density == 240);
+    CHECK(saved.maxSize == 1638);
+    CHECK(saved.maxFps == 60);
+    CHECK(saved.bitrateKbps == 16000);
+    CHECK(saved.codec == 1);
+    CHECK(saved.audio == 0);
+    CHECK(saved.audioBitrateKbps == 192);
+    CHECK(saved.screenOff == 1);
+
+    // Launching hands the settings to whoever opens the display.
+    catalog.open(QStringLiteral("A"));
+    catalog.listed(QStringLiteral("A"), phone.lists[0],
+                   {entry("com.game", "Game", 1)});
+    catalog.launch(QStringLiteral("com.game"), true, true);
+    REQUIRE(phone.launchProfiles.size() == 1);
+    CHECK(phone.launchProfiles.back().width == 1920);
+    CHECK(phone.launchProfiles.back().bitrateKbps == 16000);
+    CHECK(phone.launches.back() == QStringLiteral("A com.game Game tablet"));
+
+    // Half a display is no display: a width without a height follows the phone instead.
+    catalog.setProfile(QStringLiteral("com.half"), {{QStringLiteral("width"), 1280}});
+    CHECK_FALSE(catalog.hasProfile(QStringLiteral("com.half")));
+    // Nothing worth keeping means no profile at all.
+    catalog.setProfile(QStringLiteral("com.empty"), {{QStringLiteral("maxFps"), 0}});
+    CHECK_FALSE(catalog.hasProfile(QStringLiteral("com.empty")));
+
+    // The next start reads the same settings back.
+    {
+        AppCatalog reopened(pathOf(dir), phone.source());
+        reopened.setProfileFile(settings);
+        CHECK(reopened.profileCount() == 1);
+        CHECK(reopened.launchProfile(QStringLiteral("com.game")).width == 1920);
+        CHECK(reopened.launchProfile(QStringLiteral("com.game")).audio == 0);
+    }
+
+    catalog.clearProfile(QStringLiteral("com.game"));
+    CHECK(catalog.profileCount() == 0);
+    CHECK_FALSE(catalog.hasProfile(QStringLiteral("com.game")));
+    // The icon workers started by the list must come back before this catalog goes away.
+    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0; }));
 }

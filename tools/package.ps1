@@ -19,10 +19,10 @@
     runtime only in the folder), and gs.exe must answer --version with nothing but Windows on PATH. -Smoke also
     starts GameScrcpy.exe --smoke-test from the folder, which shows a window until the first frame.
 
-    Writes dist\GameScrcpy-<version>-portable.zip (with portable.flag), dist\GameScrcpy-<version>-setup.exe
-    (Inno Setup compiling packaging\GameScrcpy.iss; skipped with -NoSetup) and dist\GameScrcpy-<version>-symbols.zip.
-    ISCC.exe is looked up in GS_ISCC, PATH and the usual Inno Setup 6 and 7 install folders. Nothing is
-    built here: build the msvc-release preset first.
+    Writes dist\GameScrcpy-<version>-portable.zip (with portable.flag) and, only with -Symbols,
+    dist\GameScrcpy-<version>-symbols.zip. -NoSetup skips dist\GameScrcpy-<version>-setup.exe (Inno
+    Setup compiling packaging\GameScrcpy.iss). ISCC.exe is looked up in GS_ISCC, PATH and the usual
+    Inno Setup 6 and 7 install folders. Nothing is built here: build the msvc-release preset first.
 
 .EXAMPLE
     .\tools\package.ps1
@@ -35,7 +35,8 @@ param(
     [string]$BuildDir,
     [string]$OutDir,
     [switch]$NoSetup,
-    [switch]$Smoke
+    [switch]$Smoke,
+    [switch]$Symbols
 )
 
 $ErrorActionPreference = 'Stop'
@@ -65,7 +66,7 @@ $Samples = @(
     @{ Id = 'example.read-aloud'; Folder = Join-Path $root 'examples\extensions\read-aloud' }
 )
 $DroppedTypes = @('.pdb', '.ilk', '.exp', '.lib')
-$Symbols = @('GameScrcpy.pdb', 'gs.pdb', 'gs-exthost.pdb', 'gs-scripthost.pdb')
+$SymbolFiles = @('GameScrcpy.pdb', 'gs.pdb', 'gs-exthost.pdb', 'gs-scripthost.pdb')
 $ShippedOnly = '^(msvcp140.*|vcruntime140.*|concrt140|vccorlib140)\.dll$'
 
 function Assert-ExitCode([string]$What) {
@@ -450,11 +451,15 @@ if (-not $NoSetup) {
 $portable = Join-Path $OutDir "$name-portable.zip"
 Write-Zip $portable (@(Get-FolderEntries $stage "$name/") + [pscustomobject]@{ File = $null; Name = "$name/portable.flag" })
 $outputs += $portable
-$symbolEntries = @($Symbols | ForEach-Object { Join-Path $bin $_ } | Where-Object { Test-Path -LiteralPath $_ } |
-    ForEach-Object { [pscustomobject]@{ File = $_; Name = Split-Path $_ -Leaf } })
-$symbols = Join-Path $OutDir "$name-symbols.zip"
-Write-Zip $symbols $symbolEntries
-$outputs += $symbols
+# The symbols zip is only made on request (-Symbols): it is 150 MB of files nobody needs unless a
+# crash is being read, and every other build would carry the time and the disk it takes.
+if ($Symbols) {
+    $symbolEntries = @($SymbolFiles | ForEach-Object { Join-Path $bin $_ } | Where-Object { Test-Path -LiteralPath $_ } |
+        ForEach-Object { [pscustomobject]@{ File = $_; Name = Split-Path $_ -Leaf } })
+    $symbols = Join-Path $OutDir "$name-symbols.zip"
+    Write-Zip $symbols $symbolEntries
+    $outputs += $symbols
+}
 
 foreach ($file in $outputs) {
     Write-Host ("{0,8:N1} MB  {1}" -f ((Get-Item -LiteralPath $file).Length / 1MB), $file)

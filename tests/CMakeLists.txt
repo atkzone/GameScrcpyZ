@@ -881,6 +881,12 @@ if(GS_BUILD_APP)
     add_dependencies(gs_app_tests gs_cli gs_exthost_program gs_test_native gs_test_native_sizes gs_test_native_old
                      gs_ext_pc_clock)
     add_dependencies(gs_app_tests gs_scripthost_program)
+    # These tests write files, and a shared temporary folder (the user's, or a busy CI runner's) makes
+    # a whole batch of them fail together. Give the test a folder of its own under the build tree, so
+    # `ctest` is as reliable as running the program by hand with TMP set.
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/atest-tmp")
+    set_tests_properties(gs_app_tests PROPERTIES ENVIRONMENT
+        "TMP=${CMAKE_CURRENT_BINARY_DIR}/atest-tmp;TEMP=${CMAKE_CURRENT_BINARY_DIR}/atest-tmp")
     if(MSVC)
         target_compile_options(gs_app_tests PRIVATE /bigobj)
     endif()

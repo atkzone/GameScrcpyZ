@@ -17,6 +17,9 @@ Item {
     readonly property int cellMinimum: Theme.size.componentTile + Theme.space.x3l
     readonly property bool canLaunch: selected !== "" && AppCatalog.ready && AppCatalog.currentApp.enabled === true
     readonly property bool canManage: selected !== "" && AppCatalog.ready && !AppCatalog.busy
+    // Read so the menu's wording follows the saved profiles: a binding does not notice a change made
+    // inside an invokable on its own.
+    readonly property int profileCount: AppCatalog.profileCount
 
     signal back()
 
@@ -762,6 +765,24 @@ Item {
             enabled: page.canLaunch && AppCatalog.independentDisplays
             onTriggered: page.launch(true, true)
         }
+        MenuItem {
+            objectName: "appMenuPin"
+            iconName: "pin"
+            text: AppCatalog.currentPinned ? qsTr("Unpin from the casting list")
+                                           : qsTr("Pin to the casting list")
+            enabled: page.canLaunch
+            onTriggered: AppCatalog.togglePinned(page.selected)
+        }
+        MenuItem {
+            objectName: "appMenuLaunchSettings"
+            iconName: "sliders-horizontal"
+            text: page.profileCount >= 0 && AppCatalog.hasProfile(page.selected)
+                  ? qsTr("This app's launch settings… (changed)")
+                  : qsTr("This app's launch settings…")
+            description: qsTr("Size, resolution, bit rate, sound and screen, just for this app")
+            enabled: page.canLaunch && AppCatalog.independentDisplays
+            onTriggered: launchSettings.edit(page.selected)
+        }
         MenuSeparator {
         }
         MenuItem {
@@ -818,6 +839,275 @@ Item {
             text: qsTr("Uninstall…")
             enabled: page.canManage
             onTriggered: page.act("uninstall", false)
+        }
+    }
+
+    // What one app opens with on a display of its own. Every row that reads "Follow the phone"
+    // leaves the phone's own setting alone, so a profile only carries what it wants to differ about.
+    Dialog {
+        id: launchSettings
+
+        property string packageName: ""
+        property int presetIndex: 0
+        property int customWidthValue: 0
+        property int customHeightValue: 0
+        property int customDensityValue: 160
+        property int maxSizeIndex: 0
+        property int maxFpsIndex: 0
+        property int bitrateIndex: 0
+        property int codecIndex: 0
+        property int audioIndex: 0
+        property int audioBitrateIndex: 0
+        property int screenOffIndex: 0
+
+        readonly property var presets: AppCatalog.displayPresets()
+        readonly property var ladder: [0, 720, 1080, 1440, 1638, 2160]
+        readonly property var fpsLadder: [0, 30, 60, 90, 120]
+        readonly property var bitrateLadder: [0, 4000, 8000, 16000, 32000, 50000]
+        readonly property var audioLadder: [0, 64, 128, 192, 256]
+        readonly property var followOrNumber: [qsTr("Follow the phone"), qsTr("H.264"), qsTr("H.265"), qsTr("AV1")]
+        readonly property var triStates: [-1, 1, 0]
+        readonly property bool custom: launchSettings.presetIndex === launchSettings.presets.length
+
+        objectName: "appLaunchSettings"
+        title: qsTr("How %1 opens on a display of its own").arg(AppCatalog.currentApp.label ?? "")
+        acceptText: qsTr("Save")
+        alternativeText: qsTr("Follow the phone")
+        onAccepted: launchSettings.save()
+        onAlternativeChosen: {
+            AppCatalog.clearProfile(launchSettings.packageName)
+            launchSettings.close()
+        }
+
+        function sizeLabels() {
+            let labels = []
+            for (let i = 0; i < presets.length; ++i)
+                labels.push(presets[i].label)
+            labels.push(qsTr("Custom size…"))
+            return labels
+        }
+
+        function numberLabels(values, unit) {
+            let labels = []
+            for (let i = 0; i < values.length; ++i)
+                labels.push(values[i] === 0 ? qsTr("Follow the phone")
+                                            : unit === "" ? String(values[i]) : values[i] + " " + unit)
+            return labels
+        }
+
+        function nearest(values, value) {
+            let best = 0
+            for (let i = 0; i < values.length; ++i) {
+                if (Math.abs(values[i] - value) < Math.abs(values[best] - value))
+                    best = i
+            }
+            return best
+        }
+
+        function edit(packageName: string) {
+            launchSettings.packageName = packageName
+            const values = AppCatalog.profile(packageName)
+            const width = values.width ?? 0
+            const height = values.height ?? 0
+            let preset = presets.length
+            for (let i = 0; i < presets.length; ++i) {
+                if (presets[i].width === width && presets[i].height === height)
+                    preset = i
+            }
+            if (width === 0)
+                preset = 0
+            presetIndex = preset
+            customWidthValue = width
+            customHeightValue = height
+            customDensityValue = (values.density ?? 0) > 0 ? values.density : 160
+            maxSizeIndex = nearest(ladder, values.maxSize ?? 0)
+            maxFpsIndex = nearest(fpsLadder, values.maxFps ?? 0)
+            bitrateIndex = nearest(bitrateLadder, values.bitrateKbps ?? 0)
+            codecIndex = (values.codec ?? -1) + 1
+            audioIndex = (values.audio ?? -1) === -1 ? 0 : (values.audio === 1 ? 1 : 2)
+            audioBitrateIndex = nearest(audioLadder, values.audioBitrateKbps ?? 0)
+            screenOffIndex = (values.screenOff ?? -1) === -1 ? 0 : (values.screenOff === 1 ? 1 : 2)
+            open()
+        }
+
+        function save() {
+            const preset = presets[launchSettings.presetIndex]
+            AppCatalog.setProfile(launchSettings.packageName,
+                                  {width: launchSettings.custom ? launchSettings.customWidthValue
+                                                                : (preset?.width ?? 0),
+                                   height: launchSettings.custom ? launchSettings.customHeightValue
+                                                                 : (preset?.height ?? 0),
+                                   density: launchSettings.custom ? launchSettings.customDensityValue
+                                                                  : (preset?.density ?? 0),
+                                   maxSize: launchSettings.ladder[launchSettings.maxSizeIndex] ?? 0,
+                                   maxFps: launchSettings.fpsLadder[launchSettings.maxFpsIndex] ?? 0,
+                                   bitrateKbps: launchSettings.bitrateLadder[launchSettings.bitrateIndex] ?? 0,
+                                   codec: launchSettings.codecIndex - 1,
+                                   audio: launchSettings.triStates[launchSettings.audioIndex] ?? -1,
+                                   audioBitrateKbps: launchSettings.audioLadder[launchSettings.audioBitrateIndex] ?? 0,
+                                   screenOff: launchSettings.triStates[launchSettings.screenOffIndex] ?? -1})
+        }
+
+        Column {
+            width: parent.width
+            spacing: Theme.space.xs
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("These apply when this app opens on a display of its own; the other apps keep the "
+                           + "phone's settings.")
+                color: Theme.colors.textSecondary
+                font.pixelSize: Theme.type.caption.size
+                wrapMode: Text.Wrap
+                bottomPadding: Theme.space.sm
+            }
+            SettingsRow {
+                width: parent.width
+                title: qsTr("Display size")
+                divider: true
+                Select {
+                    objectName: "launchSettingsSize"
+                    width: Theme.size.numberField * 1.6
+                    model: launchSettings.sizeLabels()
+                    currentIndex: launchSettings.presetIndex
+                    onActivated: index => launchSettings.presetIndex = index
+                }
+            }
+            SettingsRow {
+                visible: launchSettings.custom
+                height: visible ? implicitHeight : 0
+                width: parent.width
+                title: qsTr("Custom size")
+                description: qsTr("Width x height in pixels, and dots per inch")
+                divider: true
+                Row {
+                    spacing: Theme.space.sm
+                    NumberField {
+                        objectName: "launchSettingsWidth"
+                        width: Theme.size.numberField * 0.7
+                        numbers: NumberScale {
+                            minimum: 320
+                            maximum: 8192
+                        }
+                        value: launchSettings.customWidthValue
+                        Accessible.name: qsTr("Display width")
+                        onSubmitted: value => launchSettings.customWidthValue = value
+                    }
+                    NumberField {
+                        objectName: "launchSettingsHeight"
+                        width: Theme.size.numberField * 0.7
+                        numbers: NumberScale {
+                            minimum: 320
+                            maximum: 8192
+                        }
+                        value: launchSettings.customHeightValue
+                        Accessible.name: qsTr("Display height")
+                        onSubmitted: value => launchSettings.customHeightValue = value
+                    }
+                    NumberField {
+                        objectName: "launchSettingsDensity"
+                        width: Theme.size.numberField * 0.7
+                        numbers: NumberScale {
+                            minimum: 72
+                            maximum: 640
+                        }
+                        value: launchSettings.customDensityValue
+                        Accessible.name: qsTr("Display density")
+                        onSubmitted: value => launchSettings.customDensityValue = value
+                    }
+                }
+            }
+            SettingsRow {
+                width: parent.width
+                title: qsTr("Resolution limit")
+                divider: true
+                Select {
+                    objectName: "launchSettingsMaxSize"
+                    width: Theme.size.numberField * 1.6
+                    model: launchSettings.numberLabels(launchSettings.ladder, "px")
+                    currentIndex: launchSettings.maxSizeIndex
+                    onActivated: index => launchSettings.maxSizeIndex = index
+                }
+            }
+            SettingsRow {
+                width: parent.width
+                title: qsTr("Frame rate limit")
+                divider: true
+                Select {
+                    objectName: "launchSettingsMaxFps"
+                    width: Theme.size.numberField * 1.6
+                    model: launchSettings.numberLabels(launchSettings.fpsLadder, "fps")
+                    currentIndex: launchSettings.maxFpsIndex
+                    onActivated: index => launchSettings.maxFpsIndex = index
+                }
+            }
+            SettingsRow {
+                width: parent.width
+                title: qsTr("Bit rate limit")
+                divider: true
+                Select {
+                    objectName: "launchSettingsBitrate"
+                    width: Theme.size.numberField * 1.6
+                    model: {
+                        let labels = launchSettings.numberLabels(launchSettings.bitrateLadder, "")
+                        for (let i = 1; i < labels.length; ++i)
+                            labels[i] = (launchSettings.bitrateLadder[i] / 1000) + qsTr(" Mbps")
+                        return labels
+                    }
+                    currentIndex: launchSettings.bitrateIndex
+                    onActivated: index => launchSettings.bitrateIndex = index
+                }
+            }
+            SettingsRow {
+                width: parent.width
+                title: qsTr("Video codec")
+                divider: true
+                Select {
+                    objectName: "launchSettingsCodec"
+                    width: Theme.size.numberField * 1.6
+                    model: launchSettings.followOrNumber
+                    currentIndex: launchSettings.codecIndex
+                    onActivated: index => launchSettings.codecIndex = index
+                }
+            }
+            SettingsRow {
+                width: parent.width
+                title: qsTr("Sound")
+                divider: true
+                Select {
+                    objectName: "launchSettingsAudio"
+                    width: Theme.size.numberField * 1.6
+                    model: [qsTr("Follow the phone"), qsTr("On"), qsTr("Off")]
+                    currentIndex: launchSettings.audioIndex
+                    onActivated: index => launchSettings.audioIndex = index
+                }
+            }
+            SettingsRow {
+                width: parent.width
+                title: qsTr("Sound bit rate")
+                divider: true
+                Select {
+                    objectName: "launchSettingsAudioBitrate"
+                    width: Theme.size.numberField * 1.6
+                    model: launchSettings.numberLabels(launchSettings.audioLadder, "kbps")
+                    currentIndex: launchSettings.audioBitrateIndex
+                    onActivated: index => launchSettings.audioBitrateIndex = index
+                }
+            }
+            SettingsRow {
+                width: parent.width
+                title: qsTr("Turn the phone's screen off")
+                description: qsTr("While this app is on a display of its own")
+                divider: true
+                Select {
+                    objectName: "launchSettingsScreenOff"
+                    width: Theme.size.numberField * 1.6
+                    model: [qsTr("Follow the phone"), qsTr("On"), qsTr("Off")]
+                    currentIndex: launchSettings.screenOffIndex
+                    onActivated: index => launchSettings.screenOffIndex = index
+                }
+            }
         }
     }
 

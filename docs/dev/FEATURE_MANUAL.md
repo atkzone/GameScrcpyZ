@@ -2837,3 +2837,34 @@ const bool refused = !ok && closedAfterWrite(folder, detail);
 - `AppCatalogTests` 补 QCoreApplication fixture（异步 invokeMethod 需要事件循环）；新增「异步 resolve + 失败不重试」。
 - `gs_app_tests` 全量 1346/1346、49515 断言；`all_qmllint` 0 warning；check_translations / check_source_rules 0。
 - Windows release + CTest 串行 + 出包见本轮交付记录。
+
+## 每应用启动设置 / 版本号每日重置 / 符号包按需
+
+### 一、每应用启动设置（`AppProfile`）
+
+- 存储：`src/app/AppCatalog.h` 的 `struct AppProfile`（width/height/density/maxSize/maxFps/bitrateKbps/
+  codec/audio/audioBitrateKbps/screenOff），`0` 或负数 = 跟随手机设置，只记"想不一样的那几项"。
+  `empty()` 为真即视为没有 profile（`setProfile` 会直接抹掉条目，`clearProfile` 等价）。
+- 落盘：`<data>/app-profiles.json`（`{"version":1,"apps":{"<pkg>":{...}}}`），`QSaveFile` 原子写。
+  `setProfileFile()` 供测试把文件指到临时目录，避免相邻用例互相污染。
+- 生效点：`DeviceManager::openAppDisplay()` —— 显示尺寸覆盖 `showAppDisplay(package, size, density)`，
+  其余逐字段盖在 `settings::Settings effective = m_settings.effective(deviceId)` 上再
+  `controller->start(transport, effective)`。**只对独立显示器生效**：普通"启动"复用主投屏会话，
+  改码率会把正在看的画面一起改掉。
+- 界面：`AppsPage.qml` 的 `launchSettings` 对话框（尺寸/自定义宽高DPI/分辨率/帧率/码率/编码/声音/声音码率/熄屏），
+  右键菜单与工具栏"更多"都能进；`setProfile` 后右键菜单文案靠 `page.profileCount` 跟踪刷新
+  （QML 绑定不跟随 `Q_INVOKABLE` 内部读的属性）。
+- 一律用取值阶梯（720/1080/1440/1638/2160 等）而不是自由数字框：对话框里少一层校验，也少一类
+  "输入非法值默默失败"的入口。
+
+### 二、版本号：当天日期 + 每日重置序号
+
+- 规则：`<上游版本>.Modify<YYMMDD><NN>`，日期 = 打包当天，`NN` 每天从 `01`，同一天再出 `+1`。
+- `tools/bump_version.py` 一处改四处（CMake `GS_PRODUCT_VERSION`、server/companion 的 gradle
+  `versionName`、`Main.java SERVER_VERSION`）；`--show` 只算不写，`--date YYMMDD` 供测试。
+- `versionCode` 不动（安卓重装同一 code 允许覆盖安装），`project VERSION` 只放纯数字上游版本。
+
+### 三、符号包按需
+
+- `tools/package.ps1` 新增 `-Symbols`；`Symbols` 这个变量原本是 PDB 清单，已改名为 `SymbolFiles`，
+  否则和开关同名互相覆盖。默认只出 portable（`-NoSetup` 时不出安装包）。

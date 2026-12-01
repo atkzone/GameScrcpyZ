@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AppCatalog.h"
 #include "CompanionInput.h"
 #include "CompanionLan.h"
 #include "CompanionLink.h"
@@ -269,7 +270,7 @@ public:
     // the PNG bytes, empty when the icon could not be found.
     [[nodiscard]] QByteArray resolveAppIcon(const QString& serial, const QString& package);
     void launchApp(const QString& serial, const QString& package, const QString& label, bool independent,
-                   bool tablet = false);
+                   bool tablet = false, const AppProfile& profile = {});
     Q_INVOKABLE void pushFiles(const QStringList& serials, const QStringList& localPaths,
                                const QString& remoteDir = QStringLiteral("/sdcard/Download"));
     // `installApks` is what the drop prompt answers: a list of APKs can either be copied like any
@@ -740,7 +741,8 @@ private:
     quint64 installOn(const QString& serial, const QString& apkPath);
     quint64 startAppAction(const QString& serial, PackageAction action, const QString& package);
     void finishScreenshot(std::uint32_t requestId, const QImage& image);
-    void openAppDisplay(const Row& phone, const QString& package, const QString& label, bool tablet = false);
+    void openAppDisplay(const Row& phone, const QString& package, const QString& label, bool tablet,
+                        const AppProfile& profile);
     void appDisplayChanged(const QString& key, const session::SessionState& state);
     void appDisplayRefused(const QString& key, protocol::ErrorCode code);
     void endAppDisplay(const QString& key);

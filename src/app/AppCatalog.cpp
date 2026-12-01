@@ -3,9 +3,12 @@
 #include <QClipboard>
 #include <QCollator>
 #include <QCoreApplication>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJSEngine>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSaveFile>
 #include <QUrl>
 #include <QtLogging>
@@ -317,6 +320,10 @@ AppCatalog::AppCatalog(std::filesystem::path iconDirectory, Source source, QObje
     if (s_instance == nullptr) {
         s_instance = this;
     }
+    if (!m_iconDirectory.empty()) {
+        m_profileFile = m_iconDirectory.parent_path() / "app-profiles.json";
+    }
+    loadProfiles();
 }
 
 AppCatalog::~AppCatalog()
@@ -447,7 +454,7 @@ void AppCatalog::launch(const QString& package, bool independent, bool tablet)
     }
     qInfo("starting %s (%s)%s", qUtf8Printable(app->label), qUtf8Printable(package),
           !independent ? "" : tablet ? " on a tablet-sized independent display" : " on an independent display");
-    m_source.launch(m_serial, package, app->label, independent, independent && tablet);
+    m_source.launch(m_serial, package, app->label, independent, independent && tablet, launchProfile(package));
 }
 
 void AppCatalog::copyPackage(const QString& package) const
@@ -694,6 +701,157 @@ void AppCatalog::togglePinned(const QString& package)
         m_source.pin(m_serial, package);
     }
     emit pinnedChanged();
+}
+
+QVariantMap AppCatalog::profile(const QString& package) const
+{
+    const auto found = m_profiles.find(package);
+    const AppProfile p = found == m_profiles.end() ? AppProfile{} : found->second;
+    return QVariantMap{{QStringLiteral("width"), p.width},
+                       {QStringLiteral("height"), p.height},
+                       {QStringLiteral("density"), p.density},
+                       {QStringLiteral("maxSize"), p.maxSize},
+                       {QStringLiteral("maxFps"), p.maxFps},
+                       {QStringLiteral("bitrateKbps"), p.bitrateKbps},
+                       {QStringLiteral("codec"), p.codec},
+                       {QStringLiteral("audio"), p.audio},
+                       {QStringLiteral("audioBitrateKbps"), p.audioBitrateKbps},
+                       {QStringLiteral("screenOff"), p.screenOff}};
+}
+
+AppProfile AppCatalog::launchProfile(const QString& package) const
+{
+    const auto found = m_profiles.find(package);
+    return found == m_profiles.end() ? AppProfile{} : found->second;
+}
+
+bool AppCatalog::hasProfile(const QString& package) const
+{
+    return m_profiles.contains(package);
+}
+
+void AppCatalog::setProfile(const QString& package, const QVariantMap& values)
+{
+    if (package.isEmpty()) {
+        return;
+    }
+    AppProfile p;
+    p.width = std::max(0, values.value(QStringLiteral("width")).toInt());
+    p.height = std::max(0, values.value(QStringLiteral("height")).toInt());
+    p.density = std::max(0, values.value(QStringLiteral("density")).toInt());
+    p.maxSize = std::max(0, values.value(QStringLiteral("maxSize")).toInt());
+    p.maxFps = std::max(0, values.value(QStringLiteral("maxFps")).toInt());
+    p.bitrateKbps = std::max(0, values.value(QStringLiteral("bitrateKbps")).toInt());
+    p.codec = std::clamp(values.value(QStringLiteral("codec"), -1).toInt(), -1, 2);
+    p.audio = std::clamp(values.value(QStringLiteral("audio"), -1).toInt(), -1, 1);
+    p.audioBitrateKbps = std::max(0, values.value(QStringLiteral("audioBitrateKbps")).toInt());
+    p.screenOff = std::clamp(values.value(QStringLiteral("screenOff"), -1).toInt(), -1, 1);
+    // A size only makes sense as a pair; half of one would ask for a display nobody chose.
+    if (p.width <= 0 || p.height <= 0) {
+        p.width = 0;
+        p.height = 0;
+        p.density = 0;
+    }
+    if (p.empty()) {
+        m_profiles.erase(package);
+    } else {
+        m_profiles[package] = p;
+    }
+    saveProfiles();
+    emit profileChanged();
+}
+
+void AppCatalog::clearProfile(const QString& package)
+{
+    if (m_profiles.erase(package) == 0) {
+        return;
+    }
+    saveProfiles();
+    emit profileChanged();
+}
+
+std::filesystem::path AppCatalog::profileFile() const
+{
+    return m_profileFile;
+}
+
+void AppCatalog::setProfileFile(std::filesystem::path file)
+{
+    m_profileFile = std::move(file);
+    m_profiles.clear();
+    loadProfiles();
+    emit profileChanged();
+}
+
+void AppCatalog::loadProfiles()
+{
+    const std::filesystem::path file = profileFile();
+    if (file.empty() || !std::filesystem::exists(file)) {
+        return;
+    }
+    QFile input(QString::fromStdWString(file.wstring()));
+    if (!input.open(QIODevice::ReadOnly)) {
+        return;
+    }
+    const QJsonDocument document = QJsonDocument::fromJson(input.readAll());
+    const QJsonObject root = document.object().value(QStringLiteral("apps")).toObject();
+    for (auto it = root.begin(); it != root.end(); ++it) {
+        const QVariantMap values = it.value().toObject().toVariantMap();
+        AppProfile p;
+        p.width = std::max(0, values.value(QStringLiteral("width")).toInt());
+        p.height = std::max(0, values.value(QStringLiteral("height")).toInt());
+        p.density = std::max(0, values.value(QStringLiteral("density")).toInt());
+        p.maxSize = std::max(0, values.value(QStringLiteral("maxSize")).toInt());
+        p.maxFps = std::max(0, values.value(QStringLiteral("maxFps")).toInt());
+        p.bitrateKbps = std::max(0, values.value(QStringLiteral("bitrateKbps")).toInt());
+        p.codec = std::clamp(values.value(QStringLiteral("codec"), -1).toInt(), -1, 2);
+        p.audio = std::clamp(values.value(QStringLiteral("audio"), -1).toInt(), -1, 1);
+        p.audioBitrateKbps = std::max(0, values.value(QStringLiteral("audioBitrateKbps")).toInt());
+        p.screenOff = std::clamp(values.value(QStringLiteral("screenOff"), -1).toInt(), -1, 1);
+        if (!p.empty()) {
+            m_profiles[it.key()] = p;
+        }
+    }
+}
+
+void AppCatalog::saveProfiles() const
+{
+    const std::filesystem::path file = profileFile();
+    if (file.empty()) {
+        return;
+    }
+    QJsonObject apps;
+    for (const auto& [package, p] : m_profiles) {
+        QJsonObject entry{{QStringLiteral("width"), p.width},       {QStringLiteral("height"), p.height},
+                          {QStringLiteral("density"), p.density},   {QStringLiteral("maxSize"), p.maxSize},
+                          {QStringLiteral("maxFps"), p.maxFps},     {QStringLiteral("bitrateKbps"), p.bitrateKbps},
+                          {QStringLiteral("codec"), p.codec},       {QStringLiteral("audio"), p.audio},
+                          {QStringLiteral("audioBitrateKbps"), p.audioBitrateKbps},
+                          {QStringLiteral("screenOff"), p.screenOff}};
+        apps.insert(package, entry);
+    }
+    std::error_code ignored;
+    std::filesystem::create_directories(file.parent_path(), ignored);
+    QSaveFile output(QString::fromStdWString(file.wstring()));
+    if (!output.open(QIODevice::WriteOnly)) {
+        return;
+    }
+    output.write(QJsonDocument(QJsonObject{{QStringLiteral("version"), kProfilesVersion},
+                                           {QStringLiteral("apps"), apps}})
+                     .toJson(QJsonDocument::Indented));
+    output.commit();
+}
+
+QVariantList AppCatalog::displayPresets() const
+{
+    return {QVariantMap{{QStringLiteral("width"), 0}, {QStringLiteral("height"), 0}, {QStringLiteral("density"), 0},
+                        {QStringLiteral("label"), tr("The phone's own size")}},
+            QVariantMap{{QStringLiteral("width"), 1280}, {QStringLiteral("height"), 800}, {QStringLiteral("density"), 160},
+                        {QStringLiteral("label"), tr("Tablet, 1280 x 800")}},
+            QVariantMap{{QStringLiteral("width"), 1920}, {QStringLiteral("height"), 1200}, {QStringLiteral("density"), 240},
+                        {QStringLiteral("label"), tr("Large tablet, 1920 x 1200")}},
+            QVariantMap{{QStringLiteral("width"), 2560}, {QStringLiteral("height"), 1600}, {QStringLiteral("density"), 320},
+                        {QStringLiteral("label"), tr("Desktop, 2560 x 1600")}}};
 }
 
 void AppCatalog::checkAll()
