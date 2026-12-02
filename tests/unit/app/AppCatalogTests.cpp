@@ -442,6 +442,20 @@ TEST_CASE("pinned apps come back in pin order and pinning asks the source")
     catalog.togglePinned(QStringLiteral("com.notes"));
     CHECK(phone.unpinnedCalls == QStringList{QStringLiteral("com.notes")});
 
+    // The menu asks per app: moving it to another app flips currentPinned and says so, otherwise
+    // every app after the first favourite would keep offering "Remove from favorites".
+    int announced = 0;
+    const QMetaObject::Connection watched =
+        QObject::connect(&catalog, &AppCatalog::pinnedChanged, [&announced] { ++announced; });
+    phone.pinnedPackages = QStringList{QStringLiteral("com.browser")};
+    catalog.setCurrent(QStringLiteral("com.browser"));
+    CHECK(catalog.currentPinned());
+    announced = 0;
+    catalog.setCurrent(QStringLiteral("com.notes"));
+    CHECK_FALSE(catalog.currentPinned());
+    CHECK(announced > 0);
+    QObject::disconnect(watched);
+
     // Dragging a favourite past its neighbour rewrites the row in the order it was let go in.
     phone.pinnedPackages = QStringList{QStringLiteral("com.browser"), QStringLiteral("com.notes")};
     catalog.movePinned(0, 1);

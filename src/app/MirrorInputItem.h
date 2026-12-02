@@ -55,10 +55,14 @@ public:
 
     [[nodiscard]] QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 
+    // The chord whose held button turns a drag into a two-finger pinch, and Qt::NoButton to turn the
+    // gesture off. Ctrl with the left button is what the window sets until the user picks another.
+    void setPinchChord(Qt::MouseButton button, Qt::KeyboardModifiers modifiers);
+
 signals:
     void touched(gs::input::CursorPhase phase, gs::input::Vec2 position);
-    // Two fingers moving apart or together: the pinch that the phone sees as a zoom. Ctrl with the
-    // left button held stands in for the second finger on a mouse.
+    // Two fingers moving apart or together: the pinch that the phone sees as a zoom. The chord above
+    // stands in for the second finger on a mouse.
     void pinched(gs::input::CursorPhase phase, gs::input::Vec2 first, gs::input::Vec2 second);
     void scrolled(gs::input::Vec2 position, int horizontal, int vertical);
     void androidKey(int keycode, int metaState, bool down, int repeat);
@@ -105,6 +109,9 @@ private:
     bool m_typing = false;
     bool m_touching = false;
     bool m_pinching = false;
+    // The button and modifiers that start a pinch; NoButton means the gesture is off.
+    Qt::MouseButton m_pinchButton = Qt::LeftButton;
+    Qt::KeyboardModifiers m_pinchModifiers = Qt::ControlModifier;
     // Where the pinch started, as a normalised point, and how far the fingers were apart.
     input::Vec2 m_pinchCentre;
     double m_pinchSlide = 0;

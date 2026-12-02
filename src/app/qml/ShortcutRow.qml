@@ -18,13 +18,30 @@ Item {
     required property bool custom
     required property bool conflicted
     required property bool bound
+    // A pinch is not a command: nothing fires when it is pressed, the picture reads it while the
+    // button is held. It borrows this row so that it is recorded, shown and reset like the rest.
+    property bool pinch: false
     property bool divider: false
     property bool capturing: false
     property string pending: ""
     property string problem: ""
-    readonly property var taken: pending === "" ? [] : Commands.conflicts(commandId, pending)
-    readonly property bool loose: pending !== "" && Commands.plainKeys(pending)
-    readonly property var shown: pending !== "" ? Commands.keyCapsOf(pending) : keys
+    readonly property var taken: pending === "" || pinch ? [] : Commands.conflicts(commandId, pending)
+    readonly property bool loose: pending !== "" && !pinch && Commands.plainKeys(pending)
+    readonly property var shown: pending !== "" ? (pinch ? Commands.pinchCaps() : Commands.keyCapsOf(pending)) : keys
+
+    function apply(keys: string): bool {
+        if (pinch)
+            return Commands.setPinchChord(keys)
+        Commands.setShortcut(commandId, keys)
+        return true
+    }
+
+    function clear() {
+        if (pinch)
+            Commands.setPinchChord("")
+        else
+            Commands.setShortcut(row.commandId, "")
+    }
     readonly property int inset: Theme.space.lg + Theme.space.xxs
 
     function begin() {
@@ -40,6 +57,15 @@ Item {
     }
 
     function take(keys: string) {
+        if (pinch) {
+            if (!Commands.setPinchChord(keys)) {
+                pending = keys
+                problem = qsTr("A pinch needs a mouse button, on its own or with Ctrl, Alt, Shift or Win.")
+                return
+            }
+            finish()
+            return
+        }
         const reason = Commands.shortcutProblem(keys)
         if (reason !== "") {
             pending = keys
@@ -52,16 +78,20 @@ Item {
             return
         }
         finish()
-        Commands.setShortcut(commandId, keys)
+        apply(keys)
     }
 
     function confirm() {
         const keys = pending
         finish()
-        Commands.setShortcut(commandId, keys)
+        apply(keys)
     }
 
     function restore() {
+        if (pinch) {
+            Commands.resetPinchChord()
+            return
+        }
         if (defaultPortable !== "" && Commands.conflicts(commandId, defaultPortable).length > 0) {
             capturing = true
             pending = defaultPortable
@@ -82,7 +112,7 @@ Item {
         onCancelled: row.finish()
         onCleared: {
             row.finish()
-            Commands.setShortcut(row.commandId, "")
+            row.clear()
         }
         onActiveFocusChanged: {
             if (!activeFocus && row.pending === "")
@@ -114,7 +144,7 @@ Item {
 
             Icon {
                 anchors.verticalCenter: parent.verticalCenter
-                name: Commands.icon(row.commandId)
+                name: row.pinch ? "mouse-pointer-click" : Commands.icon(row.commandId)
                 size: Theme.size.iconSmall
                 color: Theme.colors.textTertiary
             }
@@ -264,7 +294,7 @@ Item {
             toolTip: qsTr("Remove the shortcut")
             Accessible.name: toolTip
             Accessible.description: row.title
-            onClicked: Commands.setShortcut(row.commandId, "")
+            onClicked: row.clear()
         }
 
         Button {

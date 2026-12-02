@@ -1382,6 +1382,25 @@ Item {
                     divider: true
                 }
             }
+
+            ShortcutRow {
+                id: pinchRow
+
+                pinch: true
+                visible: !shortcutCard.device
+                width: parent ? parent.width : implicitWidth
+                commandId: "mirror.pinch"
+                title: qsTr("Simulate a two-finger pinch")
+                // Reading the chord here keeps this row in step when the settings change it.
+                readonly property string chord: Commands.pinchChord
+                keys: chord === "" ? [] : Commands.pinchCaps()
+                defaultText: qsTr("Mouse 1 + Ctrl")
+                defaultPortable: ""
+                // Turned off counts as changed too, so that the reset button stays reachable.
+                custom: chord === "" ? true : Commands.pinchCustomized()
+                conflicted: false
+                bound: keys.length > 0
+            }
         }
     }
 

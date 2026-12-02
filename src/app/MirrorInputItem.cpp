@@ -23,6 +23,9 @@ namespace {
 
 constexpr double kWheelStep = 120.0;
 constexpr double kScrollUnitsPerStep = 256.0;
+// The modifiers a pinch chord is compared against: Ctrl+Shift is not the same chord as Ctrl.
+constexpr Qt::KeyboardModifiers kPinchModifiers =
+    Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier;
 constexpr std::array kKeyButtons{Qt::RightButton, Qt::MiddleButton, Qt::BackButton, Qt::ForwardButton};
 
 std::uint8_t modifierBits(Qt::KeyboardModifiers modifiers) noexcept
@@ -289,7 +292,8 @@ void MirrorInputItem::mousePressEvent(QMouseEvent* event)
     }
     // Ctrl with the left button is the second finger of a pinch: the mouse slides up or down and the
     // fingers move apart or together, which is how a zoom is done without a touch screen.
-    if (button == Qt::LeftButton && event->modifiers().testFlag(Qt::ControlModifier) && !m_touching) {
+    if (m_pinchButton != Qt::NoButton && button == m_pinchButton &&
+        (event->modifiers() & kPinchModifiers) == m_pinchModifiers && !m_touching) {
         const std::optional<input::Vec2> at = normalized(m_content, event->position(), false);
         if (!at) {
             event->ignore();
@@ -387,6 +391,15 @@ std::pair<input::Vec2, input::Vec2> MirrorInputItem::pinchFingers(double slide) 
     const auto clamp01 = [](double value) { return std::clamp(value, 0.0, 1.0); };
     return {input::Vec2{m_pinchCentre.x, clamp01(m_pinchCentre.y - half)},
             input::Vec2{m_pinchCentre.x, clamp01(m_pinchCentre.y + half)}};
+}
+
+void MirrorInputItem::setPinchChord(Qt::MouseButton button, Qt::KeyboardModifiers modifiers)
+{
+    m_pinchButton = button;
+    m_pinchModifiers = button == Qt::NoButton ? Qt::NoModifier : modifiers;
+    if (m_pinching) {
+        cancel();
+    }
 }
 
 bool MirrorInputItem::tryToggleScreen(QPointF position, Qt::KeyboardModifiers modifiers)
@@ -520,8 +533,7 @@ void MirrorInputItem::focusOutEvent(QFocusEvent* event)
     QQuickItem::focusOutEvent(event);
 }
 
-void MirrorInputItem::cancel()
-{
+void MirrorInputItem::cancel(){
     if (std::exchange(m_touching, false)) {
         emit touched(input::CursorPhase::Cancel, input::Vec2{});
     }

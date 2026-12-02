@@ -188,6 +188,10 @@ void Commands::applyUserShortcuts(const ShortcutMap& shortcuts)
     m_user.clear();
     m_kept.clear();
     for (const auto& [id, keys] : shortcuts) {
+        if (id == kPinchShortcut) {
+            m_user.emplace(id, keys);
+            continue;
+        }
         const Command* command = m_table.find(QString::fromStdString(id));
         if (command == nullptr) {
             qInfo("keeping the shortcut for the unknown command %s unused", id.c_str());
@@ -496,6 +500,70 @@ void Commands::resetAllShortcuts()
     m_user.clear();
     rebuildShortcuts();
     storeShortcuts();
+    emit pinchChordChanged();
+}
+
+QString Commands::defaultPinchChord()
+{
+    return u"Mouse:Left:Ctrl:hold"_s;
+}
+
+QString Commands::pinchChord() const
+{
+    const auto found = m_user.find(std::string(kPinchShortcut));
+    return found == m_user.end() ? defaultPinchChord() : QString::fromStdString(found->second);
+}
+
+bool Commands::setPinchChord(const QString& keys)
+{
+    const QString trimmed = keys.trimmed();
+    std::string stored;
+    if (trimmed.isEmpty()) {
+        // An empty chord is how the gesture is turned off; it is not the same as never setting it.
+        stored.clear();
+    } else {
+        const std::optional<Binding> wanted = parseBinding(trimmed);
+        if (!wanted || wanted->kind != BindingKind::Mouse || !bindingAllowed(*wanted)) {
+            return false;
+        }
+        stored = portableBinding(*wanted).toStdString();
+    }
+    const auto found = m_user.find(std::string(kPinchShortcut));
+    if (found != m_user.end() && found->second == stored) {
+        return true;
+    }
+    m_user.insert_or_assign(std::string(kPinchShortcut), stored);
+    storeShortcuts();
+    emit pinchChordChanged();
+    emit shortcutsChanged();
+    return true;
+}
+
+QString Commands::pinchText() const
+{
+    const std::optional<Binding> chord = parseBinding(pinchChord());
+    return chord ? bindingText(*chord) : QString();
+}
+
+QStringList Commands::pinchCaps() const
+{
+    const std::optional<Binding> chord = parseBinding(pinchChord());
+    return chord ? bindingCaps(*chord) : QStringList();
+}
+
+bool Commands::pinchCustomized() const
+{
+    return m_user.contains(std::string(kPinchShortcut));
+}
+
+void Commands::resetPinchChord()
+{
+    if (m_user.erase(std::string(kPinchShortcut)) == 0) {
+        return;
+    }
+    storeShortcuts();
+    emit pinchChordChanged();
+    emit shortcutsChanged();
 }
 
 void Commands::refresh()

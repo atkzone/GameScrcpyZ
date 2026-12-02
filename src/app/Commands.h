@@ -15,6 +15,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class QJSEngine;
@@ -47,6 +48,7 @@ class Commands : public QObject
     QML_SINGLETON
     Q_PROPERTY(QString currentDevice READ currentDevice NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool customized READ customized NOTIFY shortcutsChanged FINAL)
+    Q_PROPERTY(QString pinchChord READ pinchChord NOTIFY pinchChordChanged FINAL)
 
 public:
     static constexpr std::size_t kMaxRecent = 8;
@@ -78,6 +80,18 @@ public:
     // offering the extension menu on the right button: a chord such as Ctrl+right click still leaves
     // the bare click free for the menu, so only a bare binding has to take it away.
     [[nodiscard]] bool usesPlainMouse(Qt::MouseButton button, CommandScope window) const;
+    // The chord whose held button turns a drag into a two-finger pinch. It is not a command: nothing
+    // fires when it is pressed, the picture reads it while the button is down. It lives in the same
+    // store as the shortcuts so that it is listed, recorded and reset next to them, and an empty
+    // chord turns the gesture off.
+    [[nodiscard]] static QString defaultPinchChord();
+    [[nodiscard]] QString pinchChord() const;
+    [[nodiscard]] Q_INVOKABLE QString pinchText() const;
+    [[nodiscard]] Q_INVOKABLE QStringList pinchCaps() const;
+    // Whether the pinch chord was changed from Ctrl with the left button, including turning it off.
+    [[nodiscard]] Q_INVOKABLE bool pinchCustomized() const;
+    Q_INVOKABLE bool setPinchChord(const QString& keys);
+    Q_INVOKABLE void resetPinchChord();
     [[nodiscard]] std::vector<ShortcutInfo> shortcutList() const;
     [[nodiscard]] bool customized() const { return !m_user.empty(); }
 
@@ -111,6 +125,7 @@ public slots:
 signals:
     void stateChanged();
     void shortcutsChanged();
+    void pinchChordChanged();
     void recentChanged();
     void uiRequested(const QString& id, const QString& target);
 
@@ -125,6 +140,9 @@ private:
     void setOverride(const Command& command, const Binding& chord);
     void rebuildShortcuts();
     void storeShortcuts();
+
+    // The pinch chord is stored beside the shortcuts under this name, and is not a command.
+    static constexpr std::string_view kPinchShortcut = "mirror.pinch";
 
     static inline Commands* s_instance = nullptr;
 

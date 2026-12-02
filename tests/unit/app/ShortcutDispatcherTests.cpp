@@ -198,6 +198,31 @@ struct Fixture {
 
 }
 
+TEST_CASE("the pinch chord is kept beside the shortcuts, defaults to Ctrl with the left button and can be turned off")
+{
+    Fixture f;
+    CHECK(f.commands.pinchChord() == QStringLiteral("Mouse:Left:Ctrl:hold"));
+    CHECK_FALSE(f.commands.pinchCustomized());
+    CHECK(f.commands.pinchCaps().contains(QStringLiteral("Ctrl")));
+
+    // A pinch is a button held while the mouse moves, so a key chord is not one.
+    CHECK_FALSE(f.commands.setPinchChord(QStringLiteral("Ctrl+X")));
+    CHECK(f.commands.pinchChord() == QStringLiteral("Mouse:Left:Ctrl:hold"));
+
+    CHECK(f.commands.setPinchChord(QStringLiteral("Mouse:Right:Alt:hold")));
+    CHECK(f.commands.pinchChord() == QStringLiteral("Mouse:Right:Alt:hold"));
+    CHECK(f.commands.pinchCustomized());
+
+    // An empty chord turns the gesture off, which is not the same as never changing it.
+    CHECK(f.commands.setPinchChord(QString()));
+    CHECK(f.commands.pinchCaps().isEmpty());
+    CHECK(f.commands.pinchCustomized());
+
+    f.commands.resetPinchChord();
+    CHECK(f.commands.pinchChord() == QStringLiteral("Mouse:Left:Ctrl:hold"));
+    CHECK_FALSE(f.commands.pinchCustomized());
+}
+
 TEST_CASE("a shortcut runs once and takes its press, repeats and release away from the focused item")
 {
     Fixture fixture;

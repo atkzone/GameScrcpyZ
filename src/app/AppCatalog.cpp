@@ -588,6 +588,10 @@ void AppCatalog::setCurrent(const QString& package)
     if (package != m_current) {
         m_current = package;
         emit currentChanged();
+        // currentPinned asks whether the app the menu belongs to is already in the list, so it stops
+        // being true when the menu moves to another app; a binding that only watched the list would
+        // keep showing "Remove from favorites" for every app after the first one that was added.
+        emit pinnedChanged();
     }
 }
 

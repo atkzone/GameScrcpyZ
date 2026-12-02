@@ -193,6 +193,8 @@ private:
     void centerCursor();
     void reportPhoneCursor();
     void reportPhoneHints();
+    // Hands the picture the chord the settings say turns a drag into a pinch.
+    void applyPinchChord();
     void updateHints();
     void updateCrosshair();
 

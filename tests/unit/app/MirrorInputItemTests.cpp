@@ -216,6 +216,34 @@ TEST_CASE("a pinch stays inside the picture and never starts on the letterbox")
     CHECK(edge.touches.empty());
 }
 
+TEST_CASE("the pinch chord can be another button or turned off, and needs exactly its modifiers")
+{
+    Surface s;
+    s.item->setPinchChord(Qt::RightButton, Qt::AltModifier);
+    QTest::mousePress(&s.window, Qt::RightButton, Qt::AltModifier, QPoint(150, 75));
+    QTest::mouseRelease(&s.window, Qt::RightButton, Qt::AltModifier, QPoint(150, 75));
+    REQUIRE(s.pinches.size() == 2);
+    CHECK(s.pinches[0].phase == CursorPhase::Down);
+    CHECK(s.pinches[1].phase == CursorPhase::Up);
+
+    // The chord it replaced is a plain touch again.
+    QTest::mousePress(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(150, 75));
+    QTest::mouseRelease(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(150, 75));
+    CHECK(s.pinches.size() == 2);
+    CHECK(s.touches.size() == 2);
+
+    // One more modifier is a different chord: Alt+Shift is not Alt.
+    QTest::mousePress(&s.window, Qt::RightButton, Qt::AltModifier | Qt::ShiftModifier, QPoint(150, 75));
+    QTest::mouseRelease(&s.window, Qt::RightButton, Qt::AltModifier | Qt::ShiftModifier, QPoint(150, 75));
+    CHECK(s.pinches.size() == 2);
+
+    // Turned off, the configured chord does nothing either.
+    s.item->setPinchChord(Qt::NoButton, Qt::NoModifier);
+    QTest::mousePress(&s.window, Qt::RightButton, Qt::AltModifier, QPoint(150, 75));
+    QTest::mouseRelease(&s.window, Qt::RightButton, Qt::AltModifier, QPoint(150, 75));
+    CHECK(s.pinches.size() == 2);
+}
+
 TEST_CASE("without Ctrl the left button still drags one finger (INP-002)")
 {
     Surface s;

@@ -78,6 +78,10 @@ MirrorWindow::MirrorWindow(const render::GraphicsDevice& graphics, std::shared_p
     connect(m_pointer, &MirrorInputItem::mouseParked, this, &MirrorWindow::mouseParked);
     connect(m_pointer, &MirrorInputItem::mouseButtonsChanged, this, &MirrorWindow::mouseButtonsChanged);
     connect(m_pointer, &MirrorInputItem::screenToggleWanted, this, &MirrorWindow::screenToggleWanted);
+    applyPinchChord();
+    if (Commands* commands = Commands::instance(); commands != nullptr) {
+        connect(commands, &Commands::pinchChordChanged, this, &MirrorWindow::applyPinchChord);
+    }
     if (lowLatency) {
         QSurfaceFormat unthrottled = requestedFormat();
         unthrottled.setSwapInterval(0);
@@ -289,6 +293,18 @@ void MirrorWindow::reportPhoneHints()
     }
     m_phoneHints = std::move(layout);
     emit phoneHintsChanged(m_phoneHints);
+}
+
+void MirrorWindow::applyPinchChord()
+{
+    const Commands* commands = Commands::instance();
+    const std::optional<Binding> chord =
+        commands == nullptr ? std::nullopt : parseBinding(commands->pinchChord());
+    if (chord && chord->kind == BindingKind::Mouse && chord->button != Qt::NoButton) {
+        m_pointer->setPinchChord(chord->button, chord->modifiers);
+    } else {
+        m_pointer->setPinchChord(Qt::NoButton, Qt::NoModifier);
+    }
 }
 
 void MirrorWindow::followPhoneHints()

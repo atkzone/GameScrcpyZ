@@ -20501,6 +20501,14 @@
         <source>Restore all to the global defaults</source>
         <translation>全部恢复为全局默认</translation>
     </message>
+    <message>
+        <source>Simulate a two-finger pinch</source>
+        <translation>模拟双指缩放</translation>
+    </message>
+    <message>
+        <source>Mouse 1 + Ctrl</source>
+        <translation>鼠标 1 + Ctrl</translation>
+    </message>
     <message numerus="yes">
         <source>%n setting(s) of its own</source>
         <translation>
@@ -20610,6 +20618,10 @@
     <message>
         <source>Press a key or mouse button…</source>
         <translation>按下新的按键或鼠标键…</translation>
+    </message>
+    <message>
+        <source>A pinch needs a mouse button, on its own or with Ctrl, Alt, Shift or Win.</source>
+        <translation>缩放需要一个鼠标键，可单独使用，也可配 Ctrl、Alt、Shift 或 Win。</translation>
     </message>
     <message>
         <source>Esc cancels · Backspace clears</source>
