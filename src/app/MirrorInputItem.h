@@ -44,7 +44,9 @@ public:
     [[nodiscard]] static int mouseButtonBit(Qt::MouseButton button) noexcept;
     // Switches the phone's display if the mode, the place and the cooldown allow it, and says
     // whether it did. Hosts that take the double-click before this item sees it call this themselves.
-    [[nodiscard]] bool tryToggleScreen(QPointF position, Qt::KeyboardModifiers modifiers);
+    // A button that is the pinch chord never toggles: Ctrl with the left button belongs to the zoom.
+    [[nodiscard]] bool tryToggleScreen(QPointF position, Qt::KeyboardModifiers modifiers,
+                                       Qt::MouseButton button = Qt::NoButton);
     void setButtonKeys(std::map<Qt::MouseButton, std::uint32_t> keys);
     [[nodiscard]] std::optional<std::uint32_t> keycodeOf(Qt::MouseButton button) const;
     void setClaimedInputs(std::vector<input::Chord> chords) { m_claimed = std::move(chords); }
@@ -99,9 +101,14 @@ private:
     void releaseKeys();
     void follow(QPointF position);
     [[nodiscard]] bool pressRelative(QMouseEvent* event, bool down);
-    // The two fingers of the pinch, around the point the gesture started at. Half the distance
-    // between them comes from the height the mouse has travelled since the press.
-    [[nodiscard]] std::pair<input::Vec2, input::Vec2> pinchFingers(double slide) const;
+    // The two fingers of a pinch: the mouse is the first one, the second is its reflection through
+    // the centre of the picture, which is what scrcpy does. Moving the mouse in any direction then
+    // changes both the distance and the angle between them, so apps see a zoom and a rotation.
+    [[nodiscard]] static std::pair<input::Vec2, input::Vec2> pinchFingers(input::Vec2 mouse);
+    // Whether this chord is the one that starts a pinch, ignoring the mouse position.
+    [[nodiscard]] bool pinchChord(Qt::MouseButton button, Qt::KeyboardModifiers modifiers) const;
+    // One wheel step: two fingers open or close around the pointer, down, moved and lifted in a row.
+    void stepPinch(input::Vec2 at, bool open);
 
     QRectF m_content;
     QPointF m_lastPress;
@@ -112,9 +119,8 @@ private:
     // The button and modifiers that start a pinch; NoButton means the gesture is off.
     Qt::MouseButton m_pinchButton = Qt::LeftButton;
     Qt::KeyboardModifiers m_pinchModifiers = Qt::ControlModifier;
-    // Where the pinch started, as a normalised point, and how far the fingers were apart.
-    input::Vec2 m_pinchCentre;
-    double m_pinchSlide = 0;
+    // The fingers as they were last sent, so that the lift repeats them exactly.
+    std::pair<input::Vec2, input::Vec2> m_pinchLast;
     bool m_relative = false;
     settings::ScreenToggle m_doubleTap = settings::ScreenToggle::Frame;
     QElapsedTimer m_lastToggle;

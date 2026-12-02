@@ -193,6 +193,26 @@ struct Binding {
 - 长按判定：纯函数，349 ms → click、350/351 ms → hold、位移 5 px → none、阈值夹取 200–1000。
 - 派发：`ShortcutDispatcherTests.cpp` 新增 5 条用例（按下不触发、抬起触发、长按走 hold、位移取消、键位方案优先、模态与缺失修饰的拦截）。
 
+### 5.7 模拟双指缩放（`Ctrl`+拖 / `Ctrl`+滚轮）
+
+**两指几何**：与 scrcpy v1.16（commit `198346d`）一致——鼠标是第一指，第二指是第一指**关于画面中心 `(0.5,0.5)` 的反演点**：`second = (1 − x, 1 − y)`。任意方向移动都会同时改变两指距离与角度，所以缩放和旋转一起出来；旧实现（第二指在按下点上下对称、只读竖直位移）横向拖动完全无响应，已删。
+
+- press：chord 命中且落点在画面内 → `m_pinching = true`，两指由按下点算出，`m_pinchLast` 记住，发 `Down`。
+- move：按 clamp 后的位置重算两指，更新 `m_pinchLast`，发 `Move`；release 再按落点刷新一次后发 `Up`。
+- `cancel()`（失焦、被抢占、chord 改绑）用 `m_pinchLast` 发 `Cancel`，与末次 `Move` 完全一致。
+
+**滚轮步进**：chord **带修饰键**时（`m_pinchModifiers != Qt::NoModifier`），`Ctrl`+滚轮不再转发滚动，而是发一次短捏合：
+
+- 三帧一次事件内顺序发出：`Down → Move → Up`，**不用任何延时**（源码规则 R9 禁止固定延时；协议 `TouchFrame` 无时间戳，服务端按到达顺序逐帧处理）。
+- 中点 = 光标；`base = 0.10`（两指各距指针 0.10 画面）、`step = 0.05`；上滚 `0.10 → 0.15`（放大），下滚反之。
+- 光标到上下边不足 `base + step` 时，把张开方向换成水平轴，避免 clamp 把间距吃掉。
+- 若某 App 忽略零时长手势，降级路径：`Up` 改 `QMetaObject::invokeMethod(..., Qt::QueuedConnection)` 排到下一轮事件循环，仍不行再加一帧 `Move`。
+
+**与双击切屏的冲突**：`Ctrl`+左键被缩放占用后，`ScreenToggle::Ctrl` 档下 `Ctrl`+双击**不再切屏**（`tryToggleScreen` 开头判 `pinchChord(button, modifiers)` 直接返回 false，两处调用点——`MirrorInputItem::mouseDoubleClickEvent`、`GridWindow::routePress`——都传按钮）。想用双击切屏请把档位改成 `Frame`/`Letterbox`。
+
+**测试**（`tests/unit/app/MirrorInputItemTests.cpp`，`gs_mirror_input_tests`，共 9 条）：反演对称、横向/竖直/斜向都改变距离、出画面 clamp、`Up`/`Cancel` 复用末次两指、滚轮上下各三帧、无 chord 仍滚动、无修饰键的 chord 不吃滚轮、chord 命中时双击不切屏、换 chord 后双击照旧。咬合验证：把 `second` 改成竖直对称 → 3 用例 21 断言红；去掉 `stepPinch` 调用 → 1 用例红。
+
+
 ---
 
 ## 6. 模块 M2：熄屏与亮屏

@@ -450,7 +450,7 @@ bool GridWindow::routePress(const QMouseEvent& mouse, bool doubleClick)
                 if (pointer == nullptr || !QRectF(pointer->position(), pointer->size()).contains(mouse.position())) {
                     continue;
                 }
-                if (pointer->tryToggleScreen(mouse.position(), mouse.modifiers())) {
+                if (pointer->tryToggleScreen(mouse.position(), mouse.modifiers(), mouse.button())) {
                     return true;
                 }
                 break;

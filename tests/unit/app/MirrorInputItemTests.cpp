@@ -61,6 +61,7 @@ struct Surface {
     std::vector<QPoint> recenters;
     std::vector<std::size_t> parks;
     std::vector<int> buttons;
+    int toggles = 0;
     QStringList typed;
 
     Surface()
@@ -85,14 +86,15 @@ struct Surface {
         QObject::connect(item, &MirrorInputItem::mouseRecenter, [this](int x, int y) { recenters.emplace_back(x, y); });
         QObject::connect(item, &MirrorInputItem::mouseParked, [this] { parks.push_back(buttons.size()); });
         QObject::connect(item, &MirrorInputItem::mouseButtonsChanged, [this](int held) { buttons.push_back(held); });
+        QObject::connect(item, &MirrorInputItem::screenToggleWanted, [this] { ++toggles; });
         window.show();
         window.requestActivate();
         REQUIRE(QTest::qWaitForWindowActive(&window));
     }
 
-    void wheel(QPointF at, QPoint angle)
+    void wheel(QPointF at, QPoint angle, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
     {
-        QWheelEvent event(at, window.mapToGlobal(at), QPoint(), angle, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase,
+        QWheelEvent event(at, window.mapToGlobal(at), QPoint(), angle, Qt::NoButton, modifiers, Qt::NoScrollPhase,
                           false);
         QCoreApplication::sendEvent(&window, &event);
     }
@@ -160,53 +162,91 @@ TEST_CASE("printable text is typed, other keys become Android keycodes with thei
     CHECK_FALSE(androidKeyOf(Qt::Key_VolumeUp, Qt::NoModifier).has_value());
 }
 
-TEST_CASE("Ctrl with the left button is a pinch: two fingers around the press, apart on the way up")
+TEST_CASE("the second finger is the mouse seen through the centre of the picture")
 {
     Surface s;
+    // The pointer at a quarter of the picture puts the second finger at three quarters, the way
+    // scrcpy does it: a half turn of the picture, not a text-book pinch around the press.
     QTest::mousePress(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(150, 75));
     REQUIRE(s.pinches.size() == 1);
     CHECK(s.pinches[0].phase == CursorPhase::Down);
-    // 0.12 of the picture height either side of the press, so the fingers start 24% apart.
     CHECK(s.pinches[0].first.x == 0.25);
-    CHECK(s.pinches[0].first.y == doctest::Approx(0.13));
-    CHECK(s.pinches[0].second.x == 0.25);
-    CHECK(s.pinches[0].second.y == doctest::Approx(0.37));
+    CHECK(s.pinches[0].first.y == 0.25);
+    CHECK(s.pinches[0].second.x == 0.75);
+    CHECK(s.pinches[0].second.y == 0.75);
     CHECK(s.touches.empty());
 
-    // A fifth of the picture height upwards opens the fingers by a fifth either side.
-    QTest::mouseMove(&s.window, QPoint(150, 15));
+    // Towards the corner the fingers move apart, so the picture zooms in.
+    QTest::mouseMove(&s.window, QPoint(120, 30));
     REQUIRE(s.pinches.size() == 2);
     CHECK(s.pinches[1].phase == CursorPhase::Move);
-    CHECK(s.pinches[1].first.x == 0.25);
-    CHECK(s.pinches[1].first.y == doctest::Approx(0.03));
-    CHECK(s.pinches[1].second.x == 0.25);
-    CHECK(s.pinches[1].second.y == doctest::Approx(0.47));
-    CHECK(s.pinches[1].second.y - s.pinches[1].first.y > s.pinches[0].second.y - s.pinches[0].first.y);
+    CHECK(s.pinches[1].first.x == 0.1);
+    CHECK(s.pinches[1].first.y == 0.1);
+    CHECK(s.pinches[1].second.x == 0.9);
+    CHECK(s.pinches[1].second.y == 0.9);
 
-    QTest::mouseRelease(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(150, 15));
+    // On the centre they meet, so the picture zooms out.
+    QTest::mouseMove(&s.window, QPoint(200, 150));
     REQUIRE(s.pinches.size() == 3);
-    CHECK(s.pinches[2].phase == CursorPhase::Up);
-    CHECK(s.pinches[2].first == s.pinches[1].first);
-    CHECK(s.pinches[2].second == s.pinches[1].second);
+    CHECK(s.pinches[2].first.x == 0.5);
+    CHECK(s.pinches[2].first.y == 0.5);
+    CHECK(s.pinches[2].second.x == 0.5);
+    CHECK(s.pinches[2].second.y == 0.5);
+
+    QTest::mouseRelease(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(200, 150));
+    REQUIRE(s.pinches.size() == 4);
+    CHECK(s.pinches[3].phase == CursorPhase::Up);
+    CHECK(s.pinches[3].first == s.pinches[2].first);
+    CHECK(s.pinches[3].second == s.pinches[2].second);
     CHECK(s.touches.empty());
+}
+
+TEST_CASE("a pinch answers movement in every direction, not only up and down")
+{
+    Surface s;
+    QTest::mousePress(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(200, 150));
+
+    // Straight to the right: the fingers part sideways, which the old vertical-only rule ignored.
+    QTest::mouseMove(&s.window, QPoint(230, 150));
+    REQUIRE(s.pinches.size() == 2);
+    CHECK(s.pinches[1].first.x == doctest::Approx(0.65));
+    CHECK(s.pinches[1].first.y == doctest::Approx(0.5));
+    CHECK(s.pinches[1].second.x == doctest::Approx(0.35));
+    CHECK(s.pinches[1].second.y == doctest::Approx(0.5));
+
+    // Straight up, then diagonally, each turning the line as well as its length.
+    QTest::mouseMove(&s.window, QPoint(200, 120));
+    REQUIRE(s.pinches.size() == 3);
+    CHECK(s.pinches[2].first.y == doctest::Approx(0.4));
+    CHECK(s.pinches[2].second.y == doctest::Approx(0.6));
+
+    QTest::mouseMove(&s.window, QPoint(230, 120));
+    REQUIRE(s.pinches.size() == 4);
+    CHECK(s.pinches[3].first.x == doctest::Approx(0.65));
+    CHECK(s.pinches[3].second.x == doctest::Approx(0.35));
+    CHECK(s.pinches[3].first.x + s.pinches[3].second.x == doctest::Approx(1.0));
+    CHECK(s.pinches[3].first.y + s.pinches[3].second.y == doctest::Approx(1.0));
+    QTest::mouseRelease(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(230, 120));
 }
 
 TEST_CASE("a pinch stays inside the picture and never starts on the letterbox")
 {
     Surface s;
-    // Dragging far up and down clamps the fingers to the edges instead of leaving the picture.
     QTest::mousePress(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(200, 150));
-    QTest::mouseMove(&s.window, QPoint(200, -400));
+    QTest::mouseMove(&s.window, QPoint(600, 900));
     REQUIRE(s.pinches.size() == 2);
-    CHECK(s.pinches[1].first.y == doctest::Approx(0.01));
-    CHECK(s.pinches[1].second.y == doctest::Approx(0.99));
-    // All the way down closes them to the smallest spread the gesture allows, never past it.
-    QTest::mouseMove(&s.window, QPoint(200, 700));
+    CHECK(s.pinches[1].first.x == 1.0);
+    CHECK(s.pinches[1].first.y == 1.0);
+    CHECK(s.pinches[1].second.x == 0.0);
+    CHECK(s.pinches[1].second.y == 0.0);
+
+    QTest::mouseMove(&s.window, QPoint(-200, -300));
     REQUIRE(s.pinches.size() == 3);
-    CHECK(s.pinches[2].first.y == doctest::Approx(0.49));
-    CHECK(s.pinches[2].second.y == doctest::Approx(0.51));
-    QTest::mouseRelease(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(200, 700));
-    CHECK(s.pinches.size() == 4);
+    CHECK(s.pinches[2].first.x == 0.0);
+    CHECK(s.pinches[2].first.y == 0.0);
+    CHECK(s.pinches[2].second.x == 1.0);
+    CHECK(s.pinches[2].second.y == 1.0);
+    QTest::mouseRelease(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(-200, -300));
 
     // A press on the letterbox is not a pinch and not a touch either.
     Surface edge;
@@ -214,6 +254,22 @@ TEST_CASE("a pinch stays inside the picture and never starts on the letterbox")
     QTest::mouseRelease(&edge.window, Qt::LeftButton, Qt::ControlModifier, QPoint(50, 150));
     CHECK(edge.pinches.empty());
     CHECK(edge.touches.empty());
+}
+
+TEST_CASE("a cancelled pinch lifts the fingers it last sent")
+{
+    Surface s;
+    QTest::mousePress(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(150, 75));
+    QTest::mouseMove(&s.window, QPoint(120, 30));
+    REQUIRE(s.pinches.size() == 2);
+    // Turning the gesture off while the button is down lifts both fingers where they were.
+    s.item->setPinchChord(Qt::NoButton, Qt::NoModifier);
+    REQUIRE(s.pinches.size() == 3);
+    CHECK(s.pinches[2].phase == CursorPhase::Cancel);
+    CHECK(s.pinches[2].first == s.pinches[1].first);
+    CHECK(s.pinches[2].second == s.pinches[1].second);
+    QTest::mouseRelease(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(120, 30));
+    CHECK(s.pinches.size() == 3);
 }
 
 TEST_CASE("the pinch chord can be another button or turned off, and needs exactly its modifiers")
@@ -242,6 +298,70 @@ TEST_CASE("the pinch chord can be another button or turned off, and needs exactl
     QTest::mousePress(&s.window, Qt::RightButton, Qt::AltModifier, QPoint(150, 75));
     QTest::mouseRelease(&s.window, Qt::RightButton, Qt::AltModifier, QPoint(150, 75));
     CHECK(s.pinches.size() == 2);
+}
+
+TEST_CASE("a wheel step with the pinch chord opens or closes two fingers at the pointer")
+{
+    Surface s;
+    s.wheel(QPointF(200, 150), QPoint(0, 120), Qt::ControlModifier);
+    REQUIRE(s.pinches.size() == 3);
+    CHECK(s.pinches[0].phase == CursorPhase::Down);
+    CHECK(s.pinches[1].phase == CursorPhase::Move);
+    CHECK(s.pinches[2].phase == CursorPhase::Up);
+    // One tenth of the picture either side of the pointer, opening by half of that.
+    CHECK(s.pinches[0].first.y == doctest::Approx(0.4));
+    CHECK(s.pinches[0].second.y == doctest::Approx(0.6));
+    CHECK(s.pinches[1].first.y == doctest::Approx(0.35));
+    CHECK(s.pinches[1].second.y == doctest::Approx(0.65));
+    CHECK(s.pinches[2].first == s.pinches[1].first);
+    CHECK(s.wheels.empty());
+
+    // Downwards closes them again.
+    Surface down;
+    down.wheel(QPointF(200, 150), QPoint(0, -120), Qt::ControlModifier);
+    REQUIRE(down.pinches.size() == 3);
+    CHECK(down.pinches[0].first.y == doctest::Approx(0.35));
+    CHECK(down.pinches[1].first.y == doctest::Approx(0.4));
+    CHECK(down.wheels.empty());
+}
+
+TEST_CASE("the same wheel without the chord still scrolls the phone")
+{
+    Surface s;
+    s.wheel(QPointF(200, 150), QPoint(0, 120));
+    CHECK(s.pinches.empty());
+    REQUIRE(s.wheels.size() == 1);
+    CHECK(s.wheels[0].vertical == 256);
+
+    // A chord without a modifier leaves every wheel alone, or the wheel would never scroll again.
+    Surface bare;
+    bare.item->setPinchChord(Qt::RightButton, Qt::NoModifier);
+    bare.wheel(QPointF(200, 150), QPoint(0, 120), Qt::AltModifier);
+    CHECK(bare.pinches.empty());
+    CHECK(bare.wheels.size() == 1);
+}
+
+TEST_CASE("the pinch chord owns its button, so a double click no longer switches the screen")
+{
+    Surface s;
+    s.item->setDoubleTapToggle(gs::app::settings::ScreenToggle::Ctrl);
+    QTest::mouseDClick(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(200, 150));
+    CHECK(s.toggles == 0);
+
+    // The plain double click still switches it, which proves the path itself is alive.
+    Surface plain;
+    plain.item->setDoubleTapToggle(gs::app::settings::ScreenToggle::Frame);
+    QTest::mouseDClick(&plain.window, Qt::LeftButton, Qt::NoModifier, QPoint(200, 150));
+    CHECK(plain.toggles == 1);
+}
+
+TEST_CASE("a chord on another button leaves the Ctrl double click alone")
+{
+    Surface s;
+    s.item->setPinchChord(Qt::RightButton, Qt::AltModifier);
+    s.item->setDoubleTapToggle(gs::app::settings::ScreenToggle::Ctrl);
+    QTest::mouseDClick(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(200, 150));
+    CHECK(s.toggles == 1);
 }
 
 TEST_CASE("without Ctrl the left button still drags one finger (INP-002)")
