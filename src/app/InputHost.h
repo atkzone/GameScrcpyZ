@@ -207,6 +207,8 @@ private:
 
     Callbacks m_callbacks;
     std::vector<std::unique_ptr<Lane>> m_lanes;
+    void warnPinch(const char* reason);
+
     Lane* m_target = nullptr;
     std::shared_ptr<const input::Profile> m_profile;
     std::optional<input::Chord> m_lockKey;
@@ -215,9 +217,11 @@ private:
     bool m_peeking = false;
     bool m_relocking = false;
     std::uint8_t m_heldMouse = 0;
-    // How the last pinch went: frames the channel took, and frames it refused.
+    // How the last pinch went: frames the channel took, frames it refused, and whether the reason it
+    // gave up has been said once already.
     int m_pinchSent = 0;
     int m_pinchFailed = 0;
+    bool m_pinchWarned = false;
     std::vector<input::InputSource> m_down;
     std::vector<std::pair<input::InputSource, input::Vec2>> m_pushed;
     input::KeyboardDecoder m_keyboard;

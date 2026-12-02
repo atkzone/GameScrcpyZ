@@ -407,31 +407,41 @@ void InputHost::cursor(input::CursorPhase phase, input::Vec2 position, Microseco
     }
 }
 
+void InputHost::warnPinch(const char* reason)
+{
+    // One line per gesture: a refused frame repeats for every mouse move otherwise.
+    if (m_pinchWarned) {
+        return;
+    }
+    m_pinchWarned = true;
+    qWarning("pinch: %s", reason);
+}
+
 void InputHost::pinch(input::CursorPhase phase, input::Vec2 first, input::Vec2 second, Microseconds now)
 {
     static_cast<void>(now);
     Lane* lane = m_target;
     if (lane == nullptr) {
-        qWarning("pinch: no mirror window is being followed");
+        warnPinch("no mirror window is being followed");
         return;
     }
     if (lane->channel == nullptr) {
-        qWarning("pinch: the channel to the phone is gone");
+        warnPinch("the channel to the phone is gone");
         return;
     }
-    if (!usable(*lane)) {
-        qWarning("pinch: the window is no longer connected to the phone");
-        return;
-    }
+    // No usage test here: that one asks whether the key map is in step with the window, which the
+    // pinch does not care about because it builds its own frames. A chord pressed while a profile
+    // was still loading used to be dropped on every frame for that reason alone.
     const std::optional<InputScreen> screen = lane->channel->screen();
     if (!screen) {
-        qWarning("pinch: the phone has not said which screen to touch");
+        warnPinch("the phone has not said which screen to touch");
         return;
     }
     const bool lifting = phase == input::CursorPhase::Up || phase == input::CursorPhase::Cancel;
     if (phase == input::CursorPhase::Down) {
         m_pinchSent = 0;
         m_pinchFailed = 0;
+        m_pinchWarned = false;
     }
     const protocol::TouchAction action = phase == input::CursorPhase::Down ? protocol::TouchAction::Down
                                           : phase == input::CursorPhase::Move ? protocol::TouchAction::Move
@@ -452,7 +462,7 @@ void InputHost::pinch(input::CursorPhase phase, input::Vec2 first, input::Vec2 s
         ++m_pinchSent;
     } else {
         ++m_pinchFailed;
-        qWarning("pinch: the frame could not be sent to the phone");
+        warnPinch("the frame could not be sent to the phone");
     }
     if (lifting) {
         // One line per gesture: it says whether the phone ever saw the fingers move.
