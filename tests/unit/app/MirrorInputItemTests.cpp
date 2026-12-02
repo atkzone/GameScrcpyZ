@@ -272,6 +272,46 @@ TEST_CASE("a cancelled pinch lifts the fingers it last sent")
     CHECK(s.pinches.size() == 3);
 }
 
+TEST_CASE("a pinch still works when the picture area has not arrived")
+{
+    Surface s;
+    // Some windows never report a picture rectangle; the item itself is then the measurement, so
+    // that the gesture does not silently do nothing.
+    s.item->setContentRect(QRectF());
+    QTest::mousePress(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(200, 150));
+    REQUIRE(s.pinches.size() == 1);
+    CHECK(s.pinches[0].phase == CursorPhase::Down);
+    CHECK(s.pinches[0].first.x == doctest::Approx(0.5));
+    CHECK(s.pinches[0].first.y == doctest::Approx(0.5));
+    CHECK(s.pinches[0].second.x == doctest::Approx(0.5));
+    CHECK(s.pinches[0].second.y == doctest::Approx(0.5));
+
+    QTest::mouseMove(&s.window, QPoint(260, 90));
+    REQUIRE(s.pinches.size() == 2);
+    CHECK(s.pinches[1].first.x == doctest::Approx(0.65));
+    CHECK(s.pinches[1].second.x == doctest::Approx(0.35));
+    QTest::mouseRelease(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(260, 90));
+}
+
+TEST_CASE("a hover move drives a pinch that started, and the same place is only sent once")
+{
+    Surface s;
+    QTest::mousePress(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(200, 150));
+    REQUIRE(s.pinches.size() == 1);
+
+    // A window can stop sending mouse moves while the button is down; the hover still arrives.
+    QHoverEvent hover(QEvent::HoverMove, QPointF(240, 150), QPointF(240, 150), QPointF(200, 150));
+    QCoreApplication::sendEvent(s.item, &hover);
+    REQUIRE(s.pinches.size() == 2);
+    CHECK(s.pinches[1].phase == CursorPhase::Move);
+    CHECK(s.pinches[1].first.x == doctest::Approx(0.7));
+
+    // The very same place again is not a new frame.
+    QCoreApplication::sendEvent(s.item, &hover);
+    CHECK(s.pinches.size() == 2);
+    QTest::mouseRelease(&s.window, Qt::LeftButton, Qt::ControlModifier, QPoint(200, 150));
+}
+
 TEST_CASE("the pinch chord can be another button or turned off, and needs exactly its modifiers")
 {
     Surface s;

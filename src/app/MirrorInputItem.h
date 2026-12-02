@@ -109,6 +109,12 @@ private:
     [[nodiscard]] bool pinchChord(Qt::MouseButton button, Qt::KeyboardModifiers modifiers) const;
     // One wheel step: two fingers open or close around the pointer, down, moved and lifted in a row.
     void stepPinch(input::Vec2 at, bool open);
+    // The rectangle touches are measured in. The video's picture is used when it is known, and the
+    // item itself otherwise, so that a pinch still works if the picture area never arrived.
+    [[nodiscard]] QRectF pictureArea() const;
+    // Sends a pinch move from wherever the pointer is now, once per distinct pair of fingers, so
+    // that the move reaches the phone whether it arrives as a mouse move or as a hover move.
+    void applyPinchMove(QPointF position);
 
     QRectF m_content;
     QPointF m_lastPress;
@@ -121,6 +127,8 @@ private:
     Qt::KeyboardModifiers m_pinchModifiers = Qt::ControlModifier;
     // The fingers as they were last sent, so that the lift repeats them exactly.
     std::pair<input::Vec2, input::Vec2> m_pinchLast;
+    // How many distinct pairs of fingers the gesture has sent, for the log line when it ends.
+    int m_pinchMoves = 0;
     bool m_relative = false;
     settings::ScreenToggle m_doubleTap = settings::ScreenToggle::Frame;
     QElapsedTimer m_lastToggle;

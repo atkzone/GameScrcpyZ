@@ -1,5 +1,7 @@
 #include "MirrorInputItem.h"
 
+#include <QDebug>
+
 #include "ScreenPower.h"
 
 #include <QGuiApplication>
@@ -293,12 +295,13 @@ void MirrorInputItem::mousePressEvent(QMouseEvent* event)
     // Ctrl with the left button is a pinch: the mouse is one finger and its reflection through the
     // centre of the picture is the other, so moving the mouse anywhere scales and turns the content.
     if (!m_touching && pinchChord(button, event->modifiers())) {
-        const std::optional<input::Vec2> at = normalized(m_content, event->position(), false);
+        const std::optional<input::Vec2> at = normalized(pictureArea(), event->position(), false);
         if (!at) {
             event->ignore();
             return;
         }
         m_pinching = true;
+        m_pinchMoves = 0;
         m_pinchLast = pinchFingers(*at);
         m_lastPress = event->position();
         forceActiveFocus(Qt::MouseFocusReason);
@@ -338,10 +341,7 @@ void MirrorInputItem::mouseMoveEvent(QMouseEvent* event)
         return;
     }
     if (m_pinching) {
-        if (const std::optional<input::Vec2> at = normalized(m_content, event->position(), true)) {
-            m_pinchLast = pinchFingers(*at);
-        }
-        emit pinched(input::CursorPhase::Move, m_pinchLast.first, m_pinchLast.second);
+        applyPinchMove(event->position());
         event->accept();
         return;
     }
@@ -363,9 +363,9 @@ void MirrorInputItem::mouseReleaseEvent(QMouseEvent* event)
     }
     if (m_pinching) {
         m_pinching = false;
-        if (const std::optional<input::Vec2> at = normalized(m_content, event->position(), true)) {
-            m_pinchLast = pinchFingers(*at);
-        }
+        applyPinchMove(event->position());
+        qInfo("pinch: %d moves, lifted at %.3f,%.3f and %.3f,%.3f", m_pinchMoves, m_pinchLast.first.x,
+              m_pinchLast.first.y, m_pinchLast.second.x, m_pinchLast.second.y);
         emit pinched(input::CursorPhase::Up, m_pinchLast.first, m_pinchLast.second);
         event->accept();
         return;
@@ -390,6 +390,29 @@ std::pair<input::Vec2, input::Vec2> MirrorInputItem::pinchFingers(input::Vec2 mo
     const auto clamp01 = [](double value) { return std::clamp(value, 0.0, 1.0); };
     return {input::Vec2{clamp01(mouse.x), clamp01(mouse.y)},
             input::Vec2{clamp01(1.0 - mouse.x), clamp01(1.0 - mouse.y)}};
+}
+
+QRectF MirrorInputItem::pictureArea() const
+{
+    if (m_content.width() > 0.0 && m_content.height() > 0.0) {
+        return m_content;
+    }
+    return QRectF(0.0, 0.0, width(), height());
+}
+
+void MirrorInputItem::applyPinchMove(QPointF position)
+{
+    const std::optional<input::Vec2> at = normalized(pictureArea(), position, true);
+    if (!at) {
+        return;
+    }
+    const std::pair<input::Vec2, input::Vec2> fingers = pinchFingers(*at);
+    if (fingers == m_pinchLast) {
+        return;
+    }
+    m_pinchLast = fingers;
+    ++m_pinchMoves;
+    emit pinched(input::CursorPhase::Move, fingers.first, fingers.second);
 }
 
 bool MirrorInputItem::pinchChord(Qt::MouseButton button, Qt::KeyboardModifiers modifiers) const
@@ -475,6 +498,11 @@ void MirrorInputItem::hoverEnterEvent(QHoverEvent* event)
 
 void MirrorInputItem::hoverMoveEvent(QHoverEvent* event)
 {
+    if (m_pinching) {
+        applyPinchMove(event->position());
+        event->accept();
+        return;
+    }
     follow(event->position());
     event->accept();
 }

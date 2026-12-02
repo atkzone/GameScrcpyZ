@@ -298,8 +298,11 @@ void MirrorWindow::reportPhoneHints()
 void MirrorWindow::applyPinchChord()
 {
     const Commands* commands = Commands::instance();
-    const std::optional<Binding> chord =
-        commands == nullptr ? std::nullopt : parseBinding(commands->pinchChord());
+    if (commands == nullptr) {
+        // The gesture keeps whatever it was built with until the settings can be read.
+        return;
+    }
+    const std::optional<Binding> chord = parseBinding(commands->pinchChord());
     if (chord && chord->kind == BindingKind::Mouse && chord->button != Qt::NoButton) {
         m_pointer->setPinchChord(chord->button, chord->modifiers);
     } else {
@@ -1275,6 +1278,11 @@ bool MirrorWindow::event(QEvent* event)
         QMetaObject::invokeMethod(m_overlay.data(), "revealToolbar");
     } else if (type == QEvent::Move) {
         applyPointer();
+    }
+    if (type == QEvent::MouseButtonPress) {
+        // The settings may not have been readable when the window was built, so read the chord
+        // again before the first press: the gesture then always uses the key the user chose.
+        applyPinchChord();
     }
     if (type == QEvent::MouseMove || type == QEvent::MouseButtonPress || type == QEvent::MouseButtonRelease ||
         type == QEvent::MouseButtonDblClick) {
