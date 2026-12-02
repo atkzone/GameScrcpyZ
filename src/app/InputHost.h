@@ -215,6 +215,9 @@ private:
     bool m_peeking = false;
     bool m_relocking = false;
     std::uint8_t m_heldMouse = 0;
+    // How the last pinch went: frames the channel took, and frames it refused.
+    int m_pinchSent = 0;
+    int m_pinchFailed = 0;
     std::vector<input::InputSource> m_down;
     std::vector<std::pair<input::InputSource, input::Vec2>> m_pushed;
     input::KeyboardDecoder m_keyboard;

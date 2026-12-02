@@ -1,5 +1,7 @@
 #include "InputHost.h"
 
+#include <QDebug>
+
 #include <gs/platform/Foreground.h>
 
 #include <algorithm>
@@ -12,6 +14,12 @@ namespace gs::app {
 namespace {
 
 using Values = std::vector<std::pair<std::string, bool>>;
+
+// The pinch keeps two pointer ids of its own, far from the ones the single finger path uses. Sharing
+// them meant that a finger left down by an earlier touch turned the pinch's press into a move of a
+// finger that was already there, and Android dropped the whole gesture.
+constexpr std::uint8_t kPinchFirst = 30;
+constexpr std::uint8_t kPinchSecond = 31;
 
 const input::Profile& noProfile()
 {
@@ -403,14 +411,28 @@ void InputHost::pinch(input::CursorPhase phase, input::Vec2 first, input::Vec2 s
 {
     static_cast<void>(now);
     Lane* lane = m_target;
-    if (lane == nullptr || lane->channel == nullptr || !usable(*lane)) {
+    if (lane == nullptr) {
+        qWarning("pinch: no mirror window is being followed");
+        return;
+    }
+    if (lane->channel == nullptr) {
+        qWarning("pinch: the channel to the phone is gone");
+        return;
+    }
+    if (!usable(*lane)) {
+        qWarning("pinch: the window is no longer connected to the phone");
         return;
     }
     const std::optional<InputScreen> screen = lane->channel->screen();
     if (!screen) {
+        qWarning("pinch: the phone has not said which screen to touch");
         return;
     }
     const bool lifting = phase == input::CursorPhase::Up || phase == input::CursorPhase::Cancel;
+    if (phase == input::CursorPhase::Down) {
+        m_pinchSent = 0;
+        m_pinchFailed = 0;
+    }
     const protocol::TouchAction action = phase == input::CursorPhase::Down ? protocol::TouchAction::Down
                                           : phase == input::CursorPhase::Move ? protocol::TouchAction::Move
                                                                               : protocol::TouchAction::Up;
@@ -424,9 +446,19 @@ void InputHost::pinch(input::CursorPhase phase, input::Vec2 first, input::Vec2 s
                                     .y = input::fixedCoordinate(at.y),
                                     .pressure = lifting ? std::uint16_t{0} : std::uint16_t{0xFFFF}};
     };
-    frame.points.push_back(point(0, first));
-    frame.points.push_back(point(1, second));
-    static_cast<void>(lane->channel->send(frame));
+    frame.points.push_back(point(kPinchFirst, first));
+    frame.points.push_back(point(kPinchSecond, second));
+    if (lane->channel->send(frame)) {
+        ++m_pinchSent;
+    } else {
+        ++m_pinchFailed;
+        qWarning("pinch: the frame could not be sent to the phone");
+    }
+    if (lifting) {
+        // One line per gesture: it says whether the phone ever saw the fingers move.
+        qInfo("pinch: %d frames sent, %d refused, screen %u", m_pinchSent, m_pinchFailed,
+              static_cast<unsigned>(screen->videoSession));
+    }
 }
 
 void InputHost::attach(const std::shared_ptr<ControlChannel>& channel, std::shared_ptr<const input::Profile> profile,

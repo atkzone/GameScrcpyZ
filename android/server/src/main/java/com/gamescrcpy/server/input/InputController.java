@@ -12,6 +12,7 @@ import com.gamescrcpy.protocol.Messages.Key;
 import com.gamescrcpy.protocol.Messages.Scroll;
 import com.gamescrcpy.protocol.Messages.Text;
 import com.gamescrcpy.protocol.Messages.TouchFrame;
+import com.gamescrcpy.server.Log;
 import com.gamescrcpy.server.wrappers.InputInjector;
 import java.util.HashMap;
 import java.util.Map;
@@ -34,6 +35,7 @@ public final class InputController {
     private final MotionEvent.PointerCoords[] scrollCoords = {new MotionEvent.PointerCoords()};
     private final Map<Integer, Long> pressedKeys = new HashMap<>();
     private long backDownTime = -1;
+    private int droppedFrames;
 
     public InputController(InputInjector injector, TextInjector text, Supplier<TouchGeometry> geometry,
                            BooleanSupplier screenOn, int touchLeadMillis) {
@@ -52,7 +54,14 @@ public final class InputController {
     }
 
     public void touch(TouchFrame frame) {
-        final int count = planner.plan(frame, geometry.get(), SystemClock.uptimeMillis());
+        final TouchGeometry current = geometry.get();
+        final int count = planner.plan(frame, current, SystemClock.uptimeMillis());
+        if (count == 0 && ++droppedFrames % 40 == 0) {
+            // Nothing was injected: either the frame is stale or nothing in it moved. Saying which
+            // turns "the pinch does nothing" into a fact instead of a guess.
+            Log.w("touch: a frame of " + frame.points.size() + " points gave nothing, session "
+                    + frame.videoSession + " against " + (current == null ? -1 : current.session()));
+        }
         for (int i = 0; i < count; ++i) {
             injectMotion(planner.event(i));
         }
