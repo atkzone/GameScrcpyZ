@@ -116,6 +116,34 @@ inline constexpr int kMostSyncFilters = 40;
 // The sync folder's own bookkeeping never travels, and neither does its run lock.
 [[nodiscard]] bool syncPathIgnored(const QString& rel);
 
+// One thing inside a folder of a pair, as the picker shows it. `rel` is the path below the pair's
+// root, which is what a rule is made from.
+struct SyncSubentry {
+    QString name;
+    QString rel;
+    bool directory = false;
+    std::int64_t bytes = 0;
+};
+
+// What sits directly inside `rel` below `root`, folders first and then by name, at most `most` of
+// them. A path that climbs out of the root returns nothing: a rule made from it would never match a
+// file, and the picker would be showing folders the pair does not cover. Links are left out because
+// the scan does not follow them either.
+[[nodiscard]] std::vector<SyncSubentry> listSyncSubentries(const std::filesystem::path& root, const QString& rel,
+                                                           std::size_t most);
+
+// The list with one chosen subfolder or file added. A folder brings everything below it, a file only
+// itself. `**` lets everything through, so choosing anything at all replaces it rather than joining
+// it; without that the first pick would change nothing. A list that is already full, or already
+// carries the pattern, comes back unchanged.
+[[nodiscard]] QStringList syncFilterWithPattern(const QStringList& current, const QString& rel, bool directory,
+                                                bool include);
+
+// The list with one pattern taken back off. An "only sync these" list that runs out falls back to
+// `**`, because a pair that syncs nothing is never what somebody meant.
+[[nodiscard]] QStringList syncFilterWithoutPattern(const QStringList& current, const QString& pattern,
+                                                    bool include);
+
 // The knobs that belong to the feature rather than to one pair, and that a user may actually want to
 // change: how much history to keep, how patient to be with a file another program has open, and how
 // long the quarantine keeps what a deletion moved aside. They live in folder-sync.json, beside the

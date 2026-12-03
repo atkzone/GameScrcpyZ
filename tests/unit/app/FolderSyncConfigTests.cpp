@@ -12,6 +12,7 @@
 #include <doctest/doctest.h>
 
 #include <filesystem>
+#include <fstream>
 
 namespace {
 
@@ -749,4 +750,68 @@ TEST_CASE("a copy of a pair keeps its settings and arrives switched off")
     unnamed.name.clear();
     CHECK(copiedSyncPair(unnamed, QStringLiteral("third"), QStringLiteral("(copy)")).name ==
           QStringLiteral("(copy)"));
+}
+
+TEST_CASE("the picker walks a folder without ever leaving it, folders first")
+{
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const std::filesystem::path root(dir.path().toStdString());
+    std::filesystem::create_directories(root / "pics" / "2026");
+    std::filesystem::create_directories(root / "cache");
+    {
+        std::ofstream note(root / "note.txt");
+        note << "x";
+    }
+
+    const std::vector<SyncSubentry> top = listSyncSubentries(root, QString(), 500);
+    REQUIRE(top.size() == 3);
+    CHECK(top[0].name == QStringLiteral("cache"));
+    CHECK(top[0].directory);
+    CHECK(top[1].name == QStringLiteral("pics"));
+    CHECK(top[2].name == QStringLiteral("note.txt"));
+    CHECK_FALSE(top[2].directory);
+    CHECK(top[2].bytes == 1);
+
+    const std::vector<SyncSubentry> pics = listSyncSubentries(root, QStringLiteral("pics"), 500);
+    REQUIRE(pics.size() == 1);
+    CHECK(pics[0].rel == QStringLiteral("pics/2026"));
+
+    // A path that climbs out is refused rather than listed, and so is one that is not there.
+    CHECK(listSyncSubentries(root, QStringLiteral("../.."), 500).empty());
+    CHECK(listSyncSubentries(root, QStringLiteral("pics/../.."), 500).empty());
+    CHECK(listSyncSubentries(root, QStringLiteral("gone"), 500).empty());
+}
+
+TEST_CASE("a chosen folder enters the list as the folder and everything below it")
+{
+    const QStringList everything{kEverythingPattern};
+    // The first real choice replaces `**`, which would otherwise let everything through.
+    CHECK(syncFilterWithPattern(everything, QStringLiteral("pics"), true, true) == QStringList{"pics/**"});
+    CHECK(syncFilterWithPattern(QStringList{"pics/**"}, QStringLiteral("note.txt"), false, true)
+          == QStringList({"pics/**", "note.txt"}));
+    // A file is just itself, and a leading slash is not part of a rule.
+    CHECK(syncFilterWithPattern(QStringList{}, QStringLiteral("/a.txt"), false, false) == QStringList{"a.txt"});
+    // The same choice twice changes nothing, and an empty one is not a rule.
+    CHECK(syncFilterWithPattern(QStringList{"a.txt"}, QStringLiteral("a.txt"), false, false) == QStringList{"a.txt"});
+    CHECK(syncFilterWithPattern(QStringList{"a.txt"}, QString(), false, false) == QStringList{"a.txt"});
+
+    // A full list takes nothing more.
+    QStringList full;
+    for (int index = 0; index < kMostSyncFilters; ++index)
+        full.append(QStringLiteral("f%1").arg(index));
+    CHECK(syncFilterWithPattern(full, QStringLiteral("one-more"), false, false) == full);
+}
+
+TEST_CASE("taking a rule back leaves an only-sync list as everything rather than nothing")
+{
+    CHECK(syncFilterWithoutPattern(QStringList{"pics/**", "a.txt"}, QStringLiteral("a.txt"), false)
+          == QStringList{"pics/**"});
+    // The last one falls back to `**`, because syncing nothing is never what somebody meant.
+    CHECK(syncFilterWithoutPattern(QStringList{"pics/**"}, QStringLiteral("pics/**"), true)
+          == QStringList{kEverythingPattern});
+    // The ignore list may be emptied.
+    CHECK(syncFilterWithoutPattern(QStringList{"*.tmp"}, QStringLiteral("*.tmp"), false).isEmpty());
+    // Removing something that is not there changes nothing.
+    CHECK(syncFilterWithoutPattern(QStringList{"a.txt"}, QStringLiteral("b.txt"), false) == QStringList{"a.txt"});
 }

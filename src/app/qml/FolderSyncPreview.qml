@@ -186,6 +186,32 @@ Item {
             board.toastRequested(qsTr("%n change(s) made; the rest do not apply", "", applied), "info")
     }
 
+    // The choices every picked row can take, in the order the first row offers them. Asking each row
+    // keeps the right-click menu from offering something half the selection cannot do.
+    function selectionChoices() {
+        let common = null
+        for (const rel in board.selected) {
+            const found = board.allItems.find(each => each.rel === rel)
+            if (found === undefined)
+                continue
+            const names = board.optionNames(found)
+            common = common === null ? names : common.filter(one => names.includes(one))
+        }
+        return common === null ? [] : common
+    }
+
+    function copySelectionPaths() {
+        const lines = Object.keys(board.selected).sort()
+        if (lines.length === 0) {
+            board.toastRequested(qsTr("Nothing is selected"), "warn")
+            return
+        }
+        pathClipboard.text = lines.join("\n")
+        pathClipboard.selectAll()
+        pathClipboard.copy()
+        board.toastRequested(qsTr("%n path(s) copied", "", lines.length), "info")
+    }
+
     // Adds every selected row to the pair's "never sync" list: a file by its path below the pair's
     // root, a folder by that path plus `/**`, so the folder and everything under it stay put. Each
     // call re-plans the preview in the background, so the rows disappear from the table on their own.
@@ -642,9 +668,17 @@ Item {
                     // job. Declared first so the controls drawn over it win the click.
                     MouseArea {
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: mouse => {
                             rows.forceActiveFocus()
+                            if (mouse.button === Qt.RightButton) {
+                                // A row outside the selection is taken first, the way a file manager
+                                // does it, so the menu never acts on rows nobody is looking at.
+                                if (!line.picked)
+                                    board.pick(line.modelData, Qt.NoModifier)
+                                rowMenu.popup()
+                                return
+                            }
                             board.pick(line.modelData, mouse.modifiers)
                         }
                     }
@@ -988,5 +1022,56 @@ Item {
             text: qsTr("Never sync the selection")
             onTriggered: board.applyIgnoreToSelection()
         }
+    }
+
+    // What the right mouse button brings up: every choice the picked rows share, then the two things
+    // that are about the rows themselves rather than about a sync.
+    Menu {
+        id: rowMenu
+
+        objectName: "syncRowMenu"
+
+        Instantiator {
+            model: board.selectionChoices()
+            delegate: MenuItem {
+                required property string modelData
+
+                text: board.optionLabel(modelData)
+                onTriggered: board.applyToSelection(modelData)
+            }
+            onObjectAdded: (index, object) => rowMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => rowMenu.removeItem(object)
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            objectName: "syncRowIgnore"
+            text: qsTr("Add to the ignore list")
+            onTriggered: board.applyIgnoreToSelection()
+        }
+
+        MenuItem {
+            text: qsTr("Copy the paths")
+            onTriggered: board.copySelectionPaths()
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            text: qsTr("Select every row")
+            onTriggered: board.selectAllRows()
+        }
+
+        MenuItem {
+            text: qsTr("Clear the selection")
+            onTriggered: board.clearSelection()
+        }
+    }
+
+    TextEdit {
+        id: pathClipboard
+
+        visible: false
     }
 }

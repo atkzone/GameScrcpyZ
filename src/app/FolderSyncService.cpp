@@ -723,6 +723,109 @@ QString FolderSyncService::setPairInclude(const QString& id, const QString& text
     return applyFilters(id, parseSyncIncludeList(text), std::nullopt);
 }
 
+QVariantList FolderSyncService::browsePair(const QString& id, const QString& rel)
+{
+    QString root;
+    {
+        std::lock_guard lock(m_mutex);
+        for (const SyncPair& pair : m_config.pairs) {
+            if (pair.id == id) {
+                root = pair.local;
+                break;
+            }
+        }
+    }
+    if (root.isEmpty()) {
+        return {};
+    }
+    QVariantList out;
+    const std::vector<SyncSubentry> entries = listSyncSubentries(std::filesystem::path(root.toStdString()), rel, 500);
+    out.reserve(static_cast<qsizetype>(entries.size()));
+    for (const SyncSubentry& entry : entries) {
+        QVariantMap one;
+        one.insert(QStringLiteral("name"), entry.name);
+        one.insert(QStringLiteral("rel"), entry.rel);
+        one.insert(QStringLiteral("directory"), entry.directory);
+        one.insert(QStringLiteral("bytes"), static_cast<qint64>(entry.bytes));
+        out.append(one);
+    }
+    return out;
+}
+
+QString FolderSyncService::addInclude(const QString& id, const QString& rel, bool directory)
+{
+    if (rel.trimmed().isEmpty()) {
+        return tr("nothing is chosen");
+    }
+    bool known = false;
+    bool changed = false;
+    bool full = false;
+    {
+        std::lock_guard lock(m_mutex);
+        for (SyncPair& pair : m_config.pairs) {
+            if (pair.id != id) {
+                continue;
+            }
+            known = true;
+            const QStringList next = syncFilterWithPattern(pair.include, rel, directory, true);
+            if (next == pair.include) {
+                // Either the list already carries it, which is not worth a word, or it is full.
+                full = pair.include.size() >= kMostSyncFilters;
+                break;
+            }
+            pair.include = next;
+            changed = true;
+            break;
+        }
+    }
+    if (!known) {
+        return tr("that pair is not in the list");
+    }
+    if (full) {
+        return tr("the list is full");
+    }
+    if (!changed) {
+        return {};
+    }
+    storeConfig();
+    emit pairsChanged();
+    rebuildPreviewIfOpen(id);
+    return {};
+}
+
+QString FolderSyncService::removeFilter(const QString& id, const QString& pattern, bool exclude)
+{
+    bool known = false;
+    bool changed = false;
+    {
+        std::lock_guard lock(m_mutex);
+        for (SyncPair& pair : m_config.pairs) {
+            if (pair.id != id) {
+                continue;
+            }
+            known = true;
+            QStringList& list = exclude ? pair.exclude : pair.include;
+            const QStringList next = syncFilterWithoutPattern(list, pattern, !exclude);
+            if (next == list) {
+                break;
+            }
+            list = next;
+            changed = true;
+            break;
+        }
+    }
+    if (!known) {
+        return tr("that pair is not in the list");
+    }
+    if (!changed) {
+        return {};
+    }
+    storeConfig();
+    emit pairsChanged();
+    rebuildPreviewIfOpen(id);
+    return {};
+}
+
 QString FolderSyncService::addExclude(const QString& id, const QString& rel, bool directory)
 {
     QString pattern = rel;

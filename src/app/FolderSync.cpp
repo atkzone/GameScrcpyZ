@@ -318,6 +318,104 @@ QString syncFilterListText(const QStringList& patterns)
     return patterns.join(u'\n');
 }
 
+std::vector<SyncSubentry> listSyncSubentries(const std::filesystem::path& root, const QString& rel,
+                                             std::size_t most)
+{
+    QString below = rel;
+    while (below.startsWith(u'/')) {
+        below.remove(0, 1);
+    }
+    while (below.endsWith(u'/')) {
+        below.chop(1);
+    }
+    for (const QString& step : below.split(u'/', Qt::SkipEmptyParts)) {
+        if (step == QLatin1String("..") || step == QLatin1String(".")) {
+            return {};
+        }
+    }
+    std::filesystem::path where = root;
+    if (!below.isEmpty()) {
+        where /= std::filesystem::path(below.toStdString());
+    }
+    std::error_code failed;
+    if (!std::filesystem::is_directory(where, failed)) {
+        return {};
+    }
+    std::vector<SyncSubentry> out;
+    std::filesystem::directory_iterator it(where, failed);
+    if (failed) {
+        return out;
+    }
+    for (const std::filesystem::directory_entry& entry : it) {
+        if (out.size() >= most) {
+            break;
+        }
+        const std::filesystem::file_status status = entry.symlink_status(failed);
+        if (failed || std::filesystem::is_symlink(status)) {
+            continue;
+        }
+        const bool directory = std::filesystem::is_directory(status);
+        if (!directory && !std::filesystem::is_regular_file(status)) {
+            continue;
+        }
+        const QString name = QString::fromStdString(entry.path().filename().string());
+        if (name.isEmpty()) {
+            continue;
+        }
+        SyncSubentry one;
+        one.name = name;
+        one.rel = below.isEmpty() ? name : below + u'/' + name;
+        one.directory = directory;
+        one.bytes = directory ? 0 : static_cast<std::int64_t>(std::filesystem::file_size(entry.path(), failed));
+        if (failed) {
+            one.bytes = 0;
+        }
+        out.push_back(std::move(one));
+    }
+    std::sort(out.begin(), out.end(), [](const SyncSubentry& a, const SyncSubentry& b) {
+        if (a.directory != b.directory) {
+            return a.directory;
+        }
+        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+    });
+    return out;
+}
+
+QStringList syncFilterWithPattern(const QStringList& current, const QString& rel, bool directory, bool include)
+{
+    QString pattern = rel;
+    while (pattern.startsWith(u'/')) {
+        pattern.remove(0, 1);
+    }
+    if (pattern.isEmpty() || current.contains(pattern)) {
+        return current;
+    }
+    if (directory && !pattern.endsWith(QLatin1String("/**"))) {
+        pattern += QStringLiteral("/**");
+    }
+    QStringList next = current;
+    if (include && next == QStringList{kEverythingPattern}) {
+        next.clear();
+    }
+    if (next.size() >= kMostSyncFilters) {
+        return current;
+    }
+    next.append(pattern);
+    return next;
+}
+
+QStringList syncFilterWithoutPattern(const QStringList& current, const QString& pattern, bool include)
+{
+    QStringList next = current;
+    if (!next.removeAll(pattern)) {
+        return current;
+    }
+    if (include && next.isEmpty()) {
+        next = QStringList{kEverythingPattern};
+    }
+    return next;
+}
+
 FolderSyncConfig parseFolderSyncConfig(const QByteArray& json, QString* problem)
 {
     const auto fail = [problem](const QString& why) {

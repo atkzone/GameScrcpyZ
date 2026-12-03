@@ -316,6 +316,13 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>%n path(s) copied</source>
+        <translation>
+            <numerusform>%n path copied</numerusform>
+            <numerusform>%n paths copied</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>%n file(s) selected</source>
         <translation>
             <numerusform>%n file selected</numerusform>
@@ -692,6 +699,16 @@
         <translation>
             <numerusform>%n from an installed extension, or import a profile file</numerusform>
             <numerusform>%n from installed extensions, or import a profile file</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SyncFilterPicker</name>
+    <message numerus="yes">
+        <source>%n chosen</source>
+        <translation>
+            <numerusform>%n chosen</numerusform>
+            <numerusform>%n chosen</numerusform>
         </translation>
     </message>
 </context>

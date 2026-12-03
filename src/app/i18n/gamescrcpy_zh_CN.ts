@@ -8039,6 +8039,22 @@
         <translation>这已经超出 %1 秒的容差：两边之间复制过的文件每次运行都会看起来变过，直到把其中一个时间校准。</translation>
     </message>
     <message>
+        <source>Pick…</source>
+        <translation>选择…</translation>
+    </message>
+    <message>
+        <source>Choose subfolders or files instead of typing patterns</source>
+        <translation>直接从文件夹里点选子文件夹或文件，不用自己写规则</translation>
+    </message>
+    <message>
+        <source>Stop only syncing this</source>
+        <translation>不再只同步这一项</translation>
+    </message>
+    <message>
+        <source>Sync this again</source>
+        <translation>恢复同步这一项</translation>
+    </message>
+    <message>
         <source>Up</source>
         <translation>上传</translation>
     </message>
@@ -8362,6 +8378,16 @@
         <translation>复制到手机</translation>
     </message>
     <message>
+        <source>Nothing is selected</source>
+        <translation>没有选中任何行</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n path(s) copied</source>
+        <translation>
+            <numerusform>%n 条路径已复制</numerusform>
+        </translation>
+    </message>
+    <message>
         <source>Nothing is selected to ignore</source>
         <translation>没有选中要忽略的内容</translation>
     </message>
@@ -8430,6 +8456,22 @@
     <message>
         <source>Never sync the selection</source>
         <translation>永不同步选中项</translation>
+    </message>
+    <message>
+        <source>Add to the ignore list</source>
+        <translation>添加到忽略清单</translation>
+    </message>
+    <message>
+        <source>Copy the paths</source>
+        <translation>复制路径</translation>
+    </message>
+    <message>
+        <source>Select every row</source>
+        <translation>全选</translation>
+    </message>
+    <message>
+        <source>Clear the selection</source>
+        <translation>取消选择</translation>
     </message>
     <message>
         <source>Conflict</source>
@@ -20873,6 +20915,47 @@
     </message>
 </context>
 <context>
+    <name>SyncFilterPicker</name>
+    <message>
+        <source>Only sync these</source>
+        <translation>只同步这些</translation>
+    </message>
+    <message>
+        <source>Never sync these</source>
+        <translation>永不同步这些</translation>
+    </message>
+    <message>
+        <source>Add to the list</source>
+        <translation>加入规则清单</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>the whole folder</source>
+        <translation>整个文件夹</translation>
+    </message>
+    <message>
+        <source>Up</source>
+        <translation>上一层</translation>
+    </message>
+    <message>
+        <source>Open this folder</source>
+        <translation>打开此文件夹</translation>
+    </message>
+    <message>
+        <source>Nothing in here</source>
+        <translation>这里是空的</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n chosen</source>
+        <translation>
+            <numerusform>已选 %n 项</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>TaskExampleDialog</name>
     <message>
         <source>The example could not be copied.</source>
@@ -24223,6 +24306,10 @@
     <message>
         <source>nothing is chosen</source>
         <translation>没有选中任何内容</translation>
+    </message>
+    <message>
+        <source>the list is full</source>
+        <translation>规则清单已满</translation>
     </message>
     <message>
         <source>the ignore list is full</source>

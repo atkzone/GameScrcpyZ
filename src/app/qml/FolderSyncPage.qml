@@ -41,6 +41,23 @@ Item {
 
     readonly property string detailSerial: page.pairField(page.detailId, "serial", "")
 
+    // The pair's two rule lists as separate lines, which is what the chips under each field show and
+    // what the picker adds to. `**` means "everything" and is never a rule somebody made, so it is
+    // left out here.
+    function rulesOf(id, exclude) {
+        const text = page.pairField(id, exclude ? "exclude" : "include", "")
+        return text.split(/[\n,;]+/).map(one => one.trim()).filter(one => one !== "" && one !== "**")
+    }
+
+    function dropRule(pattern, exclude) {
+        const left = page.rulesOf(page.detailId, exclude).filter(one => one !== pattern)
+        const problem = exclude
+            ? FolderSync.setPairExclude(page.detailId, left.join("\n"))
+            : FolderSync.setPairInclude(page.detailId, left.join("\n"))
+        if (problem !== "")
+            page.toast(problem, "warn")
+    }
+
     // The clock reading only speaks for the phone it was taken from, so a pair of another phone
     // shows nothing rather than a number about somebody else's device.
     function clockFor(id) {
@@ -795,6 +812,37 @@ Item {
                                 visible: includeField.hovered && !includeField.activeFocus
                             }
                         }
+
+                        Button {
+                            objectName: "syncPairIncludePick"
+                            tone: "ghost"
+                            small: true
+                            iconName: "folder"
+                            text: qsTr("Pick…")
+                            toolTip: qsTr("Choose subfolders or files instead of typing patterns")
+                            onClicked: filterPicker.start(page.detailId, true)
+                        }
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Theme.space.xxs
+                        visible: page.rulesOf(page.detailId, false).length > 0
+
+                        Repeater {
+                            model: page.rulesOf(page.detailId, false)
+
+                            delegate: Button {
+                                required property string modelData
+
+                                tone: "ghost"
+                                small: true
+                                iconName: "x"
+                                text: modelData
+                                toolTip: qsTr("Stop only syncing this")
+                                onClicked: page.dropRule(modelData, false)
+                            }
+                        }
                     }
 
                     // What never travels. The patterns are stored where the scan reads them from, so
@@ -837,6 +885,37 @@ Item {
                                 detail: qsTr("Separate them with commas. *.tmp catches the file "
                                              + "wherever it sits, Cache/ skips a whole folder.")
                                 visible: excludeField.hovered && !excludeField.activeFocus
+                            }
+                        }
+
+                        Button {
+                            objectName: "syncPairExcludePick"
+                            tone: "ghost"
+                            small: true
+                            iconName: "folder"
+                            text: qsTr("Pick…")
+                            toolTip: qsTr("Choose subfolders or files instead of typing patterns")
+                            onClicked: filterPicker.start(page.detailId, false)
+                        }
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Theme.space.xxs
+                        visible: page.rulesOf(page.detailId, true).length > 0
+
+                        Repeater {
+                            model: page.rulesOf(page.detailId, true)
+
+                            delegate: Button {
+                                required property string modelData
+
+                                tone: "ghost"
+                                small: true
+                                iconName: "x"
+                                text: modelData
+                                toolTip: qsTr("Sync this again")
+                                onClicked: page.dropRule(modelData, true)
                             }
                         }
                     }
@@ -1357,5 +1436,9 @@ Item {
         text: page.toastText
         tone: page.toastTone
         iconName: page.toastTone === "ok" ? "circle-check" : "triangle-alert"
+    }
+
+    SyncFilterPicker {
+        id: filterPicker
     }
 }

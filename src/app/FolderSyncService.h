@@ -110,6 +110,21 @@ public:
     // than a blank that could later be mistaken for "nothing".
     Q_INVOKABLE QString setPairInclude(const QString& id, const QString& text);
 
+    // What is inside one folder of the pair's own folder, for the picker that lets somebody point at
+    // a subfolder instead of typing a pattern. `rel` is below the pair's root and empty at the top;
+    // anything that would climb out of the root returns nothing at all. Each entry is a map with
+    // name, rel, directory and bytes, folders first and then by name, 500 at most.
+    Q_INVOKABLE QVariantList browsePair(const QString& id, const QString& rel);
+
+    // Adds one chosen subfolder or file to the "only sync these" list. The list starts as the single
+    // pattern `**`, which lets everything through, so the first real choice replaces it rather than
+    // joining it -- otherwise picking a folder would change nothing.
+    Q_INVOKABLE QString addInclude(const QString& id, const QString& rel, bool directory);
+
+    // Takes one pattern back off either list. An "only sync these" list that runs out falls back to
+    // `**`, because a pair that syncs nothing at all is never what somebody meant.
+    Q_INVOKABLE QString removeFilter(const QString& id, const QString& pattern, bool exclude);
+
     // Where a pair points: its name, both folders and the phone. Everything else about the pair --
     // direction, policies, filters, whether it is switched on -- is left exactly as it was, which is
     // what makes re-pointing a pair cheaper than removing it and adding it again. Moving either folder
