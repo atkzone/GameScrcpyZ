@@ -97,33 +97,28 @@ public:
     // Whether a copy carries the other side's modification time and permissions. Turning it off is
     // what people want on a phone whose clock is wrong, or for a folder a NAS rewrites behind us.
     Q_INVOKABLE void setPairPreserveAttributes(const QString& id, bool on);
-    // The patterns that never travel, as typed: one per line, or separated by commas or semicolons.
-    // Empty when the pair now carries them, otherwise why not -- and `pairs` then shows what was
-    // actually stored, which is what the field is redrawn from.
-    Q_INVOKABLE QString setPairExclude(const QString& id, const QString& text);
-    // Adds one previewed row to the pair's "never sync" list: the row's path below the pair's root
-    // for a file, or that path with `/**` for a folder, so the folder and everything under it stay
-    // put. Empty when the rule was added, otherwise why not.
+    // The rules that keep things behind, one per line in .gitignore syntax. Empty means everything
+    // travels. Empty return when the pair now carries them, otherwise why not -- and `pairs` then
+    // shows what was actually stored, which is what the field is redrawn from.
+    Q_INVOKABLE QString setPairIgnore(const QString& id, const QString& text);
+
+    // Adds one chosen subfolder or file to the ignore list: a folder by `rel/`, which is the folder
+    // and everything under it, and a file by `rel`. Empty when the rule was added, otherwise why not.
     Q_INVOKABLE QString addExclude(const QString& id, const QString& rel, bool directory);
-    // The patterns that may travel; everything else stays put. An empty field means everything
-    // travels and is stored as the single pattern `**`, so a pair always has a readable rule rather
-    // than a blank that could later be mistaken for "nothing".
-    Q_INVOKABLE QString setPairInclude(const QString& id, const QString& text);
+
+    // Adds the rules that keep only the chosen subfolder or file: everything ignored, then the path
+    // and its contents put back. Three lines, because a folder that is ignored cannot be walked into
+    // to find the exception living below it.
+    Q_INVOKABLE QString addInclude(const QString& id, const QString& rel, bool directory);
+
+    // Takes one rule back off. Empty when it was there, otherwise why not.
+    Q_INVOKABLE QString removeIgnore(const QString& id, const QString& line);
 
     // What is inside one folder of the pair's own folder, for the picker that lets somebody point at
-    // a subfolder instead of typing a pattern. `rel` is below the pair's root and empty at the top;
+    // a subfolder instead of typing a rule. `rel` is below the pair's root and empty at the top;
     // anything that would climb out of the root returns nothing at all. Each entry is a map with
     // name, rel, directory and bytes, folders first and then by name, 500 at most.
     Q_INVOKABLE QVariantList browsePair(const QString& id, const QString& rel);
-
-    // Adds one chosen subfolder or file to the "only sync these" list. The list starts as the single
-    // pattern `**`, which lets everything through, so the first real choice replaces it rather than
-    // joining it -- otherwise picking a folder would change nothing.
-    Q_INVOKABLE QString addInclude(const QString& id, const QString& rel, bool directory);
-
-    // Takes one pattern back off either list. An "only sync these" list that runs out falls back to
-    // `**`, because a pair that syncs nothing at all is never what somebody meant.
-    Q_INVOKABLE QString removeFilter(const QString& id, const QString& pattern, bool exclude);
 
     // Where a pair points: its name, both folders and the phone. Everything else about the pair --
     // direction, policies, filters, whether it is switched on -- is left exactly as it was, which is

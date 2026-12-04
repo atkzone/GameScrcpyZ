@@ -147,6 +147,10 @@ QString scopeText(CommandScope scope)
         return u"in the main window"_s;
     case CommandScope::Mirror:
         return u"in a mirror window"_s;
+    case CommandScope::Files:
+        return u"on the files page"_s;
+    case CommandScope::Sync:
+        return u"on the folder sync page"_s;
     case CommandScope::Global:
         break;
     }

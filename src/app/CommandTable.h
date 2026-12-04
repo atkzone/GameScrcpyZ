@@ -10,7 +10,14 @@
 
 namespace gs::app {
 
-enum class CommandScope : std::uint8_t { Global, Hub, Mirror };
+// Where a chord is looked up. One key can mean different things in different modules, so a binding
+// is unique within its scope rather than across the program: Ctrl+F may search the file list and do
+// something else entirely while a phone is mirrored.
+enum class CommandScope : std::uint8_t { Global, Hub, Mirror, Files, Sync };
+
+// The scope a page reports while it is the one being used.
+[[nodiscard]] const char* commandScopeName(CommandScope scope);
+[[nodiscard]] CommandScope commandScopeOf(const QString& name);
 enum class CommandTarget : std::uint8_t { None, Device, Topic };
 
 struct Command {

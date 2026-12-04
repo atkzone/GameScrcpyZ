@@ -8039,22 +8039,6 @@
         <translation>这已经超出 %1 秒的容差：两边之间复制过的文件每次运行都会看起来变过，直到把其中一个时间校准。</translation>
     </message>
     <message>
-        <source>Pick…</source>
-        <translation>选择…</translation>
-    </message>
-    <message>
-        <source>Choose subfolders or files instead of typing patterns</source>
-        <translation>直接从文件夹里点选子文件夹或文件，不用自己写规则</translation>
-    </message>
-    <message>
-        <source>Stop only syncing this</source>
-        <translation>不再只同步这一项</translation>
-    </message>
-    <message>
-        <source>Sync this again</source>
-        <translation>恢复同步这一项</translation>
-    </message>
-    <message>
         <source>Up</source>
         <translation>上传</translation>
     </message>
@@ -8145,6 +8129,34 @@
     <message>
         <source>How much history to keep, how long to wait for a busy file</source>
         <translation>保留多少历史、等占用文件多久</translation>
+    </message>
+    <message>
+        <source>Ignore rules</source>
+        <translation>忽略规则</translation>
+    </message>
+    <message>
+        <source>Leave out…</source>
+        <translation>排除…</translation>
+    </message>
+    <message>
+        <source>Pick subfolders or files that stay where they are</source>
+        <translation>从文件夹里点选不需要同步的子文件夹或文件</translation>
+    </message>
+    <message>
+        <source>Only sync…</source>
+        <translation>只同步…</translation>
+    </message>
+    <message>
+        <source>Pick what should travel; everything else stays</source>
+        <translation>点选需要同步的内容，其余一律留在原处</translation>
+    </message>
+    <message>
+        <source>Nothing is left out</source>
+        <translation>没有排除任何内容</translation>
+    </message>
+    <message>
+        <source>Remove this rule</source>
+        <translation>删除这条规则</translation>
     </message>
     <message>
         <source>Past runs</source>
@@ -8297,38 +8309,6 @@
     <message>
         <source>Newer wins</source>
         <translation>以较新的为准</translation>
-    </message>
-    <message>
-        <source>Only sync</source>
-        <translation>只同步</translation>
-    </message>
-    <message>
-        <source>Everything</source>
-        <translation>全部</translation>
-    </message>
-    <message>
-        <source>Names or patterns that may travel</source>
-        <translation>允许同步的名字或通配符</translation>
-    </message>
-    <message>
-        <source>Leave it empty to sync everything. Separate them with commas. *.jpg catches a file wherever it sits, DCIM/ keeps a whole folder out of the run.</source>
-        <translation>留空表示全部同步，多条用逗号分隔。*.jpg 会匹配任意位置的同名文件，DCIM/ 则让整个文件夹不参与同步。</translation>
-    </message>
-    <message>
-        <source>Never sync</source>
-        <translation>从不同步</translation>
-    </message>
-    <message>
-        <source>*.tmp, Thumbs.db</source>
-        <translation>*.tmp, Thumbs.db</translation>
-    </message>
-    <message>
-        <source>Names or patterns that stay where they are</source>
-        <translation>留在原地的名字或通配符</translation>
-    </message>
-    <message>
-        <source>Separate them with commas. *.tmp catches the file wherever it sits, Cache/ skips a whole folder.</source>
-        <translation>用逗号分隔。*.tmp 会匹配任意位置的同名文件，Cache/ 会跳过整个文件夹。</translation>
     </message>
     <message>
         <source>Removed there</source>
@@ -24302,10 +24282,6 @@
     <message>
         <source>this pair is already set up</source>
         <translation>这一组已经加过了</translation>
-    </message>
-    <message>
-        <source>nothing is chosen</source>
-        <translation>没有选中任何内容</translation>
     </message>
     <message>
         <source>the list is full</source>

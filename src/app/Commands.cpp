@@ -227,6 +227,21 @@ Binding Commands::shortcutBinding(QStringView id) const
     return found != nullptr && found->active ? found->chord : Binding{};
 }
 
+void Commands::setActiveScope(const QString& name)
+{
+    const CommandScope scope = commandScopeOf(name);
+    if (scope == m_activeScope) {
+        return;
+    }
+    m_activeScope = scope;
+    emit activeScopeChanged();
+}
+
+QString Commands::activeScopeName() const
+{
+    return QString::fromLatin1(commandScopeName(m_activeScope));
+}
+
 QString Commands::match(QKeyCombination keys, CommandScope window) const
 {
     if (!bound(keys)) {
@@ -367,6 +382,7 @@ std::vector<ShortcutInfo> Commands::shortcutList() const
         list.push_back({.id = command.id,
                         .title = QCoreApplication::translate("Commands", command.title),
                         .device = command.target == CommandTarget::Device,
+                        .scope = command.scope,
                         .keys = assigned.chord.kind == BindingKind::Key ? assigned.chord.keys : QKeyCombination(),
                         .defaults = command.shortcut,
                         .custom = assigned.user,

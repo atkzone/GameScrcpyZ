@@ -64,4 +64,33 @@ const Command* CommandTable::find(QStringView id) const
     return found == m_commands.end() ? nullptr : &*found;
 }
 
+const char* commandScopeName(CommandScope scope)
+{
+    switch (scope) {
+    case CommandScope::Global: return "global";
+    case CommandScope::Mirror: return "mirror";
+    case CommandScope::Files: return "files";
+    case CommandScope::Sync: return "sync";
+    case CommandScope::Hub: break;
+    }
+    return "hub";
 }
+
+CommandScope commandScopeOf(const QString& name)
+{
+    if (name == QLatin1String("files")) {
+        return CommandScope::Files;
+    }
+    if (name == QLatin1String("sync")) {
+        return CommandScope::Sync;
+    }
+    if (name == QLatin1String("mirror")) {
+        return CommandScope::Mirror;
+    }
+    if (name == QLatin1String("global")) {
+        return CommandScope::Global;
+    }
+    return CommandScope::Hub;
+}
+
+} // namespace gs::app

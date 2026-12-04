@@ -28,7 +28,7 @@ SyncPair samplePair()
     pair.remote = QStringLiteral("/sdcard/DCIM/Screenshots");
     pair.direction = SyncDirection::TwoWay;
     pair.deletePolicy = SyncDeletePolicy::Quarantine;
-    pair.exclude = {QStringLiteral(".thumbnails/**"), QStringLiteral("*.tmp")};
+    pair.ignore = {QStringLiteral(".thumbnails/"), QStringLiteral("*.tmp")};
     pair.lastRunAt = 1764260000;
     return pair;
 }
@@ -64,22 +64,26 @@ TEST_CASE("a pattern with ** crosses folders and one without it does not")
     CHECK_FALSE(syncPatternMatches(QStringLiteral("a.png"), QString()));
 }
 
-TEST_CASE("include comes first, exclude has the last word")
+TEST_CASE("the rules leave a path behind only when the last line that speaks says so")
 {
-    const QStringList all{QStringLiteral("**")};
-    CHECK(syncPathWanted(QStringLiteral("a.png"), all, {}));
-    CHECK(syncPathWanted(QStringLiteral("a.png"), {}, {})); // no include list means everything
+    const auto rules = [](const QStringList& lines) { return parseGitIgnoreRules(lines); };
+    CHECK(syncPathWanted(QStringLiteral("a.png"), rules({}), false)); // nothing left out means everything
 
-    const QStringList include{QStringLiteral("DCIM/**")};
-    CHECK(syncPathWanted(QStringLiteral("DCIM/a.png"), include, {}));
-    CHECK_FALSE(syncPathWanted(QStringLiteral("Music/a.png"), include, {}));
+    const std::vector<GitIgnoreRule> pictures = rules({QStringLiteral("*.tmp")});
+    CHECK_FALSE(syncPathWanted(QStringLiteral("DCIM/a.tmp"), pictures, false));
+    CHECK(syncPathWanted(QStringLiteral("DCIM/a.png"), pictures, false));
 
-    CHECK_FALSE(syncPathWanted(QStringLiteral("DCIM/a.tmp"), include, {QStringLiteral("*.tmp")}));
-    CHECK(syncPathWanted(QStringLiteral("DCIM/a.png"), include, {QStringLiteral("*.tmp")}));
+    // Only DCIM travels: the three lines git needs for that.
+    const std::vector<GitIgnoreRule> onlyDcim =
+        rules({QStringLiteral("/*"), QStringLiteral("!/DCIM"), QStringLiteral("!/DCIM/**")});
+    CHECK(syncPathWanted(QStringLiteral("DCIM/a.png"), onlyDcim, false));
+    CHECK(syncPathWanted(QStringLiteral("DCIM/2026/a.png"), onlyDcim, false));
+    CHECK_FALSE(syncPathWanted(QStringLiteral("Music/a.mp3"), onlyDcim, false));
+    CHECK_FALSE(syncPathWanted(QStringLiteral("Music"), onlyDcim, true));
 
-    // The sync folder's own bookkeeping is refused even when the include list asks for everything.
-    CHECK_FALSE(syncPathWanted(QStringLiteral(".gamescrcpy-sync/trash/20261127/a.png"), all, {}));
-    CHECK_FALSE(syncPathWanted(QStringLiteral("DCIM/.gamescrcpy-sync.lock"), all, {}));
+    // The sync folder's own bookkeeping is refused whatever the rules say.
+    CHECK_FALSE(syncPathWanted(QStringLiteral(".gamescrcpy-sync/trash/20261127/a.png"), rules({}), false));
+    CHECK_FALSE(syncPathWanted(QStringLiteral("DCIM/.gamescrcpy-sync.lock"), rules({}), false));
     CHECK(syncPathIgnored(QStringLiteral("a/.gamescrcpy-sync/b")));
     CHECK_FALSE(syncPathIgnored(QStringLiteral("a/b.png")));
 }
@@ -141,7 +145,7 @@ TEST_CASE("the configuration file survives being written and read")
     CHECK(problem.isEmpty());
     CHECK(back == config);
     CHECK(back.pairs.size() == 1);
-    CHECK(back.pairs.front().exclude == samplePair().exclude);
+    CHECK(back.pairs.front().ignore == samplePair().ignore);
     CHECK(back.pairs.front().lastRunAt == 1764260000);
 }
 
@@ -163,8 +167,7 @@ TEST_CASE("a missing optional key falls back to the documented default")
     CHECK(pair.conflictPolicy == SyncConflictPolicy::KeepBoth);
     CHECK(pair.enabled);
     CHECK(pair.preserveAttributes);
-    CHECK(pair.include == QStringList{QStringLiteral("**")});
-    CHECK(pair.exclude.isEmpty());
+    CHECK(pair.ignore.isEmpty());
     CHECK(pair.lastRunAt == 0);
 }
 
@@ -179,7 +182,7 @@ TEST_CASE("a broken file is refused whole, a broken pair only in part")
     CHECK(problem.contains(QStringLiteral("not a folder sync file")));
 
     problem.clear();
-    const QByteArray newer = R"({"format":"gamescrcpy.folder-sync","version":2,"pairs":[]})";
+    const QByteArray newer = R"({"format":"gamescrcpy.folder-sync","version":3,"pairs":[]})";
     CHECK(parseFolderSyncConfig(newer, &problem).pairs.empty());
     CHECK(problem.contains(QStringLiteral("newer")));
 
@@ -538,73 +541,72 @@ TEST_CASE("the conflict policy of a pair is stored with it")
     CHECK(fallback->pairs.front().conflictPolicy == SyncConflictPolicy::KeepBoth);
 }
 
-TEST_CASE("the filter field is read into the patterns a run will use")
+TEST_CASE("the ignore field is read one rule per line, the way a .gitignore is")
 {
-    // One per line, or several on a line: both are what people paste from a note.
-    CHECK(parseSyncFilterList(QStringLiteral("*.tmp, Thumbs.db"))
-          == QStringList{QStringLiteral("*.tmp"), QStringLiteral("Thumbs.db")});
-    CHECK(parseSyncFilterList(QStringLiteral("*.tmp;Thumbs.db\nCache/"))
-          == QStringList{QStringLiteral("*.tmp"), QStringLiteral("Thumbs.db"), QStringLiteral("Cache/")});
-    // Space is not a separator: a folder may well have one in its name.
-    CHECK(parseSyncFilterList(QStringLiteral("My Folder/**"))
-          == QStringList{QStringLiteral("My Folder/**")});
+    // A comma is part of a file name, not a separator: only the end of a line ends a rule.
+    CHECK(cleanGitIgnoreLines({QStringLiteral("*.tmp, Thumbs.db")})
+          == QStringList{QStringLiteral("*.tmp, Thumbs.db")});
+    CHECK(cleanGitIgnoreLines({QStringLiteral("*.tmp"), QStringLiteral("Cache/")})
+          == QStringList({QStringLiteral("*.tmp"), QStringLiteral("Cache/")}));
+    // Space is not a separator either: a folder may well have one in its name.
+    CHECK(cleanGitIgnoreLines({QStringLiteral("My Folder/")}) == QStringList{QStringLiteral("My Folder/")});
 
-    // Nothing is refused, but nothing is kept twice either, and an empty field means no filters.
-    CHECK(parseSyncFilterList(QString()).isEmpty());
-    CHECK(parseSyncFilterList(QStringLiteral(" , ; \n")).isEmpty());
-    CHECK(parseSyncFilterList(QStringLiteral("*.tmp,*.tmp, *.tmp"))
+    // Notes and blank lines are not rules, and nothing is kept twice.
+    CHECK(cleanGitIgnoreLines({}).isEmpty());
+    CHECK(cleanGitIgnoreLines({QString(), QStringLiteral("   "), QStringLiteral("# a note")}).isEmpty());
+    CHECK(cleanGitIgnoreLines({QStringLiteral("*.tmp"), QStringLiteral("*.tmp")})
           == QStringList{QStringLiteral("*.tmp")});
-    CHECK(parseSyncFilterList(QStringLiteral("  Cache/  ")) == QStringList{QStringLiteral("Cache/")});
+    CHECK(cleanGitIgnoreLines({QStringLiteral("  Cache/  ")}) == QStringList{QStringLiteral("Cache/")});
 
-    // A pattern longer than a file name, and more patterns than anyone would mean, are capped rather
-    // than stored as typed.
-    CHECK(parseSyncFilterList(QString(kMostSyncPattern + 1, u'a')).isEmpty());
+    // A rule longer than a file name, and more rules than anyone would mean, are capped rather than
+    // stored as typed.
+    CHECK(cleanGitIgnoreLines({QString(kMostSyncPattern + 1, u'a')}).isEmpty());
     QStringList many;
     for (int index = 0; index < kMostSyncFilters + 5; ++index) {
         many.append(QStringLiteral("f%1.tmp").arg(index));
     }
-    CHECK(parseSyncFilterList(many.join(QChar(u','))) == many.mid(0, kMostSyncFilters));
+    CHECK(cleanGitIgnoreLines(many) == many.mid(0, kMostSyncFilters));
 
-    // The field shows what was stored, one per line, so a dropped pattern is visible.
-    CHECK(syncFilterListText({QStringLiteral("*.tmp"), QStringLiteral("Cache/")})
-          == QStringLiteral("*.tmp\nCache/"));
-    CHECK(syncFilterListText({}).isEmpty());
+    // The field shows what was stored, one per line, so a dropped rule is visible.
+    const std::vector<GitIgnoreRule> rules = parseGitIgnoreRules(
+        QStringList({QStringLiteral("cache/"), QStringLiteral("!cache/keep.txt"), QStringLiteral("*.tmp")}));
+    CHECK(gitIgnoreText(rules) == QStringLiteral("cache/\n!cache/keep.txt\n*.tmp"));
 }
 
-TEST_CASE("the only-sync field means everything when left empty, and a pair never reads as sync nothing")
+TEST_CASE("an empty rule list means everything travels, and only-this keeps its three lines")
 {
-    // An empty list would be a pair that syncs nothing; the field stores `**` instead, which is what
-    // a fresh pair already carries, so clearing the field returns the pair to where it started.
-    CHECK(parseSyncIncludeList(QString()) == QStringList{kEverythingPattern});
-    CHECK(parseSyncIncludeList(QStringLiteral(" , ; \n")) == QStringList{kEverythingPattern});
-
-    // Everything else is the same reading as the "never sync" field, caps included.
-    CHECK(parseSyncIncludeList(QStringLiteral("DCIM/**, *.jpg"))
-          == QStringList{QStringLiteral("DCIM/**"), QStringLiteral("*.jpg")});
-    CHECK(parseSyncIncludeList(QStringLiteral("  DCIM/**  , DCIM/**"))
-          == QStringList{QStringLiteral("DCIM/**")});
-
-    // `**` and an empty list have to mean the same thing to the scan, or "everything" would depend
-    // on which of the two spellings a pair happened to store.
+    // Nothing left out is the same as a fresh pair: everything travels.
     for (const QString path : {QStringLiteral("a.jpg"), QStringLiteral("DCIM/b.jpg"),
                                QStringLiteral("Music/C/d.flac")}) {
         CAPTURE(path);
-        CHECK(syncPathWanted(path, {kEverythingPattern}, {}) == syncPathWanted(path, {}, {}));
-        CHECK(syncPathWanted(path, {kEverythingPattern}, {}));
+        CHECK(syncPathWanted(path, parseGitIgnoreRules(QString()), false));
+        CHECK(syncPathWanted(path, parseGitIgnoreRules(QString()), true));
     }
 
-    // And a pair carrying specific rules keeps only what they let through.
-    CHECK(syncPathWanted(QStringLiteral("DCIM/a.jpg"), {QStringLiteral("DCIM/**")}, {}));
-    CHECK_FALSE(syncPathWanted(QStringLiteral("Music/a.flac"), {QStringLiteral("DCIM/**")}, {}));
+    // A pair carrying "only DCIM" keeps what the three lines let through and nothing else.
+    const std::vector<GitIgnoreRule> onlyDcim =
+        parseGitIgnoreRules(gitIgnoreOnlyEntry(QStringList{}, QStringLiteral("DCIM"), true));
+    CHECK(syncPathWanted(QStringLiteral("DCIM/a.jpg"), onlyDcim, false));
+    CHECK(syncPathWanted(QStringLiteral("DCIM/2026/b.jpg"), onlyDcim, false));
+    CHECK_FALSE(syncPathWanted(QStringLiteral("Music/a.flac"), onlyDcim, false));
+    CHECK_FALSE(syncPathWanted(QStringLiteral("Music"), onlyDcim, true));
+
+    // And the ignore list still wins over what "only" put back.
+    const std::vector<GitIgnoreRule> withTmp =
+        parseGitIgnoreRules(gitIgnoreOnlyEntry(QStringList{}, QStringLiteral("DCIM"), true)
+                            << QStringLiteral("*.tmp"));
+    CHECK_FALSE(syncPathWanted(QStringLiteral("DCIM/a.tmp"), withTmp, false));
+    CHECK(syncPathWanted(QStringLiteral("DCIM/a.jpg"), withTmp, false));
 }
 
-TEST_CASE("the pair's own include list survives a round trip, and a hand-edited empty one means everything")
+TEST_CASE("the pair's own ignore list survives a round trip")
 {
-    for (const QStringList rules : {QStringList{kEverythingPattern},
-                                    QStringList{QStringLiteral("DCIM/**"), QStringLiteral("*.jpg")}}) {
+    for (const QStringList rules : {QStringList{},
+                                    QStringList{QStringLiteral("/*"), QStringLiteral("!/DCIM"),
+                                                QStringLiteral("!/DCIM/**"), QStringLiteral("*.tmp")}}) {
         CAPTURE(rules.join(QChar(u',')));
         SyncPair pair = samplePair();
-        pair.include = rules;
+        pair.ignore = rules;
 
         const FolderSyncConfig back = parseFolderSyncConfig(
             writeFolderSyncConfig(FolderSyncConfig{{pair}}), nullptr);
@@ -613,29 +615,23 @@ TEST_CASE("the pair's own include list survives a round trip, and a hand-edited 
         CHECK(back.pairs.front() == pair);
     }
 
-    // An include list emptied by hand is read back as everything, which is the reading that cannot
+    // An ignore list emptied by hand means everything travels, which is the reading that cannot
     // silently stop a run from copying anything.
     SyncPair pair = samplePair();
-    pair.include = {};
+    pair.ignore = {};
     const QByteArray json = writeFolderSyncConfig(FolderSyncConfig{{pair}});
     const QJsonArray written = QJsonDocument::fromJson(json)
                                    .object()
                                    .value(QStringLiteral("pairs"))
                                    .toArray();
     REQUIRE(written.size() == 1);
-    CHECK(written.at(0)
-              .toObject()
-              .value(QStringLiteral("filters"))
-              .toObject()
-              .value(QStringLiteral("include"))
-              .toArray()
-              .isEmpty());
+    CHECK(written.at(0).toObject().value(QStringLiteral("filters")).toObject().isEmpty());
     const FolderSyncConfig back = parseFolderSyncConfig(json, nullptr);
     REQUIRE(back.pairs.size() == 1);
-    CHECK(back.pairs.front().include == QStringList{kEverythingPattern});
+    CHECK(back.pairs.front().ignore.isEmpty());
 }
 
-TEST_CASE("the patterns that never travel are stored with the pair, and cleaned on the way in")
+TEST_CASE("the rules that never travel are stored with the pair, and cleaned on the way in")
 {
     FolderSyncConfig config;
     config.pairs.push_back(samplePair());
@@ -643,18 +639,18 @@ TEST_CASE("the patterns that never travel are stored with the pair, and cleaned 
     const std::optional<FolderSyncConfig> back = parseFolderSyncConfig(writeFolderSyncConfig(config), nullptr);
     REQUIRE(back.has_value());
     REQUIRE(back->pairs.size() == 1);
-    CHECK(back->pairs.front().exclude == QStringList{QStringLiteral(".thumbnails/**"), QStringLiteral("*.tmp")});
+    CHECK(back->pairs.front().ignore == QStringList{QStringLiteral(".thumbnails/"), QStringLiteral("*.tmp")});
     CHECK(back->pairs.front() == config.pairs.front());
 
     // A hand-edited file may carry anything; the caps and the trimming hold there too.
     const QByteArray json = writeFolderSyncConfig(config);
     QByteArray edited = json;
-    edited.replace(".thumbnails/**", "  .thumbnails/**   ");
+    edited.replace(".thumbnails/", "  .thumbnails/   ");
     edited.replace("\"*.tmp\"", "\"*.tmp\", \"*.tmp\", \"" + QByteArray(kMostSyncPattern + 1, 'a') + "\", \"\"");
     const std::optional<FolderSyncConfig> cleaned = parseFolderSyncConfig(edited, nullptr);
     REQUIRE(cleaned.has_value());
     REQUIRE(cleaned->pairs.size() == 1);
-    CHECK(cleaned->pairs.front().exclude == QStringList{QStringLiteral(".thumbnails/**"), QStringLiteral("*.tmp")});
+    CHECK(cleaned->pairs.front().ignore == QStringList{QStringLiteral(".thumbnails/"), QStringLiteral("*.tmp")});
 }
 
 TEST_CASE("every deletion policy and the attribute switch survive a round trip")
@@ -724,7 +720,7 @@ TEST_CASE("a copy of a pair keeps its settings and arrives switched off")
     SyncPair pair = samplePair();
     pair.enabled = true;
     pair.direction = SyncDirection::Up;
-    pair.include = QStringList{QStringLiteral("**")};
+    pair.ignore = QStringList{QStringLiteral("cache/")};
     pair.conflictPolicy = SyncConflictPolicy::RemoteWins;
 
     const SyncPair copy = copiedSyncPair(pair, QStringLiteral("second"), QStringLiteral("(copy)"));
@@ -740,8 +736,7 @@ TEST_CASE("a copy of a pair keeps its settings and arrives switched off")
     CHECK(copy.serial == pair.serial);
     CHECK(copy.direction == SyncDirection::Up);
     CHECK(copy.conflictPolicy == SyncConflictPolicy::RemoteWins);
-    CHECK(copy.include == pair.include);
-    CHECK(copy.exclude == pair.exclude);
+    CHECK(copy.ignore == pair.ignore);
     CHECK(copy.deletePolicy == pair.deletePolicy);
     CHECK(copy.preserveAttributes == pair.preserveAttributes);
 
@@ -783,35 +778,85 @@ TEST_CASE("the picker walks a folder without ever leaving it, folders first")
     CHECK(listSyncSubentries(root, QStringLiteral("gone"), 500).empty());
 }
 
-TEST_CASE("a chosen folder enters the list as the folder and everything below it")
+TEST_CASE("a rule keeps a folder and everything under it, and the last line that speaks wins")
 {
-    const QStringList everything{kEverythingPattern};
-    // The first real choice replaces `**`, which would otherwise let everything through.
-    CHECK(syncFilterWithPattern(everything, QStringLiteral("pics"), true, true) == QStringList{"pics/**"});
-    CHECK(syncFilterWithPattern(QStringList{"pics/**"}, QStringLiteral("note.txt"), false, true)
-          == QStringList({"pics/**", "note.txt"}));
-    // A file is just itself, and a leading slash is not part of a rule.
-    CHECK(syncFilterWithPattern(QStringList{}, QStringLiteral("/a.txt"), false, false) == QStringList{"a.txt"});
-    // The same choice twice changes nothing, and an empty one is not a rule.
-    CHECK(syncFilterWithPattern(QStringList{"a.txt"}, QStringLiteral("a.txt"), false, false) == QStringList{"a.txt"});
-    CHECK(syncFilterWithPattern(QStringList{"a.txt"}, QString(), false, false) == QStringList{"a.txt"});
+    const std::vector<GitIgnoreRule> rules = parseGitIgnoreRules(QStringLiteral(
+        "# a note to the reader\n"
+        "*.tmp\n"
+        "build/\n"
+        "!keep.tmp\n"
+        "/top-only.log\n"
+        "docs/**/draft.md\n"));
 
-    // A full list takes nothing more.
-    QStringList full;
-    for (int index = 0; index < kMostSyncFilters; ++index)
-        full.append(QStringLiteral("f%1").arg(index));
-    CHECK(syncFilterWithPattern(full, QStringLiteral("one-more"), false, false) == full);
+    CHECK(gitIgnoreMatches(rules, QStringLiteral("a.tmp"), false));
+    CHECK(gitIgnoreMatches(rules, QStringLiteral("deep/down/a.tmp"), false));
+    // '!' puts one name back, wherever it sits.
+    CHECK_FALSE(gitIgnoreMatches(rules, QStringLiteral("keep.tmp"), false));
+    CHECK_FALSE(gitIgnoreMatches(rules, QStringLiteral("deep/keep.tmp"), false));
+
+    // A folder and everything below it, which is also what lets the scan stop walking there.
+    CHECK(gitIgnoreMatches(rules, QStringLiteral("build"), true));
+    CHECK(gitIgnoreMatches(rules, QStringLiteral("build/out/a.o"), false));
+
+    // A leading '/' pins the rule to the pair's root.
+    CHECK(gitIgnoreMatches(rules, QStringLiteral("top-only.log"), false));
+    CHECK_FALSE(gitIgnoreMatches(rules, QStringLiteral("sub/top-only.log"), false));
+
+    // '**' crosses folders.
+    CHECK(gitIgnoreMatches(rules, QStringLiteral("docs/a/draft.md"), false));
+    CHECK(gitIgnoreMatches(rules, QStringLiteral("docs/a/b/c/draft.md"), false));
+    CHECK_FALSE(gitIgnoreMatches(rules, QStringLiteral("docs/a/b/final.md"), false));
+
+    // Nothing to read means nothing is left behind, and an escaped '#' is a name.
+    CHECK(parseGitIgnoreRules(QString()).empty());
+    CHECK(parseGitIgnoreRules(QStringLiteral("# only a note\n")).empty());
+    CHECK(gitIgnoreMatches(parseGitIgnoreRules(QStringLiteral("\\#hash.txt")), QStringLiteral("#hash.txt"), false));
 }
 
-TEST_CASE("taking a rule back leaves an only-sync list as everything rather than nothing")
+TEST_CASE("choosing a folder leaves it out by its trailing slash, and only-that takes three lines")
 {
-    CHECK(syncFilterWithoutPattern(QStringList{"pics/**", "a.txt"}, QStringLiteral("a.txt"), false)
-          == QStringList{"pics/**"});
-    // The last one falls back to `**`, because syncing nothing is never what somebody meant.
-    CHECK(syncFilterWithoutPattern(QStringList{"pics/**"}, QStringLiteral("pics/**"), true)
-          == QStringList{kEverythingPattern});
-    // The ignore list may be emptied.
-    CHECK(syncFilterWithoutPattern(QStringList{"*.tmp"}, QStringLiteral("*.tmp"), false).isEmpty());
-    // Removing something that is not there changes nothing.
-    CHECK(syncFilterWithoutPattern(QStringList{"a.txt"}, QStringLiteral("b.txt"), false) == QStringList{"a.txt"});
+    CHECK(gitIgnoreWithEntry(QStringList{}, QStringLiteral("pics"), true) == QStringList{"pics/"});
+    CHECK(gitIgnoreWithEntry(QStringList{}, QStringLiteral("note.txt"), false) == QStringList{"note.txt"});
+    // A leading slash is not part of a rule, and the same choice twice is the same rule.
+    CHECK(gitIgnoreWithEntry(QStringList{"note.txt"}, QStringLiteral("/note.txt"), false)
+          == QStringList{"note.txt"});
+
+    // git cannot walk into a folder that is ignored, so "only this one" is everything, then the path
+    // and its contents put back.
+    CHECK(gitIgnoreOnlyEntry(QStringList{}, QStringLiteral("pics"), true)
+          == QStringList({"/*", "!/pics", "!/pics/**"}));
+    CHECK(gitIgnoreOnlyEntry(QStringList{}, QStringLiteral("note.txt"), false)
+          == QStringList({"/*", "!/note.txt"}));
+
+    CHECK(gitIgnoreWithoutEntry(QStringList{"a.tmp", "b.tmp"}, QStringLiteral("a.tmp")) == QStringList{"b.tmp"});
+    CHECK(gitIgnoreWithoutEntry(QStringList{"a.tmp"}, QStringLiteral("gone")).size() == 1);
+}
+
+TEST_CASE("a pair set up before the ignore list keeps leaving the same things behind")
+{
+    const auto configOf = [](const QByteArray& filters) {
+        const QByteArray json = QByteArray(R"({"format":"gamescrcpy.folder-sync","version":1,"pairs":[)")
+            + R"({"id":"p-1","name":"Pics","serial":"R58M","local":"D:/Sync/Pics",)"
+            + R"("remote":"/sdcard/DCIM/Pics","filters":)" + filters + "}]}";
+        QString problem;
+        const FolderSyncConfig config = parseFolderSyncConfig(json, &problem);
+        CHECK(problem.isEmpty());
+        return config;
+    };
+
+    // Everything travelled except the ignore list: it carries over as it was.
+    const FolderSyncConfig plain = configOf(R"({"include":["**"],"exclude":["*.tmp","build/"]})");
+    REQUIRE(plain.pairs.size() == 1);
+    CHECK(plain.pairs.front().ignore == QStringList({"*.tmp", "build/"}));
+
+    // Only two folders travelled: everything is left behind, and those two are put back.
+    const FolderSyncConfig only = configOf(R"({"include":["DCIM/**","notes.txt"],"exclude":["*.tmp"]})");
+    REQUIRE(only.pairs.size() == 1);
+    CHECK(only.pairs.front().ignore
+          == QStringList({"/*", "!/DCIM", "!/DCIM/**", "!/notes.txt", "*.tmp"}));
+
+    // A pair stored by this version reads straight back.
+    const FolderSyncConfig fresh = configOf(R"({"ignore":["cache/","!cache/keep.txt"]})");
+    REQUIRE(fresh.pairs.size() == 1);
+    CHECK(fresh.pairs.front().ignore == QStringList({"cache/", "!cache/keep.txt"}));
 }

@@ -17,7 +17,6 @@ SyncPair pairOf()
 {
     SyncPair pair;
     pair.id = QStringLiteral("p");
-    pair.include = {QStringLiteral("**")};
     return pair;
 }
 
@@ -85,13 +84,13 @@ TEST_CASE("a local walk follows the pair's filters")
     writeFile(folder.filePath(QStringLiteral("Music/b.mp3")), 10);
 
     SyncPair pair = pairOf();
-    pair.exclude = {QStringLiteral("*.tmp")};
+    pair.ignore = {QStringLiteral("*.tmp")};
     const SyncScanResult excluded = scanLocalFolder(std::filesystem::path(folder.path().toStdWString()), pair);
     CHECK(excluded.tree.count(QStringLiteral("DCIM/a.png.tmp")) == 0);
     CHECK(excluded.tree.count(QStringLiteral("DCIM/a.png")) == 1);
 
-    pair.exclude.clear();
-    pair.include = {QStringLiteral("DCIM/**")};
+    // Only DCIM travels: everything left behind, then DCIM put back with its contents.
+    pair.ignore = {QStringLiteral("/*"), QStringLiteral("!/DCIM"), QStringLiteral("!/DCIM/**")};
     const SyncScanResult only = scanLocalFolder(std::filesystem::path(folder.path().toStdWString()), pair);
     CHECK(only.tree.count(QStringLiteral("DCIM/a.png")) == 1);
     CHECK(only.tree.count(QStringLiteral("Music/b.mp3")) == 0);
@@ -132,7 +131,7 @@ TEST_CASE("the phone is walked one listing at a time")
                              listing({{"b.png", fileEntry(20, 200)}, {"c.tmp", fileEntry(1, 1)}}));
 
     SyncPair pair = pairOf();
-    pair.exclude = {QStringLiteral("*.tmp")};
+    pair.ignore = {QStringLiteral("*.tmp")};
     const SyncScanResult result = scanRemoteFolder(
         QStringLiteral("/sdcard/DCIM"), pair,
         [&folders](const QString& folder) {

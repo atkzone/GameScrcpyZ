@@ -395,7 +395,7 @@ TEST_CASE("the delete policy decides how a deletion travels")
 TEST_CASE("filters decide what takes part in a run")
 {
     SyncPair pair = pairOf();
-    pair.exclude = {QStringLiteral("*.tmp")};
+    pair.ignore = {QStringLiteral("*.tmp")};
     const SyncTree empty;
     const SyncTree local{{QStringLiteral("a.png"), file(10, 100)},
                          {QStringLiteral("a.png.tmp"), file(10, 100)},
@@ -405,8 +405,8 @@ TEST_CASE("filters decide what takes part in a run")
     REQUIRE(steps.size() == 1);
     CHECK(steps.front().rel == QStringLiteral("a.png"));
 
-    pair.exclude.clear();
-    pair.include = {QStringLiteral("DCIM/**")};
+    // Only DCIM travels: everything left behind, then DCIM put back with its contents.
+    pair.ignore = {QStringLiteral("/*"), QStringLiteral("!/DCIM"), QStringLiteral("!/DCIM/**")};
     const SyncTree tree{{QStringLiteral("DCIM/a.png"), file(10, 100)},
                         {QStringLiteral("Music/b.mp3"), file(10, 100)}};
     const std::vector<SyncStep> only = planFolderSync(pair, empty, empty, tree, empty);

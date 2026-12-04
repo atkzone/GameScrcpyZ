@@ -41,19 +41,25 @@ Item {
 
     readonly property string detailSerial: page.pairField(page.detailId, "serial", "")
 
-    // The pair's two rule lists as separate lines, which is what the chips under each field show and
-    // what the picker adds to. `**` means "everything" and is never a rule somebody made, so it is
-    // left out here.
-    function rulesOf(id, exclude) {
-        const text = page.pairField(id, exclude ? "exclude" : "include", "")
-        return text.split(/[\n,;]+/).map(one => one.trim()).filter(one => one !== "" && one !== "**")
+    // The rules as separate lines, which is what the chips show and what a click takes back off.
+    // A '#' line is a note to the reader, so it is not something to remove.
+    // Chords are looked up in this page's scope first, so Ctrl+F here need not mean the same as it
+    // does on the files page.
+    onVisibleChanged: Commands.setActiveScope(visible ? "sync" : "hub")
+
+    function ignoreLines(id) {
+        const text = page.pairField(id, "ignore", "")
+        return text.split("\n").map(one => one.trim()).filter(one => one !== "" && !one.startsWith("#"))
     }
 
-    function dropRule(pattern, exclude) {
-        const left = page.rulesOf(page.detailId, exclude).filter(one => one !== pattern)
-        const problem = exclude
-            ? FolderSync.setPairExclude(page.detailId, left.join("\n"))
-            : FolderSync.setPairInclude(page.detailId, left.join("\n"))
+    function commitIgnore(text) {
+        const problem = FolderSync.setPairIgnore(page.detailId, text)
+        if (problem !== "")
+            page.toast(problem, "warn")
+    }
+
+    function dropRule(line) {
+        const problem = FolderSync.removeIgnore(page.detailId, line)
         if (problem !== "")
             page.toast(problem, "warn")
     }
@@ -773,6 +779,9 @@ Item {
                     // What only travels. An empty field means everything does, which is what a fresh
                     // pair stores as `**`; the field is redrawn from what was stored, so a pattern the
                     // parser dropped becomes visible instead of silently vanishing.
+                    // One list, in the syntax of a .gitignore: what stays behind. The two fields it
+                    // replaces could only say the same thing twice, and neither could be filled in
+                    // by pointing at a folder.
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Theme.space.sm
@@ -781,131 +790,80 @@ Item {
                         Text {
                             Layout.minimumWidth: 0
                             textFormat: Text.PlainText
-                            text: qsTr("Only sync")
+                            text: qsTr("Ignore rules")
                             color: Theme.colors.textTertiary
                             font.pixelSize: Theme.type.micro.size
                             elide: Text.ElideRight
                         }
 
-                        TextField {
-                            id: includeField
-
-                            objectName: "syncPairInclude"
-                            Layout.fillWidth: true
-                            dense: true
-                            selectByMouse: true
-                            placeholderText: qsTr("Everything")
-                            text: page.pairField(page.detailId, "include", "")
-                            onEditingFinished: {
-                                const problem = FolderSync.setPairInclude(page.detailId, includeField.text)
-                                if (problem !== "")
-                                    page.toast(problem, "warn")
-                                includeField.text = Qt.binding(
-                                    () => page.pairField(page.detailId, "include", ""))
-                            }
-
-                            Tooltip {
-                                text: qsTr("Names or patterns that may travel")
-                                detail: qsTr("Leave it empty to sync everything. Separate them with "
-                                             + "commas. *.jpg catches a file wherever it sits, "
-                                             + "DCIM/ keeps a whole folder out of the run.")
-                                visible: includeField.hovered && !includeField.activeFocus
-                            }
+                        Button {
+                            objectName: "syncPairIgnoreLeaveOut"
+                            tone: "ghost"
+                            small: true
+                            iconName: "minus"
+                            text: qsTr("Leave out…")
+                            toolTip: qsTr("Pick subfolders or files that stay where they are")
+                            onClicked: filterPicker.start(page.detailId, false)
                         }
 
                         Button {
-                            objectName: "syncPairIncludePick"
+                            objectName: "syncPairIgnoreOnly"
                             tone: "ghost"
                             small: true
-                            iconName: "folder"
-                            text: qsTr("Pick…")
-                            toolTip: qsTr("Choose subfolders or files instead of typing patterns")
+                            iconName: "check"
+                            text: qsTr("Only sync…")
+                            toolTip: qsTr("Pick what should travel; everything else stays")
                             onClicked: filterPicker.start(page.detailId, true)
                         }
                     }
 
-                    Flow {
+                    // The rules as lines, because that is what a .gitignore is: one per line, '#' for a
+                    // note, '!' to put something back, a trailing '/' for a folder.
+                    Rectangle {
                         Layout.fillWidth: true
-                        spacing: Theme.space.xxs
-                        visible: page.rulesOf(page.detailId, false).length > 0
+                        Layout.preferredHeight: Theme.size.control * 3
+                        radius: Theme.radius.sm
+                        color: Theme.colors.bgSunken
+                        border.width: Theme.size.stroke
+                        border.color: ignoreEdit.activeFocus ? Theme.colors.accentLine : Theme.colors.strokeSubtle
 
-                        Repeater {
-                            model: page.rulesOf(page.detailId, false)
+                        TextEdit {
+                            id: ignoreEdit
 
-                            delegate: Button {
-                                required property string modelData
-
-                                tone: "ghost"
-                                small: true
-                                iconName: "x"
-                                text: modelData
-                                toolTip: qsTr("Stop only syncing this")
-                                onClicked: page.dropRule(modelData, false)
+                            objectName: "syncPairIgnore"
+                            anchors.fill: parent
+                            anchors.margins: Theme.space.sm
+                            textFormat: TextEdit.PlainText
+                            color: Theme.colors.textPrimary
+                            font.pixelSize: Theme.type.mono.size
+                            wrapMode: TextEdit.WrapAnywhere
+                            selectByMouse: true
+                            text: page.pairField(page.detailId, "ignore", "")
+                            onActiveFocusChanged: {
+                                if (!activeFocus && text !== page.pairField(page.detailId, "ignore", ""))
+                                    page.commitIgnore(text)
                             }
                         }
-                    }
-
-                    // What never travels. The patterns are stored where the scan reads them from, so
-                    // the preview and the run agree; after a commit the field is redrawn from what was
-                    // stored, which is how a dropped or repeated pattern becomes visible.
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Theme.space.sm
-                        visible: page.indexOf(page.detailId) >= 0
 
                         Text {
-                            Layout.minimumWidth: 0
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            anchors.margins: Theme.space.xs
+                            visible: ignoreEdit.text === ""
                             textFormat: Text.PlainText
-                            text: qsTr("Never sync")
+                            text: qsTr("Nothing is left out")
                             color: Theme.colors.textTertiary
-                            font.pixelSize: Theme.type.micro.size
-                            elide: Text.ElideRight
-                        }
-
-                        TextField {
-                            id: excludeField
-
-                            objectName: "syncPairExclude"
-                            Layout.fillWidth: true
-                            dense: true
-                            selectByMouse: true
-                            placeholderText: qsTr("*.tmp, Thumbs.db")
-                            text: page.pairField(page.detailId, "exclude", "")
-                            onEditingFinished: {
-                                const problem = FolderSync.setPairExclude(page.detailId, excludeField.text)
-                                if (problem !== "")
-                                    page.toast(problem, "warn")
-                                excludeField.text = Qt.binding(
-                                    () => page.pairField(page.detailId, "exclude", ""))
-                            }
-
-                            // The template has no toolTip property, so this is the control itself.
-                            Tooltip {
-                                text: qsTr("Names or patterns that stay where they are")
-                                detail: qsTr("Separate them with commas. *.tmp catches the file "
-                                             + "wherever it sits, Cache/ skips a whole folder.")
-                                visible: excludeField.hovered && !excludeField.activeFocus
-                            }
-                        }
-
-                        Button {
-                            objectName: "syncPairExcludePick"
-                            tone: "ghost"
-                            small: true
-                            iconName: "folder"
-                            text: qsTr("Pick…")
-                            toolTip: qsTr("Choose subfolders or files instead of typing patterns")
-                            onClicked: filterPicker.start(page.detailId, false)
+                            font.pixelSize: Theme.type.caption.size
                         }
                     }
 
                     Flow {
                         Layout.fillWidth: true
                         spacing: Theme.space.xxs
-                        visible: page.rulesOf(page.detailId, true).length > 0
+                        visible: page.ignoreLines(page.detailId).length > 0
 
                         Repeater {
-                            model: page.rulesOf(page.detailId, true)
+                            model: page.ignoreLines(page.detailId)
 
                             delegate: Button {
                                 required property string modelData
@@ -914,8 +872,8 @@ Item {
                                 small: true
                                 iconName: "x"
                                 text: modelData
-                                toolTip: qsTr("Sync this again")
-                                onClicked: page.dropRule(modelData, true)
+                                toolTip: qsTr("Remove this rule")
+                                onClicked: page.dropRule(modelData)
                             }
                         }
                     }

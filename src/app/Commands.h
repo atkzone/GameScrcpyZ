@@ -30,6 +30,7 @@ struct ShortcutInfo {
     QString id;
     QString title;
     bool device = false;
+    CommandScope scope = CommandScope::Global;
     QKeyCombination keys;
     QKeyCombination defaults;
     bool custom = false;
@@ -73,6 +74,12 @@ public:
     void setShortcutStore(std::function<void(const ShortcutMap&)> store);
     [[nodiscard]] QKeyCombination shortcut(QStringView id) const;
     [[nodiscard]] Binding shortcutBinding(QStringView id) const;
+    // Which module is being used right now, reported by the page that is showing: the file list and
+    // the folder sync page each say so when they come up, and the main window says Hub when they go.
+    // Chords are looked up in it first and in Global second.
+    [[nodiscard]] CommandScope activeScope() const noexcept { return m_activeScope; }
+    Q_INVOKABLE void setActiveScope(const QString& name);
+    [[nodiscard]] Q_INVOKABLE QString activeScopeName() const;
     [[nodiscard]] QString match(QKeyCombination keys, CommandScope window) const;
     [[nodiscard]] QString matchMouse(Qt::MouseButton button, Qt::KeyboardModifiers modifiers, bool hold,
                                      CommandScope window) const;
@@ -122,7 +129,10 @@ public slots:
     void scheduleRefresh();
     void retranslate();
 
-signals:
+Q_SIGNALS:
+    // The module being used changed, which is what the shortcut page groups by.
+    void activeScopeChanged();
+
     void stateChanged();
     void shortcutsChanged();
     void pinchChordChanged();
@@ -148,6 +158,7 @@ private:
 
     DeviceCommandHost& m_host;
     CommandTable m_table;
+    CommandScope m_activeScope = CommandScope::Hub;
     QString m_lastDevice;
     bool m_refreshQueued = false;
     ShortcutMap m_user;

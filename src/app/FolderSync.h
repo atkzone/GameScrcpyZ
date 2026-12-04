@@ -84,8 +84,10 @@ struct SyncPair {
     SyncDeletePolicy deletePolicy = SyncDeletePolicy::Quarantine;
     // Decided once for the pair; a single row can still be overridden on the preview screen.
     SyncConflictPolicy conflictPolicy = SyncConflictPolicy::KeepBoth;
-    QStringList include = {kEverythingPattern};
-    QStringList exclude;
+    // What stays behind, a line per rule in .gitignore syntax: `#` comments, `!` puts something back,
+    // a leading `/` pins a rule to the pair's root, a trailing `/` is a folder and everything under
+    // it, `**` crosses folders. Empty means everything travels.
+    QStringList ignore;
     std::int64_t lastRunAt = 0;
 
     friend bool operator==(const SyncPair&, const SyncPair&) = default;
@@ -94,25 +96,47 @@ struct SyncPair {
 // `**` crosses folders, `*` and `?` stop at a separator. A pattern without '/' is compared with the
 // file name alone, so "*.tmp" catches temporary files wherever they sit, which is what people mean.
 [[nodiscard]] bool syncPatternMatches(const QString& pattern, const QString& path);
-// Include first, then exclude; an empty include list means everything. Ignored paths never pass.
-[[nodiscard]] bool syncPathWanted(const QString& rel, const QStringList& include,
-                                  const QStringList& exclude);
+
+// One line of a .gitignore, read. `pattern` is what is left after the decoration below.
+struct GitIgnoreRule {
+    QString pattern;
+    bool negated = false;       // a leading '!' puts the match back
+    bool anchored = false;      // a leading '/' pins the rule to the pair's root
+    bool directoryOnly = false; // a trailing '/' is about folders, and everything under them
+};
+
+// Reads one rule per line. Blank lines and lines starting with '#' are skipped, a backslash escapes a
+// leading '#' or '!', and anything past kMostSyncFilters rules or kMostSyncPattern characters is
+// dropped: a rule list long enough to hold a whole file is a mistake, not a policy.
+[[nodiscard]] std::vector<GitIgnoreRule> parseGitIgnoreRules(const QString& text);
+[[nodiscard]] std::vector<GitIgnoreRule> parseGitIgnoreRules(const QStringList& lines);
+// The rules back as lines, which is what the pair stores and the field shows.
+[[nodiscard]] QStringList gitIgnoreLines(const std::vector<GitIgnoreRule>& rules);
+[[nodiscard]] QString gitIgnoreText(const std::vector<GitIgnoreRule>& rules);
+
+// Whether one rule speaks about this path. It does not know about the rules before it, so it answers
+// only "this line matches", which is what makes the order below easy to reason about.
+[[nodiscard]] bool gitIgnoreRuleMatches(const GitIgnoreRule& rule, const QString& rel, bool isDirectory);
+
+// Whether the rules leave this path behind. The last rule that speaks wins, the way git reads them,
+// and a folder that is left behind takes everything under it with it -- which is also why the scan
+// can stop walking there instead of asking about every file below.
+[[nodiscard]] bool gitIgnoreMatches(const std::vector<GitIgnoreRule>& rules, const QString& rel,
+                                    bool isDirectory);
+// The same question for a path whose folder has already been cleared, which is the case the scan
+// asks about: it never walks into a folder that is behind an ignore rule.
+[[nodiscard]] bool syncPathWanted(const QString& rel, const std::vector<GitIgnoreRule>& rules,
+                                  bool isDirectory);
 
 // A pattern longer than this is a pasted file name, not a rule; a pair carrying more than the limit
 // is one somebody emptied an ignore file into.
 inline constexpr qsizetype kMostSyncPattern = 260;
 inline constexpr int kMostSyncFilters = 40;
 
-// The filter field of the details pane, as the list a pair stores. One pattern per line, or several
-// on a line separated by commas or semicolons. Trimmed, no empties, no repeats, nothing longer than
-// kMostSyncPattern, at most kMostSyncFilters. Nothing is refused outright: the field is then redrawn
-// from what was stored, so what the user sees is what the next run will use.
-[[nodiscard]] QStringList parseSyncFilterList(const QString& text);
-// The same reading for the "Only sync" field, except that an empty field means everything travels:
-// it comes back as `**` rather than an empty list, so a stored pair never reads as "sync nothing".
-[[nodiscard]] QStringList parseSyncIncludeList(const QString& text);
-// The same list back in the field, one per line.
-[[nodiscard]] QString syncFilterListText(const QStringList& patterns);
+// The rules a pair stores, cleaned: one per line, trimmed, no blanks, nothing longer than
+// kMostSyncPattern, at most kMostSyncFilters. Nothing is refused outright: the field is redrawn from
+// what was stored, so what the user sees is what the next run will use.
+[[nodiscard]] QStringList cleanGitIgnoreLines(const QStringList& lines);
 // The sync folder's own bookkeeping never travels, and neither does its run lock.
 [[nodiscard]] bool syncPathIgnored(const QString& rel);
 
@@ -132,17 +156,18 @@ struct SyncSubentry {
 [[nodiscard]] std::vector<SyncSubentry> listSyncSubentries(const std::filesystem::path& root, const QString& rel,
                                                            std::size_t most);
 
-// The list with one chosen subfolder or file added. A folder brings everything below it, a file only
-// itself. `**` lets everything through, so choosing anything at all replaces it rather than joining
-// it; without that the first pick would change nothing. A list that is already full, or already
-// carries the pattern, comes back unchanged.
-[[nodiscard]] QStringList syncFilterWithPattern(const QStringList& current, const QString& rel, bool directory,
-                                                bool include);
+// The rules with one chosen subfolder or file left behind: a folder by `rel/`, which is the folder
+// and everything under it, and a file by `rel`. A list that is already full, or already carries the
+// line, comes back unchanged.
+[[nodiscard]] QStringList gitIgnoreWithEntry(const QStringList& current, const QString& rel, bool directory);
 
-// The list with one pattern taken back off. An "only sync these" list that runs out falls back to
-// `**`, because a pair that syncs nothing is never what somebody meant.
-[[nodiscard]] QStringList syncFilterWithoutPattern(const QStringList& current, const QString& pattern,
-                                                    bool include);
+// The rules that keep only the chosen subfolder or file: everything ignored, then the path and its
+// contents put back. This is the three lines git needs for the same thing, because a folder that is
+// ignored cannot be walked into to find the exception below it.
+[[nodiscard]] QStringList gitIgnoreOnlyEntry(const QStringList& current, const QString& rel, bool directory);
+
+// The rules with one line taken back off.
+[[nodiscard]] QStringList gitIgnoreWithoutEntry(const QStringList& current, const QString& line);
 
 // The knobs that belong to the feature rather than to one pair, and that a user may actually want to
 // change: how much history to keep, how patient to be with a file another program has open, and how

@@ -298,13 +298,7 @@ QVariantList FolderSyncService::pairs() const
         one.insert(QStringLiteral("preserveAttributes"), pair.preserveAttributes);
         one.insert(QStringLiteral("deletePolicy"), syncDeletePolicyName(pair.deletePolicy));
         one.insert(QStringLiteral("conflicts"), syncConflictPolicyName(pair.conflictPolicy));
-        one.insert(QStringLiteral("exclude"), syncFilterListText(pair.exclude));
-        // `**` is what a pair carries when everything travels; showing it in the field would read as
-        // a rule somebody typed. The field shows an empty line for that, which is the same meaning.
-        one.insert(QStringLiteral("include"),
-                   pair.include == QStringList{kEverythingPattern}
-                       ? QString()
-                       : syncFilterListText(pair.include));
+        one.insert(QStringLiteral("ignore"), pair.ignore.join(u'\n'));
         one.insert(QStringLiteral("lastRunAt"), static_cast<qint64>(pair.lastRunAt));
         out.append(one);
     }
@@ -677,9 +671,9 @@ void FolderSyncService::rebuildPreviewIfOpen(const QString& pairId)
     }
 }
 
-QString FolderSyncService::applyFilters(const QString& id, const std::optional<QStringList>& include,
-                                       const std::optional<QStringList>& exclude)
+QString FolderSyncService::setPairIgnore(const QString& id, const QString& text)
 {
+    const QStringList wanted = cleanGitIgnoreLines(text.split(u'\n'));
     bool known = false;
     bool changed = false;
     {
@@ -689,14 +683,11 @@ QString FolderSyncService::applyFilters(const QString& id, const std::optional<Q
                 continue;
             }
             known = true;
-            if (include.has_value() && pair.include != *include) {
-                pair.include = *include;
+            if (pair.ignore != wanted) {
+                pair.ignore = wanted;
                 changed = true;
             }
-            if (exclude.has_value() && pair.exclude != *exclude) {
-                pair.exclude = *exclude;
-                changed = true;
-            }
+            break;
         }
     }
     if (!known) {
@@ -707,20 +698,48 @@ QString FolderSyncService::applyFilters(const QString& id, const std::optional<Q
     }
     storeConfig();
     emit pairsChanged();
-    // The preview lists the files these patterns let through, so it now describes a run that will
-    // no longer happen.
+    // The preview lists the files these rules let through, so it now describes a run that will no
+    // longer happen.
     rebuildPreviewIfOpen(id);
     return {};
 }
 
-QString FolderSyncService::setPairExclude(const QString& id, const QString& text)
+QString FolderSyncService::addExclude(const QString& id, const QString& rel, bool directory)
 {
-    return applyFilters(id, std::nullopt, parseSyncFilterList(text));
-}
-
-QString FolderSyncService::setPairInclude(const QString& id, const QString& text)
-{
-    return applyFilters(id, parseSyncIncludeList(text), std::nullopt);
+    bool known = false;
+    bool changed = false;
+    bool full = false;
+    {
+        std::lock_guard lock(m_mutex);
+        for (SyncPair& pair : m_config.pairs) {
+            if (pair.id != id) {
+                continue;
+            }
+            known = true;
+            const QStringList next = gitIgnoreWithEntry(pair.ignore, rel, directory);
+            if (next == pair.ignore) {
+                // Either the rule is already there, which is not worth a word, or the list is full.
+                full = pair.ignore.size() >= kMostSyncFilters;
+                break;
+            }
+            pair.ignore = next;
+            changed = true;
+            break;
+        }
+    }
+    if (!known) {
+        return tr("that pair is not in the list");
+    }
+    if (full) {
+        return tr("the ignore list is full");
+    }
+    if (!changed) {
+        return {};
+    }
+    storeConfig();
+    emit pairsChanged();
+    rebuildPreviewIfOpen(id);
+    return {};
 }
 
 QVariantList FolderSyncService::browsePair(const QString& id, const QString& rel)
@@ -754,9 +773,6 @@ QVariantList FolderSyncService::browsePair(const QString& id, const QString& rel
 
 QString FolderSyncService::addInclude(const QString& id, const QString& rel, bool directory)
 {
-    if (rel.trimmed().isEmpty()) {
-        return tr("nothing is chosen");
-    }
     bool known = false;
     bool changed = false;
     bool full = false;
@@ -767,13 +783,12 @@ QString FolderSyncService::addInclude(const QString& id, const QString& rel, boo
                 continue;
             }
             known = true;
-            const QStringList next = syncFilterWithPattern(pair.include, rel, directory, true);
-            if (next == pair.include) {
-                // Either the list already carries it, which is not worth a word, or it is full.
-                full = pair.include.size() >= kMostSyncFilters;
+            const QStringList next = gitIgnoreOnlyEntry(pair.ignore, rel, directory);
+            if (next == pair.ignore) {
+                full = pair.ignore.size() >= kMostSyncFilters;
                 break;
             }
-            pair.include = next;
+            pair.ignore = next;
             changed = true;
             break;
         }
@@ -793,7 +808,7 @@ QString FolderSyncService::addInclude(const QString& id, const QString& rel, boo
     return {};
 }
 
-QString FolderSyncService::removeFilter(const QString& id, const QString& pattern, bool exclude)
+QString FolderSyncService::removeIgnore(const QString& id, const QString& line)
 {
     bool known = false;
     bool changed = false;
@@ -804,67 +819,17 @@ QString FolderSyncService::removeFilter(const QString& id, const QString& patter
                 continue;
             }
             known = true;
-            QStringList& list = exclude ? pair.exclude : pair.include;
-            const QStringList next = syncFilterWithoutPattern(list, pattern, !exclude);
-            if (next == list) {
+            const QStringList next = gitIgnoreWithoutEntry(pair.ignore, line);
+            if (next == pair.ignore) {
                 break;
             }
-            list = next;
+            pair.ignore = next;
             changed = true;
             break;
         }
     }
     if (!known) {
         return tr("that pair is not in the list");
-    }
-    if (!changed) {
-        return {};
-    }
-    storeConfig();
-    emit pairsChanged();
-    rebuildPreviewIfOpen(id);
-    return {};
-}
-
-QString FolderSyncService::addExclude(const QString& id, const QString& rel, bool directory)
-{
-    QString pattern = rel;
-    while (pattern.startsWith(u'/')) {
-        pattern.remove(0, 1);
-    }
-    if (pattern.isEmpty()) {
-        return tr("nothing is chosen");
-    }
-    if (directory && !pattern.endsWith(QLatin1String("/**"))) {
-        pattern += QStringLiteral("/**");
-    }
-    bool known = false;
-    bool changed = false;
-    bool full = false;
-    {
-        std::lock_guard lock(m_mutex);
-        for (SyncPair& pair : m_config.pairs) {
-            if (pair.id != id) {
-                continue;
-            }
-            known = true;
-            if (pair.exclude.contains(pattern)) {
-                break;
-            }
-            if (pair.exclude.size() >= kMostSyncFilters) {
-                full = true;
-                break;
-            }
-            pair.exclude.append(pattern);
-            changed = true;
-            break;
-        }
-    }
-    if (!known) {
-        return tr("that pair is not in the list");
-    }
-    if (full) {
-        return tr("the ignore list is full");
     }
     if (!changed) {
         return {};

@@ -42,6 +42,8 @@ SyncEntry entryOf(const std::filesystem::directory_entry& entry, bool directory)
 SyncScanResult scanLocalFolder(const std::filesystem::path& root, const SyncPair& pair, SyncScanLimits limits)
 {
     SyncScanResult result;
+    // Read once: the same rules answer for every entry below.
+    const std::vector<GitIgnoreRule> rules = parseGitIgnoreRules(pair.ignore);
     std::error_code error;
     if (!std::filesystem::is_directory(root, error)) {
         result.problem = QStringLiteral("local folder is missing");
@@ -87,10 +89,12 @@ SyncScanResult scanLocalFolder(const std::filesystem::path& root, const SyncPair
             }
             const QString name = fromPath(entry.path().filename());
             const QString rel = joinRel(current.rel, name);
-            if (!syncPathWanted(rel, pair.include, pair.exclude)) {
+            const bool directory = entry.is_directory(typeError);
+            // A folder that is left behind is not walked into, which is both what git does and what
+            // keeps a pair from reading a folder nobody wants.
+            if (!syncPathWanted(rel, rules, directory)) {
                 continue;
             }
-            const bool directory = entry.is_directory(typeError);
             if (!directory && !entry.is_regular_file(typeError)) {
                 continue; // sockets, pipes and the like cannot be copied
             }
@@ -110,6 +114,8 @@ SyncScanResult scanLocalFolder(const std::filesystem::path& root, const SyncPair
 SyncScanResult scanRemoteFolder(const QString& root, const SyncPair& pair, const SyncLister& lister,
                                 SyncScanLimits limits)
 {
+    // Read once: the same rules answer for every entry below.
+    const std::vector<GitIgnoreRule> rules = parseGitIgnoreRules(pair.ignore);
     SyncScanResult result;
     if (root.isEmpty()) {
         result.problem = QStringLiteral("no folder on the phone");
@@ -141,7 +147,7 @@ SyncScanResult scanRemoteFolder(const QString& root, const SyncPair& pair, const
                 continue;
             }
             const QString rel = joinRel(current.rel, name);
-            if (!syncPathWanted(rel, pair.include, pair.exclude)) {
+            if (!syncPathWanted(rel, rules, entry.directory)) {
                 continue;
             }
             if (++seen > limits.mostEntries) {

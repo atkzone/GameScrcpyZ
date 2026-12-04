@@ -32,6 +32,7 @@ public:
         CustomRole,
         ConflictedRole,
         BoundRole,
+        ScopeRole,
     };
     Q_ENUM(Role)
 

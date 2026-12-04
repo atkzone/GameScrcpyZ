@@ -188,14 +188,22 @@ std::vector<SyncStep> planFolderSync(const SyncPair& pair, const SyncTree& basel
 
     std::vector<SyncStep> steps;
     steps.reserve(keys.size());
+    // Read once: the same rules answer for every path below.
+    const std::vector<GitIgnoreRule> rules = parseGitIgnoreRules(pair.ignore);
     for (const QString& rel : keys) {
-        if (!syncPathWanted(rel, pair.include, pair.exclude)) {
-            continue;
-        }
         const SyncEntry* const baseHere = lookup(baselineLocal, rel);
         const SyncEntry* const baseThere = lookup(baselineRemote, rel);
         const SyncEntry* const here = lookup(local, rel);
         const SyncEntry* const there = lookup(remote, rel);
+        // A path can come from a record that is no longer on either side; the folder flag then
+        // decides whether a rule ending in '/' speaks about it.
+        const bool directory = here != nullptr ? here->directory
+                              : there != nullptr ? there->directory
+                              : baseHere != nullptr ? baseHere->directory
+                                                    : (baseThere != nullptr && baseThere->directory);
+        if (!syncPathWanted(rel, rules, directory)) {
+            continue;
+        }
 
         SyncStep step{.rel = rel};
         const bool hadBaseline = baseHere != nullptr && baseThere != nullptr;

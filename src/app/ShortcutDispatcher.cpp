@@ -116,7 +116,7 @@ bool ShortcutDispatcher::eventFilter(QObject* watched, QEvent* event)
     }
     m_held.remove(code);
     const std::optional<QString> mirror = m_mirrorOf ? m_mirrorOf(*window) : std::nullopt;
-    const QString id = m_commands.match(Commands::keysOf(*key), mirror ? CommandScope::Mirror : CommandScope::Hub);
+    const QString id = m_commands.match(Commands::keysOf(*key), mirror ? CommandScope::Mirror : m_commands.activeScope());
     if (id.isEmpty()) {
         return false;
     }
@@ -147,7 +147,7 @@ bool ShortcutDispatcher::mouseEvent(QQuickWindow& window, QEvent* event)
         return false;
     }
     const std::optional<QString> mirror = m_mirrorOf ? m_mirrorOf(window) : std::nullopt;
-    const CommandScope scope = mirror ? CommandScope::Mirror : CommandScope::Hub;
+    const CommandScope scope = mirror ? CommandScope::Mirror : m_commands.activeScope();
     const QString serial = mirror.value_or(QString());
     if (type == QEvent::MouseButtonPress) {
         if (m_press) {

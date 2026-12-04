@@ -22,7 +22,7 @@ namespace gs::app {
 namespace {
 
 constexpr auto kFormat = "gamescrcpy.folder-sync";
-constexpr int kVersion = 1;
+constexpr int kVersion = 2;
 constexpr qsizetype kMostConfigBytes = 4 * 1024 * 1024;
 constexpr qsizetype kMostPairId = 64;
 
@@ -243,79 +243,205 @@ bool syncPathIgnored(const QString& rel)
     return false;
 }
 
-bool syncPathWanted(const QString& rel, const QStringList& include, const QStringList& exclude)
+namespace {
+
+QString withoutSlashes(QString path)
+{
+    while (path.startsWith(u'/')) {
+        path.remove(0, 1);
+    }
+    while (path.endsWith(u'/')) {
+        path.chop(1);
+    }
+    return path;
+}
+
+}
+
+bool gitIgnoreRuleMatches(const GitIgnoreRule& rule, const QString& rel, bool isDirectory)
+{
+    if (rule.directoryOnly && !isDirectory) {
+        return false;
+    }
+    const QString path = withoutSlashes(rel);
+    if (rule.pattern.isEmpty() || path.isEmpty()) {
+        return false;
+    }
+    const QStringList parts = path.split(u'/', Qt::SkipEmptyParts);
+    if (parts.isEmpty()) {
+        return false;
+    }
+    // A rule without a separator is about a name, so it speaks about the name at any depth -- unless
+    // it was pinned to the root, in which case only the top one counts.
+    if (!rule.pattern.contains(u'/')) {
+        return (!rule.anchored || parts.size() == 1) && matchSegment(rule.pattern, parts.back());
+    }
+    // A rule with a separator is always read from the pair's root, which is what git does with the
+    // rules of a .gitignore: "doc/frotz" is "/doc/frotz".
+    return matchSegments(rule.pattern.split(u'/', Qt::SkipEmptyParts), 0, parts, 0);
+}
+
+bool gitIgnoreMatches(const std::vector<GitIgnoreRule>& rules, const QString& rel, bool isDirectory)
+{
+    const QString path = withoutSlashes(rel);
+    if (path.isEmpty()) {
+        return false;
+    }
+    const QStringList parts = path.split(u'/', Qt::SkipEmptyParts);
+    // Every folder on the way is asked about first: a folder that is left behind takes everything
+    // under it with it, and a later rule cannot reach inside it, which is exactly why the scan may
+    // stop walking there.
+    for (qsizetype depth = 1; depth <= parts.size(); ++depth) {
+        const bool deepest = depth == parts.size();
+        const bool directory = deepest ? isDirectory : true;
+        const QString prefix = QStringList(parts.mid(0, depth)).join(u'/');
+        bool ignored = false;
+        // Last rule that speaks wins, the way git reads a .gitignore from top to bottom.
+        for (const GitIgnoreRule& rule : rules) {
+            if (gitIgnoreRuleMatches(rule, prefix, directory)) {
+                ignored = !rule.negated;
+            }
+        }
+        if (ignored) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool syncPathWanted(const QString& rel, const std::vector<GitIgnoreRule>& rules, bool isDirectory)
 {
     if (syncPathIgnored(rel)) {
         return false;
     }
-    bool included = include.isEmpty();
-    for (const QString& pattern : include) {
-        if (syncPatternMatches(pattern, rel)) {
-            included = true;
-            break;
-        }
-    }
-    if (!included) {
-        return false;
-    }
-    for (const QString& pattern : exclude) {
-        if (syncPatternMatches(pattern, rel)) {
-            return false;
-        }
-    }
-    return true;
+    return !gitIgnoreMatches(rules, rel, isDirectory);
 }
 
-namespace {
-
-// Trims, drops empties and repeats, and holds the list at what a pair may store. Both the field the
-// user types in and a hand-edited file go through this, so the run behaves the same either way.
-QStringList cleanSyncPatterns(const QStringList& patterns)
+QStringList cleanGitIgnoreLines(const QStringList& lines)
 {
     QStringList kept;
-    for (const QString& raw : patterns) {
-        const QString pattern = raw.trimmed();
-        if (pattern.isEmpty() || pattern.size() > kMostSyncPattern ||
-            kept.size() >= kMostSyncFilters || kept.contains(pattern)) {
+    for (const QString& raw : lines) {
+        QString line = raw.trimmed();
+        if (line.isEmpty() || line.startsWith(u'#')) {
             continue;
         }
-        kept.append(pattern);
+        if (line.size() > kMostSyncPattern) {
+            continue;
+        }
+        if (!kept.contains(line)) {
+            kept.append(line);
+        }
+        if (kept.size() >= kMostSyncFilters) {
+            break;
+        }
     }
     return kept;
 }
 
-}
-
-QStringList parseSyncFilterList(const QString& text)
+std::vector<GitIgnoreRule> parseGitIgnoreRules(const QStringList& lines)
 {
-    QStringList pieces;
-    QString current;
-    for (const QChar character : text) {
-        if (character == u'\n' || character == u'\r' || character == u',' || character == u';') {
-            pieces.append(current);
-            current.clear();
+    std::vector<GitIgnoreRule> rules;
+    for (const QString& line : cleanGitIgnoreLines(lines)) {
+        QString text = line;
+        GitIgnoreRule rule;
+        // A backslash in front of the two characters that would otherwise change the meaning keeps
+        // the rule about a file that really is called "#something".
+        if (text.startsWith(QLatin1String("\\#")) || text.startsWith(QLatin1String("\\!"))) {
+            text.remove(0, 1);
+        } else if (text.startsWith(u'#')) {
+            continue;
+        } else if (text.startsWith(u'!')) {
+            rule.negated = true;
+            text.remove(0, 1);
+        }
+        if (text.endsWith(u'/')) {
+            rule.directoryOnly = true;
+            text.chop(1);
+        }
+        if (text.startsWith(u'/')) {
+            rule.anchored = true;
+            text.remove(0, 1);
+        }
+        text = withoutSlashes(text);
+        if (text.isEmpty()) {
             continue;
         }
-        current.append(character);
+        rule.pattern = text;
+        rules.push_back(std::move(rule));
+        if (rules.size() >= static_cast<std::size_t>(kMostSyncFilters)) {
+            break;
+        }
     }
-    pieces.append(current);
-    return cleanSyncPatterns(pieces);
+    return rules;
 }
 
-QStringList parseSyncIncludeList(const QString& text)
+std::vector<GitIgnoreRule> parseGitIgnoreRules(const QString& text)
 {
-    QStringList patterns = parseSyncFilterList(text);
-    // An empty field means everything travels. Storing that as `**` keeps the file readable: a pair
-    // with an empty include list would be one stray edit away from "sync nothing".
-    if (patterns.isEmpty()) {
-        patterns = QStringList{kEverythingPattern};
-    }
-    return patterns;
+    return parseGitIgnoreRules(text.split(u'\n'));
 }
 
-QString syncFilterListText(const QStringList& patterns)
+QStringList gitIgnoreLines(const std::vector<GitIgnoreRule>& rules)
 {
-    return patterns.join(u'\n');
+    QStringList lines;
+    lines.reserve(static_cast<qsizetype>(rules.size()));
+    for (const GitIgnoreRule& rule : rules) {
+        QString line;
+        if (rule.negated) {
+            line += u'!';
+        }
+        if (rule.anchored) {
+            line += u'/';
+        }
+        line += rule.pattern;
+        if (rule.directoryOnly) {
+            line += u'/';
+        }
+        lines.append(line);
+    }
+    return lines;
+}
+
+QString gitIgnoreText(const std::vector<GitIgnoreRule>& rules)
+{
+    return gitIgnoreLines(rules).join(u'\n');
+}
+
+QStringList gitIgnoreWithEntry(const QStringList& current, const QString& rel, bool directory)
+{
+    QString entry = withoutSlashes(rel.trimmed());
+    if (entry.isEmpty()) {
+        return current;
+    }
+    if (directory) {
+        entry += u'/';
+    }
+    return cleanGitIgnoreLines(QStringList(current) << entry);
+}
+
+QStringList gitIgnoreOnlyEntry(const QStringList& current, const QString& rel, bool directory)
+{
+    QString entry = withoutSlashes(rel.trimmed());
+    if (entry.isEmpty()) {
+        return current;
+    }
+    // Everything is left behind first, then the folder is cleared and its contents with it: git
+    // cannot walk into a folder that is ignored to find the exception living inside it, so the three
+    // lines are what "only this one" means.
+    QStringList wanted = cleanGitIgnoreLines(current);
+    wanted << QStringLiteral("/*") << (QStringLiteral("!/") + entry);
+    if (directory) {
+        wanted << (QStringLiteral("!/") + entry + QStringLiteral("/**"));
+    }
+    return wanted;
+}
+
+QStringList gitIgnoreWithoutEntry(const QStringList& current, const QString& line)
+{
+    QStringList next = current;
+    if (!next.removeAll(line.trimmed())) {
+        return current;
+    }
+    return next;
 }
 
 std::vector<SyncSubentry> listSyncSubentries(const std::filesystem::path& root, const QString& rel,
@@ -379,41 +505,6 @@ std::vector<SyncSubentry> listSyncSubentries(const std::filesystem::path& root, 
         return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
     });
     return out;
-}
-
-QStringList syncFilterWithPattern(const QStringList& current, const QString& rel, bool directory, bool include)
-{
-    QString pattern = rel;
-    while (pattern.startsWith(u'/')) {
-        pattern.remove(0, 1);
-    }
-    if (pattern.isEmpty() || current.contains(pattern)) {
-        return current;
-    }
-    if (directory && !pattern.endsWith(QLatin1String("/**"))) {
-        pattern += QStringLiteral("/**");
-    }
-    QStringList next = current;
-    if (include && next == QStringList{kEverythingPattern}) {
-        next.clear();
-    }
-    if (next.size() >= kMostSyncFilters) {
-        return current;
-    }
-    next.append(pattern);
-    return next;
-}
-
-QStringList syncFilterWithoutPattern(const QStringList& current, const QString& pattern, bool include)
-{
-    QStringList next = current;
-    if (!next.removeAll(pattern)) {
-        return current;
-    }
-    if (include && next.isEmpty()) {
-        next = QStringList{kEverythingPattern};
-    }
-    return next;
 }
 
 FolderSyncConfig parseFolderSyncConfig(const QByteArray& json, QString* problem)
@@ -491,18 +582,51 @@ FolderSyncConfig parseFolderSyncConfig(const QByteArray& json, QString* problem)
         pair.lastRunAt = static_cast<std::int64_t>(stored.value(QStringLiteral("lastRunAt")).toDouble(0));
 
         const QJsonObject filters = stored.value(QStringLiteral("filters")).toObject();
-        const auto readPatterns = [](const QJsonValue& value) {
-            QStringList patterns;
+        const auto readLines = [](const QJsonValue& value) {
+            QStringList lines;
             for (const QJsonValue& each : value.toArray()) {
                 if (each.isString()) {
-                    patterns.append(each.toString());
+                    lines.append(each.toString());
                 }
             }
-            return cleanSyncPatterns(patterns);
+            return lines;
         };
-        QStringList include = readPatterns(filters.value(QStringLiteral("include")));
-        pair.include = include.isEmpty() ? QStringList{kEverythingPattern} : include;
-        pair.exclude = readPatterns(filters.value(QStringLiteral("exclude")));
+        if (filters.contains(QStringLiteral("ignore"))) {
+            pair.ignore = cleanGitIgnoreLines(readLines(filters.value(QStringLiteral("ignore"))));
+        } else {
+            // Two lists became one. A pair that let everything through keeps its ignore list as it
+            // was; one that named what to sync turns into the lines git needs to say the same thing,
+            // so a pair set up before this change still syncs exactly what it did.
+            const QStringList include = cleanGitIgnoreLines(readLines(filters.value(QStringLiteral("include"))));
+            const QStringList exclude = cleanGitIgnoreLines(readLines(filters.value(QStringLiteral("exclude"))));
+            const bool everything = include.isEmpty() ||
+                                    (include.size() == 1 && (include.first() == kEverythingPattern ||
+                                                             include.first() == QLatin1String("*")));
+            QStringList migrated;
+            if (!everything) {
+                migrated.append(QStringLiteral("/*"));
+                for (const QString& one : include) {
+                    QString path = one;
+                    if (path.endsWith(QLatin1String("/**"))) {
+                        path.chop(3);
+                    } else if (path.endsWith(QLatin1String("/*"))) {
+                        path.chop(2);
+                    } else if (path.endsWith(u'/')) {
+                        path.chop(1);
+                    }
+                    if (path.isEmpty()) {
+                        continue;
+                    }
+                    const bool wholeFolder = one.contains(QLatin1String("**")) || one.endsWith(u'/');
+                    migrated.append(QStringLiteral("!/") + path);
+                    if (wholeFolder) {
+                        migrated.append(QStringLiteral("!/") + path + QStringLiteral("/**"));
+                    }
+                }
+            }
+            migrated.append(exclude);
+            pair.ignore = cleanGitIgnoreLines(migrated);
+        }
         config.pairs.push_back(std::move(pair));
     }
     config.tuning = readTuning(root.value(QStringLiteral("tuning")).toObject());
@@ -520,9 +644,8 @@ QByteArray writeFolderSyncConfig(const FolderSyncConfig& config)
     QJsonArray pairs;
     for (const SyncPair& pair : config.pairs) {
         QJsonObject filters;
-        filters.insert(QStringLiteral("include"), QJsonArray::fromStringList(pair.include));
-        if (!pair.exclude.isEmpty()) {
-            filters.insert(QStringLiteral("exclude"), QJsonArray::fromStringList(pair.exclude));
+        if (!pair.ignore.isEmpty()) {
+            filters.insert(QStringLiteral("ignore"), QJsonArray::fromStringList(pair.ignore));
         }
         QJsonObject out;
         out.insert(QStringLiteral("id"), pair.id);

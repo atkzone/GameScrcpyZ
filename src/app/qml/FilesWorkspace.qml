@@ -18,6 +18,10 @@ Item {
 
     signal back()
 
+    // Chords are looked up here first while the file list is on screen, so Ctrl+F can mean one thing
+    // here and another on the folder sync page.
+    onVisibleChanged: Commands.setActiveScope(visible ? "files" : "hub")
+
     Loader {
         id: first
 
