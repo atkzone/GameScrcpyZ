@@ -2,6 +2,7 @@
 
 #include "FileBookmarks.h"
 #include "PhoneFiles.h"
+#include "QuickTargets.h"
 
 #include <QJSEngine>
 #include <QJsonArray>
@@ -641,6 +642,20 @@ bool FilePanes::carryBetween(int fromPane, bool cut)
             source->refresh();
         }
     });
+}
+
+bool FilePanes::quickSend(const QString& targetId)
+{
+    QuickTargets* const targets = QuickTargets::instance();
+    PhoneFiles* const files = paneFiles(m_state.focus);
+    if (targets == nullptr || files == nullptr) {
+        return false;
+    }
+    const std::optional<QuickTarget> target = targets->find(targetId);
+    if (!target) {
+        return false;
+    }
+    return files->sendSelectedTo(target->path, target->move);
 }
 
 PhoneFiles* FilePanes::paneFiles(int pane) const

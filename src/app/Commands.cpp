@@ -85,6 +85,8 @@ Commands::Commands(DeviceCommandHost& host, QObject* parent) : QObject(parent), 
     const UiRequest request = [this](const QString& id, const QString& target) { emit uiRequested(id, target); };
     addDeviceCommands(m_table, m_host, request);
     addHubCommands(m_table, m_host, request);
+    addFileCommands(m_table, m_host, request);
+    addSyncCommands(m_table, m_host, request);
     rebuildShortcuts();
 }
 
@@ -316,6 +318,13 @@ bool Commands::trigger(const QString& id, const QString& target)
     return true;
 }
 
+void Commands::quickSend(const QString& target)
+{
+    if (m_host.fileSelectedCount() > 0) {
+        m_host.quickSend(target);
+    }
+}
+
 bool Commands::isEnabled(const QString& id, const QString& target) const
 {
     const Command* command = m_table.find(id);
@@ -383,6 +392,7 @@ std::vector<ShortcutInfo> Commands::shortcutList() const
                         .title = QCoreApplication::translate("Commands", command.title),
                         .device = command.target == CommandTarget::Device,
                         .scope = command.scope,
+                        .editable = commandEditable(command.scope),
                         .keys = assigned.chord.kind == BindingKind::Key ? assigned.chord.keys : QKeyCombination(),
                         .defaults = command.shortcut,
                         .custom = assigned.user,
@@ -471,11 +481,29 @@ QStringList Commands::conflicts(const QString& id, const QString& keys) const
     return titles;
 }
 
+QStringList Commands::chordOwners(const QString& keys, const QString& scope) const
+{
+    QStringList titles;
+    const std::optional<Binding> wanted = parseBinding(keys);
+    const CommandScope where = commandScopeOf(scope);
+    if (!wanted || !boundChord(*wanted)) {
+        return titles;
+    }
+    const auto& commands = m_table.all();
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+        if (sameChord(m_bindings[i].chord, *wanted) && overlaps(where, commands[i].scope)) {
+            titles.append(QCoreApplication::translate("Commands", commands[i].title));
+        }
+    }
+    return titles;
+}
+
 bool Commands::setShortcut(const QString& id, const QString& keys)
 {
     const Command* command = m_table.find(id);
     const std::optional<Binding> wanted = parseBinding(keys);
-    if (command == nullptr || (!keys.trimmed().isEmpty() && (!wanted || !bindingAllowed(*wanted)))) {
+    if (command == nullptr || !commandEditable(command->scope) ||
+        (!keys.trimmed().isEmpty() && (!wanted || !bindingAllowed(*wanted)))) {
         return false;
     }
     const Binding chord = wanted.value_or(Binding{});

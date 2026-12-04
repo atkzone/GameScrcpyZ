@@ -93,4 +93,9 @@ CommandScope commandScopeOf(const QString& name)
     return CommandScope::Hub;
 }
 
+bool commandEditable(CommandScope scope) noexcept
+{
+    return scope != CommandScope::Files && scope != CommandScope::Sync;
+}
+
 } // namespace gs::app

@@ -45,6 +45,7 @@
 #include "Recordings.h"
 #include "OfflineNetwork.h"
 #include "ProfileLibrary.h"
+#include "QuickTargets.h"
 #include "TaskLibrary.h"
 #include "QtConversions.h"
 #include "SettingsCatalog.h"
@@ -664,6 +665,7 @@ int main(int argc, char* argv[])
     devices.setAppCatalog(&appCatalog);
     const auto detachCatalog = qScopeGuard([&devices] { devices.setAppCatalog(nullptr); });
     gs::app::WirelessController wireless(adb, settings);
+    gs::app::QuickTargets quickTargets(gs::app::dataDirectory() / L"quick-targets.json");
     gs::app::AppCommandHost commandHost(devices, wireless);
     gs::app::Commands commands(commandHost);
     commands.applyUserShortcuts(settings.shortcuts());
@@ -680,6 +682,8 @@ int main(int argc, char* argv[])
         }
         return std::nullopt;
     });
+    shortcutDispatcher.setQuickHit(
+        [&quickTargets](QKeyCombination keys) { return quickTargets.hit(keys); });
     shortcutDispatcher.setBlocked(
         [&devices](const QString& serial, const QKeyEvent& key) { return devices.keymapBinds(serial, key); });
     shortcutDispatcher.setMouseBlocked(

@@ -18,6 +18,9 @@ class ShortcutModel : public QAbstractListModel
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(bool device READ device WRITE setDevice NOTIFY deviceChanged FINAL)
+    // Empty keeps the old split between the mirror window and everything else. A scope name lists
+    // only that module's commands, which is how the files and sync cards are built.
+    Q_PROPERTY(QString scope READ scope WRITE setScope NOTIFY scopeChanged FINAL)
     Q_PROPERTY(bool filtered READ filtered WRITE setFiltered NOTIFY filterChanged FINAL)
     Q_PROPERTY(QVariantMap hits READ hits WRITE setHits NOTIFY filterChanged FINAL)
     Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)
@@ -33,6 +36,7 @@ public:
         ConflictedRole,
         BoundRole,
         ScopeRole,
+        EditableRole,
     };
     Q_ENUM(Role)
 
@@ -44,6 +48,8 @@ public:
 
     [[nodiscard]] bool device() const { return m_device; }
     void setDevice(bool device);
+    [[nodiscard]] QString scope() const { return m_scope; }
+    void setScope(const QString& scope);
     [[nodiscard]] bool filtered() const { return m_filtered; }
     void setFiltered(bool filtered);
     [[nodiscard]] QVariantMap hits() const { return m_hits; }
@@ -52,6 +58,7 @@ public:
 
 signals:
     void deviceChanged();
+    void scopeChanged();
     void filterChanged();
     void countChanged();
 
@@ -60,6 +67,7 @@ private:
     void refresh();
 
     bool m_device = false;
+    QString m_scope;
     bool m_filtered = false;
     QVariantMap m_hits;
     std::vector<ShortcutInfo> m_rows;

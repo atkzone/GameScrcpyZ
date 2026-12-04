@@ -45,8 +45,11 @@ public:
     [[nodiscard]] bool filePanesReady() const override;
     [[nodiscard]] bool filePanesSplit() const override;
     [[nodiscard]] QString filePanesOrientation() const override;
+    [[nodiscard]] int fileSelectedCount() const override;
+    [[nodiscard]] bool fileCanChange() const override;
     void toggleFilePanesSplit() override;
     void toggleFilePanesOrientation() override;
+    void quickSend(const QString& target) override;
 
 private:
     DeviceManager& m_devices;

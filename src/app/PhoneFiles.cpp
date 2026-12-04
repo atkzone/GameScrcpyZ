@@ -927,6 +927,16 @@ bool PhoneFiles::receive(const QStringList& paths, bool cut, std::function<void(
     return carry(paths, m_folder, cut, std::move(done));
 }
 
+bool PhoneFiles::sendSelectedTo(const QString& folder, bool cut)
+{
+    const QStringList paths = selectedPaths();
+    if (paths.isEmpty()) {
+        emit notice(tr("Nothing is selected"), QStringLiteral("warn"));
+        return false;
+    }
+    return carry(paths, folder, cut);
+}
+
 bool PhoneFiles::removeSelected()
 {
     const QStringList names = m_model.selectedNames();

@@ -754,6 +754,13 @@ TEST_CASE("the picker walks a folder without ever leaving it, folders first")
     const std::filesystem::path root(dir.path().toStdString());
     std::filesystem::create_directories(root / "pics" / "2026");
     std::filesystem::create_directories(root / "cache");
+    // The quarantine, the kept versions and the run lock sit in there and never travel, so the
+    // picker must not offer them: a rule about them would look like it did something.
+    std::filesystem::create_directories(root / ".gamescrcpy-sync" / "trash");
+    {
+        std::ofstream lock(root / ".gamescrcpy-sync.lock");
+        lock << "x";
+    }
     {
         std::ofstream note(root / "note.txt");
         note << "x";

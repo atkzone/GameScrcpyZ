@@ -584,9 +584,106 @@ void addHubCommands(CommandTable& table, DeviceCommandHost& host, const UiReques
     Q_ASSERT_X(stackAdded, "addHubCommands", "invalid or duplicate command");
 }
 
+namespace {
+
+// A command the page carries out itself. The table says what key it listens to and when it is
+// live; the page does the work when the request comes back, so the logic is not written twice.
+void addPageCommand(CommandTable& table, const UiRequest& request, const char* id, const char* title,
+                    const char* keywords, const char* icon, CommandScope scope, QKeyCombination shortcut,
+                    std::function<bool()> ready)
+{
+    Command command;
+    command.id = QString::fromLatin1(id);
+    command.title = title;
+    command.keywords = keywords;
+    command.icon = QString::fromLatin1(icon);
+    command.scope = scope;
+    command.target = CommandTarget::None;
+    command.shortcut = shortcut;
+    command.enabled = [ready = std::move(ready)](const QString&) { return !ready || ready(); };
+    command.run = [request, id = command.id](const QString& target) { request(id, target); };
+    [[maybe_unused]] const bool added = table.add(std::move(command));
+    Q_ASSERT_X(added, "addPageCommand", "invalid or duplicate command");
+}
+
+}
+
+void addFileCommands(CommandTable& table, DeviceCommandHost& host, const UiRequest& request)
+{
+    const auto picked = [&host] { return host.fileSelectedCount() > 0; };
+    const auto open = [&host] { return host.filePanesReady(); };
+
+    addPageCommand(table, request, "files.open", GS_TRANSLATE_NOOP("Commands", "Open the selected file"),
+                   GS_TRANSLATE_NOOP("Commands", "enter folder file open"), "folder-open", CommandScope::Files,
+                   QKeyCombination(Qt::Key_Return), picked);
+    addPageCommand(table, request, "files.rename", GS_TRANSLATE_NOOP("Commands", "Rename the selection"),
+                   GS_TRANSLATE_NOOP("Commands", "rename name f2 file folder"), "pencil", CommandScope::Files,
+                   QKeyCombination(Qt::Key_F2),
+                   [&host] { return host.fileCanChange() && host.fileSelectedCount() == 1; });
+    addPageCommand(table, request, "files.delete", GS_TRANSLATE_NOOP("Commands", "Delete the selection"),
+                   GS_TRANSLATE_NOOP("Commands", "delete remove trash file folder"), "trash-2", CommandScope::Files,
+                   QKeyCombination(Qt::Key_Delete),
+                   [&host] { return host.fileCanChange() && host.fileSelectedCount() > 0; });
+    addPageCommand(table, request, "files.cut", GS_TRANSLATE_NOOP("Commands", "Cut the selection"),
+                   GS_TRANSLATE_NOOP("Commands", "cut move clipboard file folder"), "scissors", CommandScope::Files,
+                   QKeyCombination(Qt::ControlModifier, Qt::Key_X), picked);
+    addPageCommand(table, request, "files.copy", GS_TRANSLATE_NOOP("Commands", "Copy the selection"),
+                   GS_TRANSLATE_NOOP("Commands", "copy duplicate clipboard file folder"), "copy", CommandScope::Files,
+                   QKeyCombination(Qt::ControlModifier, Qt::Key_C), picked);
+    addPageCommand(table, request, "files.paste", GS_TRANSLATE_NOOP("Commands", "Paste into this folder"),
+                   GS_TRANSLATE_NOOP("Commands", "paste put clipboard file folder"), "clipboard-paste",
+                   CommandScope::Files, QKeyCombination(Qt::ControlModifier, Qt::Key_V), open);
+    addPageCommand(table, request, "files.selectAll", GS_TRANSLATE_NOOP("Commands", "Select every entry"),
+                   GS_TRANSLATE_NOOP("Commands", "select all everything file folder"), "check",
+                   CommandScope::Files, QKeyCombination(Qt::ControlModifier, Qt::Key_A), open);
+    addPageCommand(table, request, "files.filter", GS_TRANSLATE_NOOP("Commands", "Narrow the list"),
+                   GS_TRANSLATE_NOOP("Commands", "filter find search file folder"), "search", CommandScope::Files,
+                   QKeyCombination(Qt::ControlModifier, Qt::Key_F), open);
+    addPageCommand(table, request, "files.up", GS_TRANSLATE_NOOP("Commands", "Go up one folder"),
+                   GS_TRANSLATE_NOOP("Commands", "up parent back folder file"), "go-up", CommandScope::Files,
+                   QKeyCombination(Qt::Key_Backspace), open);
+    addPageCommand(table, request, "files.newFolder", GS_TRANSLATE_NOOP("Commands", "New folder"),
+                   GS_TRANSLATE_NOOP("Commands", "new folder create make directory"), "folder-plus",
+                   CommandScope::Files, QKeyCombination(Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_N),
+                   [&host] { return host.fileCanChange(); });
+    addPageCommand(table, request, "files.refresh", GS_TRANSLATE_NOOP("Commands", "Read the folder again"),
+                   GS_TRANSLATE_NOOP("Commands", "refresh reload again folder file"), "refresh-cw",
+                   CommandScope::Files, QKeyCombination(Qt::Key_F5), open);
+    addPageCommand(table, request, "files.newTab", GS_TRANSLATE_NOOP("Commands", "New tab"),
+                   GS_TRANSLATE_NOOP("Commands", "tab new open folder"), "plus", CommandScope::Files,
+                   QKeyCombination(Qt::ControlModifier, Qt::Key_T), open);
+    addPageCommand(table, request, "files.closeTab", GS_TRANSLATE_NOOP("Commands", "Close this tab"),
+                   GS_TRANSLATE_NOOP("Commands", "tab close shut folder"), "x", CommandScope::Files,
+                   QKeyCombination(Qt::ControlModifier, Qt::Key_W), open);
+    addPageCommand(table, request, "files.nextTab", GS_TRANSLATE_NOOP("Commands", "Next tab"),
+                   GS_TRANSLATE_NOOP("Commands", "tab next switch folder"), "chevron-right", CommandScope::Files,
+                   QKeyCombination(Qt::ControlModifier, Qt::Key_Tab), open);
+    addPageCommand(table, request, "files.previousTab", GS_TRANSLATE_NOOP("Commands", "Previous tab"),
+                   GS_TRANSLATE_NOOP("Commands", "tab previous back switch folder"), "arrow-left",
+                   CommandScope::Files, QKeyCombination(Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_Backtab),
+                   open);
+}
+
+void addSyncCommands(CommandTable& table, DeviceCommandHost& host, const UiRequest& request)
+{
+    Q_UNUSED(host);
+    const auto always = [] { return true; };
+    addPageCommand(table, request, "sync.preview", GS_TRANSLATE_NOOP("Commands", "Preview the changes"),
+                   GS_TRANSLATE_NOOP("Commands", "preview plan what would change sync"), "doc-page",
+                   CommandScope::Sync, QKeyCombination(Qt::Key_F8), always);
+    addPageCommand(table, request, "sync.runPair", GS_TRANSLATE_NOOP("Commands", "Sync the chosen pair"),
+                   GS_TRANSLATE_NOOP("Commands", "sync run start backup pair"), "sync", CommandScope::Sync,
+                   QKeyCombination(Qt::Key_F9), always);
+    addPageCommand(table, request, "sync.compare", GS_TRANSLATE_NOOP("Commands", "Compare both sides"),
+                   GS_TRANSLATE_NOOP("Commands", "compare rescan refresh pair sync"), "refresh-cw",
+                   CommandScope::Sync, QKeyCombination(Qt::Key_F5), always);
+    addPageCommand(table, request, "sync.stop", GS_TRANSLATE_NOOP("Commands", "Stop the run"),
+                   GS_TRANSLATE_NOOP("Commands", "stop cancel halt sync"), "x", CommandScope::Sync,
+                   QKeyCombination(Qt::Key_Escape), always);
+}
+
 bool passesTyping(QStringView command) noexcept
 {
     return command == u"app.commandPalette" || command == u"device.keymap" || command == u"device.cameraLock";
 }
-
 }

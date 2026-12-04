@@ -35,6 +35,11 @@ public:
     void setMouseBlocked(MouseBlocked blocked) { m_mouseBlocked = std::move(blocked); }
     void setHelpTopic(TopicOf topicOf) { m_topicOf = std::move(topicOf); }
     void setHoldThreshold(int milliseconds) { m_holdMs = clampHoldMs(milliseconds); }
+    // Quick paths are keyed here rather than in the command table: they come and go with the
+    // folders the user names, and a chord only means something while the file page is showing. The
+    // lookup arrives as a function so that this file does not have to know the service.
+    using QuickHit = std::function<QString(QKeyCombination)>;
+    void setQuickHit(QuickHit hit) { m_quickOf = std::move(hit); }
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -53,6 +58,7 @@ private:
     [[nodiscard]] bool mouseEvent(QQuickWindow& window, QEvent* event);
 
     Commands& m_commands;
+    QuickHit m_quickOf;
     MirrorOf m_mirrorOf;
     Blocked m_blocked;
     MouseBlocked m_mouseBlocked;

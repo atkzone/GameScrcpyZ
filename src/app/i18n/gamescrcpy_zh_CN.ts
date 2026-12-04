@@ -5456,6 +5456,158 @@
         <translation>分栏 方向 上下 左右 行 列</translation>
     </message>
     <message>
+        <source>Open the selected file</source>
+        <translation>打开选中的文件</translation>
+    </message>
+    <message>
+        <source>enter folder file open</source>
+        <translation>打开 文件夹 文件 回车</translation>
+    </message>
+    <message>
+        <source>Rename the selection</source>
+        <translation>重命名选中项</translation>
+    </message>
+    <message>
+        <source>rename name f2 file folder</source>
+        <translation>重命名 名称 F2 文件 文件夹</translation>
+    </message>
+    <message>
+        <source>Delete the selection</source>
+        <translation>删除选中项</translation>
+    </message>
+    <message>
+        <source>delete remove trash file folder</source>
+        <translation>删除 移除 回收站 文件 文件夹</translation>
+    </message>
+    <message>
+        <source>Cut the selection</source>
+        <translation>剪切选中项</translation>
+    </message>
+    <message>
+        <source>cut move clipboard file folder</source>
+        <translation>剪切 移动 剪贴板 文件 文件夹</translation>
+    </message>
+    <message>
+        <source>Copy the selection</source>
+        <translation>复制选中项</translation>
+    </message>
+    <message>
+        <source>copy duplicate clipboard file folder</source>
+        <translation>复制 拷贝 剪贴板 文件 文件夹</translation>
+    </message>
+    <message>
+        <source>Paste into this folder</source>
+        <translation>粘贴到当前文件夹</translation>
+    </message>
+    <message>
+        <source>paste put clipboard file folder</source>
+        <translation>粘贴 剪贴板 文件 文件夹</translation>
+    </message>
+    <message>
+        <source>Select every entry</source>
+        <translation>全选</translation>
+    </message>
+    <message>
+        <source>select all everything file folder</source>
+        <translation>全选 全部 文件 文件夹</translation>
+    </message>
+    <message>
+        <source>Narrow the list</source>
+        <translation>筛选列表</translation>
+    </message>
+    <message>
+        <source>filter find search file folder</source>
+        <translation>筛选 查找 搜索 文件 文件夹</translation>
+    </message>
+    <message>
+        <source>Go up one folder</source>
+        <translation>返回上一级</translation>
+    </message>
+    <message>
+        <source>up parent back folder file</source>
+        <translation>上一级 上级 返回 文件夹 文件</translation>
+    </message>
+    <message>
+        <source>New folder</source>
+        <translation>新建文件夹</translation>
+    </message>
+    <message>
+        <source>new folder create make directory</source>
+        <translation>新建 文件夹 创建 目录</translation>
+    </message>
+    <message>
+        <source>Read the folder again</source>
+        <translation>重新读取文件夹</translation>
+    </message>
+    <message>
+        <source>refresh reload again folder file</source>
+        <translation>刷新 重新加载 文件夹 文件</translation>
+    </message>
+    <message>
+        <source>New tab</source>
+        <translation>新建标签</translation>
+    </message>
+    <message>
+        <source>tab new open folder</source>
+        <translation>标签 新建 打开 文件夹</translation>
+    </message>
+    <message>
+        <source>Close this tab</source>
+        <translation>关闭此标签</translation>
+    </message>
+    <message>
+        <source>tab close shut folder</source>
+        <translation>标签 关闭 文件夹</translation>
+    </message>
+    <message>
+        <source>Next tab</source>
+        <translation>下一个标签</translation>
+    </message>
+    <message>
+        <source>tab next switch folder</source>
+        <translation>标签 下一个 切换 文件夹</translation>
+    </message>
+    <message>
+        <source>Previous tab</source>
+        <translation>上一个标签</translation>
+    </message>
+    <message>
+        <source>tab previous back switch folder</source>
+        <translation>标签 上一个 返回 切换 文件夹</translation>
+    </message>
+    <message>
+        <source>Preview the changes</source>
+        <translation>预览变更</translation>
+    </message>
+    <message>
+        <source>preview plan what would change sync</source>
+        <translation>预览 计划 变更 同步</translation>
+    </message>
+    <message>
+        <source>Sync the chosen pair</source>
+        <translation>同步选中的一对</translation>
+    </message>
+    <message>
+        <source>sync run start backup pair</source>
+        <translation>同步 运行 开始 备份 文件夹对</translation>
+    </message>
+    <message>
+        <source>Compare both sides</source>
+        <translation>比较两边</translation>
+    </message>
+    <message>
+        <source>compare rescan refresh pair sync</source>
+        <translation>比较 重新扫描 刷新 文件夹对 同步</translation>
+    </message>
+    <message>
+        <source>Stop the run</source>
+        <translation>停止本次运行</translation>
+    </message>
+    <message>
+        <source>stop cancel halt sync</source>
+        <translation>停止 取消 中止 同步</translation>
+    </message>
+    <message>
         <source>Sync this phone&apos;s folders now</source>
         <translation>立即同步这台手机的文件夹</translation>
     </message>
@@ -7772,8 +7924,28 @@
         <translation>打开</translation>
     </message>
     <message>
+        <source>Quick move to…</source>
+        <translation>快速移动到…</translation>
+    </message>
+    <message>
+        <source>Into a folder you saved, without opening it</source>
+        <translation>移到你保存过的文件夹，不必先打开它</translation>
+    </message>
+    <message>
+        <source>Quick copy to…</source>
+        <translation>快速复制到…</translation>
+    </message>
+    <message>
         <source>New folder…</source>
         <translation>新建文件夹…</translation>
+    </message>
+    <message>
+        <source>Quick paths…</source>
+        <translation>快速路径…</translation>
+    </message>
+    <message>
+        <source>Folders that quick move and quick copy can use</source>
+        <translation>快速移动和快速复制可以使用的文件夹</translation>
     </message>
     <message>
         <source>Create</source>
@@ -8037,6 +8209,10 @@
     <message>
         <source>That is wider than the %1 s tolerance, so a file copied between them would look changed on every run until one of the clocks is put right.</source>
         <translation>这已经超出 %1 秒的容差：两边之间复制过的文件每次运行都会看起来变过，直到把其中一个时间校准。</translation>
+    </message>
+    <message>
+        <source>Built in: .gamescrcpy-sync and .gamescrcpy-sync.lock are never synced — they hold the quarantine, the kept versions and the run lock.</source>
+        <translation>内置规则：.gamescrcpy-sync 与 .gamescrcpy-sync.lock 永不同步 —— 隔离区、保留的旧版本和运行锁都在里面。</translation>
     </message>
     <message>
         <source>Up</source>
@@ -13821,6 +13997,104 @@
         <translation>
             <numerusform>%n 处被多个扩展同时修改</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>QuickTargets</name>
+    <message>
+        <source>that is not a folder on the phone</source>
+        <translation>这不是手机上的文件夹</translation>
+    </message>
+    <message>
+        <source>the list is full</source>
+        <translation>列表已满</translation>
+    </message>
+    <message>
+        <source>it is already in the list</source>
+        <translation>它已经在列表里了</translation>
+    </message>
+    <message>
+        <source>that quick path is not in the list</source>
+        <translation>这个快速路径不在列表里</translation>
+    </message>
+</context>
+<context>
+    <name>QuickTargetsDialog</name>
+    <message>
+        <source>Quick move to</source>
+        <translation>快速移动到</translation>
+    </message>
+    <message>
+        <source>Quick copy to</source>
+        <translation>快速复制到</translation>
+    </message>
+    <message>
+        <source>Quick paths</source>
+        <translation>快速路径</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>完成</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>Pick something in the file list first</source>
+        <translation>先在文件列表里选中内容</translation>
+    </message>
+    <message>
+        <source>Folders you send files to without opening them. Each one can have its own key on the shortcut page.</source>
+        <translation>不用先打开就能把文件送进去的文件夹。每一个都可以在快捷键页设置自己的键。</translation>
+    </message>
+    <message numerus="yes">
+        <source>Where should %n selected item(s) go?</source>
+        <translation><numerusform>选中的 %n 项要送到哪里？</numerusform></translation>
+    </message>
+    <message>
+        <source>No key yet</source>
+        <translation>还没有快捷键</translation>
+    </message>
+    <message>
+        <source>Set one in Settings, Keyboard shortcuts</source>
+        <translation>在“设置 → 键盘快捷键”里设置</translation>
+    </message>
+    <message>
+        <source>Keys are set under Settings → Keyboard shortcuts</source>
+        <translation>快捷键在“设置 → 键盘快捷键”里设置</translation>
+    </message>
+    <message>
+        <source>Take this folder off the list</source>
+        <translation>把这个文件夹从列表里移除</translation>
+    </message>
+    <message>
+        <source>No quick paths yet</source>
+        <translation>还没有快速路径</translation>
+    </message>
+    <message>
+        <source>Nothing here for this action yet</source>
+        <translation>这个动作还没有可用的路径</translation>
+    </message>
+    <message>
+        <source>A folder on the phone, such as /sdcard/DCIM</source>
+        <translation>手机上的文件夹，例如 /sdcard/DCIM</translation>
+    </message>
+    <message>
+        <source>Add as move</source>
+        <translation>添加为“移动”</translation>
+    </message>
+    <message>
+        <source>Add as copy</source>
+        <translation>添加为“复制”</translation>
+    </message>
+    <message>
+        <source>This folder, as move</source>
+        <translation>当前文件夹，移动</translation>
+    </message>
+    <message>
+        <source>This folder, as copy</source>
+        <translation>当前文件夹，复制</translation>
     </message>
 </context>
 <context>
@@ -20464,6 +20738,26 @@
         <translation>任何窗口</translation>
     </message>
     <message>
+        <source>File manager</source>
+        <translation>文件管理器</translation>
+    </message>
+    <message>
+        <source>Folder sync</source>
+        <translation>文件夹同步</translation>
+    </message>
+    <message>
+        <source>Quick paths</source>
+        <translation>快速路径</translation>
+    </message>
+    <message>
+        <source> · move</source>
+        <translation> · 移动</translation>
+    </message>
+    <message>
+        <source> · copy</source>
+        <translation> · 复制</translation>
+    </message>
+    <message>
         <source>Scheduled tasks</source>
         <translation>计划任务</translation>
     </message>
@@ -20917,8 +21211,28 @@
         <translation>整个文件夹</translation>
     </message>
     <message>
+        <source>Whole folder</source>
+        <translation>整个文件夹</translation>
+    </message>
+    <message>
         <source>Up</source>
         <translation>上一层</translation>
+    </message>
+    <message>
+        <source>The whole folder</source>
+        <translation>整个文件夹</translation>
+    </message>
+    <message>
+        <source>Remove this folder</source>
+        <translation>移除当前文件夹</translation>
+    </message>
+    <message>
+        <source>Add this folder</source>
+        <translation>加入当前文件夹</translation>
+    </message>
+    <message>
+        <source>Put the folder you are in on the list</source>
+        <translation>把你所在的文件夹加入清单</translation>
     </message>
     <message>
         <source>Open this folder</source>
@@ -24447,6 +24761,10 @@
     <message>
         <source>Could not rename %1: %2</source>
         <translation>无法重命名 %1：%2</translation>
+    </message>
+    <message>
+        <source>Nothing is selected</source>
+        <translation>没有选中任何内容</translation>
     </message>
     <message numerus="yes">
         <source>Deleted %n item(s)</source>

@@ -485,7 +485,10 @@ std::vector<SyncSubentry> listSyncSubentries(const std::filesystem::path& root, 
             continue;
         }
         const QString name = QString::fromStdString(entry.path().filename().string());
-        if (name.isEmpty()) {
+        // The quarantine, the kept versions and the run lock live in there. They never travel, so
+        // the picker must not offer them: a rule that looks like it does something and does not is
+        // worse than no rule at all.
+        if (name.isEmpty() || syncPathIgnored(name)) {
             continue;
         }
         SyncSubentry one;

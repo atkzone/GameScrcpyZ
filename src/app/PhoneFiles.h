@@ -324,6 +324,10 @@ public:
     // uses to read the source folder again once a move has landed there.
     Q_INVOKABLE bool receive(const QStringList& paths, bool cut);
     bool receive(const QStringList& paths, bool cut, std::function<void(bool)> done);
+    // The quick paths: what is selected goes to a folder the user named in advance, without the
+    // list moving there first. Same rules as receive, so a folder cannot be sent into itself and a
+    // file cannot be sent to the folder it already sits in.
+    Q_INVOKABLE bool sendSelectedTo(const QString& folder, bool cut);
     Q_INVOKABLE void forgetClipboard();
     Q_INVOKABLE int upload(const QList<QUrl>& urls);
     // Ctrl+V on the phone files page: pushes whatever was copied on Windows (files, folders or a

@@ -31,6 +31,8 @@ struct ShortcutInfo {
     QString title;
     bool device = false;
     CommandScope scope = CommandScope::Global;
+    // Listed but fixed: the page shows the keys and hides the record button.
+    bool editable = true;
     QKeyCombination keys;
     QKeyCombination defaults;
     bool custom = false;
@@ -108,6 +110,9 @@ public:
     void remember(const QString& id);
 
     Q_INVOKABLE bool trigger(const QString& id, const QString& target = {});
+    // A quick path chord fired. The entries are not commands -- they come and go with the folders
+    // the user names -- so the dispatcher hands the id straight over instead of looking one up.
+    void quickSend(const QString& target);
     Q_INVOKABLE bool isEnabled(const QString& id, const QString& target = {}) const;
     Q_INVOKABLE bool isChecked(const QString& id, const QString& target = {}) const;
     Q_INVOKABLE QString title(const QString& id, const QString& target = {}) const;
@@ -120,6 +125,9 @@ public:
     Q_INVOKABLE bool plainKeys(const QString& keys) const;
     Q_INVOKABLE QString shortcutProblem(const QString& keys) const;
     Q_INVOKABLE QStringList conflicts(const QString& id, const QString& keys) const;
+    // Which commands in these scopes already answer to the chord. Used by the quick paths, whose
+    // keys live outside the table but must not collide with the ones inside it.
+    [[nodiscard]] Q_INVOKABLE QStringList chordOwners(const QString& keys, const QString& scope) const;
     Q_INVOKABLE bool setShortcut(const QString& id, const QString& keys);
     Q_INVOKABLE void resetShortcut(const QString& id);
     Q_INVOKABLE void resetAllShortcuts();

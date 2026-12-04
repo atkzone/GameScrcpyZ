@@ -209,10 +209,43 @@ QString AppCommandHost::filePanesOrientation() const
     return panes != nullptr ? panes->orientation() : QString();
 }
 
+namespace {
+
+// The pane that owns the keyboard is the one a chord acts on, the same rule the page uses.
+const PhoneFiles* focusedFiles()
+{
+    const FilePanes* panes = FilePanes::instance();
+    if (panes == nullptr) {
+        return nullptr;
+    }
+    return panes->focus() == 1 ? panes->secondPane() : panes->firstPane();
+}
+
+}
+
+int AppCommandHost::fileSelectedCount() const
+{
+    const PhoneFiles* files = focusedFiles();
+    return files != nullptr ? files->selectedCount() : 0;
+}
+
+bool AppCommandHost::fileCanChange() const
+{
+    const PhoneFiles* files = focusedFiles();
+    return files != nullptr && files->online() && !files->busy();
+}
+
 void AppCommandHost::toggleFilePanesSplit()
 {
     if (FilePanes* panes = FilePanes::instance()) {
         panes->setSplit(!panes->split());
+    }
+}
+
+void AppCommandHost::quickSend(const QString& target)
+{
+    if (FilePanes* panes = FilePanes::instance()) {
+        panes->quickSend(target);
     }
 }
 

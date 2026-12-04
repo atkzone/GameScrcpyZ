@@ -53,6 +53,7 @@ qt_add_qml_module(GameScrcpy
         qml/FolderSyncPage.qml
         qml/FolderSyncPreview.qml
         qml/SyncFilterPicker.qml
+        qml/QuickTargetsDialog.qml
         qml/Gallery.qml
         qml/GridOverlay.qml
         qml/GridHintLayer.qml
@@ -418,6 +419,8 @@ qt_add_qml_module(GameScrcpy
         PictureZoom.h
         PointerMerge.cpp
         PointerMerge.h
+        QuickTargets.cpp
+        QuickTargets.h
         ProfileEditor.cpp
         ProfileEditor.h
         ProfileForm.cpp

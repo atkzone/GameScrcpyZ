@@ -464,8 +464,7 @@ if(GS_BUILD_APP)
             unit/app/InputReadGrantsTests.cpp
             unit/app/JsSequenceTests.cpp
             unit/app/JsonFileTests.cpp
-            unit/app/KeyHintModelTests.cpp
-            unit/app/KeymapBackgroundsTests.cpp
+            unit/app/KeyHintModelTests.cpp            unit/app/KeymapBackgroundsTests.cpp
             unit/app/KeymapPlaytestTests.cpp
             unit/app/LanguagePacksTests.cpp
             unit/app/LatencyMeterTests.cpp
@@ -490,6 +489,7 @@ if(GS_BUILD_APP)
             unit/app/ProfileLibraryTests.cpp
             unit/app/ProfileTemplatesTests.cpp
             unit/app/QrPictureTests.cpp
+            unit/app/QuickTargetsTests.cpp
             unit/app/RecordingConvertTests.cpp
             unit/app/RecordingsListTests.cpp
             unit/app/RecordingSourceTests.cpp
@@ -762,6 +762,8 @@ if(GS_BUILD_APP)
             "${PROJECT_SOURCE_DIR}/src/app/ProfileLibrary.h"
             "${PROJECT_SOURCE_DIR}/src/app/QrPicture.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/QrPicture.h"
+            "${PROJECT_SOURCE_DIR}/src/app/QuickTargets.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/QuickTargets.h"
             "${PROJECT_SOURCE_DIR}/src/app/QtConversions.h"
             "${PROJECT_SOURCE_DIR}/src/app/RecordingConvert.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/RecordingConvert.h"

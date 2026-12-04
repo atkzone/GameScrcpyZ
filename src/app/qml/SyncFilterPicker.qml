@@ -62,6 +62,20 @@ Dialog {
         return picker.checked[rel] !== undefined
     }
 
+    // The walk so far, each step a place to jump back to. The first one is the pair's own folder.
+    readonly property var crumbs: {
+        const out = [{ label: qsTr("Whole folder"), path: "" }]
+        if (picker.path === "")
+            return out
+        let walked = ""
+        const steps = picker.path.split("/")
+        for (let i = 0; i < steps.length; ++i) {
+            walked = walked === "" ? steps[i] : walked + "/" + steps[i]
+            out.push({ label: steps[i], path: walked })
+        }
+        return out
+    }
+
     function toggle(rel: string, directory: bool) {
         const next = Object.assign({}, picker.checked)
         if (next[rel] !== undefined)
@@ -107,13 +121,50 @@ Dialog {
                 onClicked: picker.goUp()
             }
 
-            Text {
+            // Where the walk is, and every step back: one click returns to that folder instead of
+            // pressing Up until it comes by.
+            Flickable {
                 Layout.fillWidth: true
-                textFormat: Text.PlainText
-                text: picker.here
-                color: Theme.colors.textSecondary
-                font.pixelSize: Theme.type.caption.size
-                elide: Text.ElideMiddle
+                Layout.preferredHeight: Theme.size.control
+                contentWidth: crumbRow.implicitWidth
+                contentHeight: height
+                clip: true
+                flickableDirection: Flickable.HorizontalFlick
+                boundsBehavior: Flickable.StopAtBounds
+
+                Row {
+                    id: crumbRow
+
+                    spacing: Theme.space.xxs
+
+                    Repeater {
+                        model: picker.crumbs
+
+                        delegate: Button {
+                            required property var modelData
+
+                            tone: "ghost"
+                            small: true
+                            text: modelData.label
+                            Accessible.description: modelData.path === "" ? qsTr("The whole folder")
+                                                                          : modelData.path
+                            onClicked: picker.openFolder(modelData.path)
+                        }
+                    }
+                }
+            }
+
+            // The folder the walk is standing in, without going up and picking it there.
+            Button {
+                objectName: "syncFilterPickerHere"
+                tone: "ghost"
+                small: true
+                iconName: "plus"
+                text: picker.path !== "" && picker.ticked(picker.path) ? qsTr("Remove this folder")
+                                                                      : qsTr("Add this folder")
+                enabled: picker.path !== ""
+                toolTip: qsTr("Put the folder you are in on the list")
+                onClicked: picker.toggle(picker.path, true)
             }
         }
 
@@ -200,14 +251,16 @@ Dialog {
                     onClicked: picker.openFolder(entryRow.modelData.rel)
                 }
 
+                // A click picks the row, folder or file alike: the list is for choosing, and the
+                // arrow on the right is what walks into a folder. Double-clicking a folder opens it
+                // too, for hands that expect that from a file list.
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton
-                    onClicked: {
+                    onClicked: picker.toggle(entryRow.modelData.rel, entryRow.folder)
+                    onDoubleClicked: {
                         if (entryRow.folder)
                             picker.openFolder(entryRow.modelData.rel)
-                        else
-                            picker.toggle(entryRow.modelData.rel, false)
                     }
                     // Below the tick and the open button, which take their own clicks first.
                     z: -1

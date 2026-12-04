@@ -33,6 +33,9 @@ class FakeHost final : public gs::app::DeviceCommandHost
 public:
     std::vector<DeviceFacts> list;
     QStringList calls;
+    QStringList quick;
+    bool filesReady = false;
+    int picked = 0;
 
     [[nodiscard]] std::vector<DeviceFacts> devices() const override { return list; }
     [[nodiscard]] std::optional<DeviceFacts> device(const QString& serial) const override
@@ -41,6 +44,10 @@ public:
         return found == list.end() ? std::nullopt : std::optional(*found);
     }
     [[nodiscard]] bool canRetryAdb() const override { return false; }
+    [[nodiscard]] bool filePanesReady() const override { return filesReady; }
+    [[nodiscard]] int fileSelectedCount() const override { return picked; }
+    [[nodiscard]] bool fileCanChange() const override { return filesReady; }
+    void quickSend(const QString& target) override { quick.append(target); }
 
     void retryAdb() override {}
     void connectDevice(const QString&) override {}
@@ -428,6 +435,70 @@ TEST_CASE("F1 asks for the help article of the window it is pressed in and stays
     fixture.press(Qt::Key_F1);
     CHECK(topics.size() == 2);
     CHECK(fixture.log() == QStringList{QStringLiteral("press %1").arg(static_cast<int>(Qt::Key_F1))});
+}
+
+TEST_CASE("the file manager and the sync page are listed with their keys, but only the mirror window is rebound")
+{
+    Fixture f;
+    const auto& table = f.commands.table();
+
+    const auto* copy = table.find(QStringLiteral("files.copy"));
+    REQUIRE(copy != nullptr);
+    CHECK(copy->scope == gs::app::CommandScope::Files);
+    CHECK_FALSE(gs::app::commandEditable(copy->scope));
+
+    const auto* run = table.find(QStringLiteral("sync.runPair"));
+    REQUIRE(run != nullptr);
+    CHECK(run->scope == gs::app::CommandScope::Sync);
+    CHECK_FALSE(gs::app::commandEditable(run->scope));
+
+    // The keys are there to be read, not to be changed: both refusals have to hold, or the page
+    // would show a button that quietly does nothing.
+    CHECK_FALSE(f.commands.setShortcut(QStringLiteral("files.copy"), QStringLiteral("Ctrl+Alt+9")));
+    CHECK_FALSE(f.commands.setShortcut(QStringLiteral("sync.runPair"), QStringLiteral("Ctrl+Alt+8")));
+    CHECK(f.commands.shortcut(QStringLiteral("files.copy")) ==
+          QKeyCombination(Qt::ControlModifier, Qt::Key_C));
+
+    const std::vector<gs::app::ShortcutInfo> rows = f.commands.shortcutList();
+    const auto row = std::ranges::find(rows, QStringLiteral("files.refresh"), &gs::app::ShortcutInfo::id);
+    REQUIRE(row != rows.end());
+    CHECK_FALSE(row->editable);
+    CHECK(row->keys == QKeyCombination(Qt::Key_F5));
+}
+
+TEST_CASE("a file manager key fires only while the file page is the module in use")
+{
+    Fixture f;
+    f.host.filesReady = true;
+
+    f.commands.setActiveScope(QStringLiteral("files"));
+    f.press(Qt::Key_F5);
+    CHECK(f.requests.contains(QStringLiteral("files.refresh")));
+
+    // The same key with another page up belongs to nobody: it must not reach the file manager from
+    // behind the hub, and it must not be swallowed either.
+    f.requests.clear();
+    f.commands.setActiveScope(QStringLiteral("hub"));
+    f.press(Qt::Key_F5);
+    CHECK(f.requests.isEmpty());
+}
+
+TEST_CASE("a quick path chord reaches the file list, and only with something picked")
+{
+    Fixture f;
+    f.host.filesReady = true;
+    f.host.picked = 2;
+    f.dispatcher.setQuickHit([](QKeyCombination) { return QStringLiteral("q1"); });
+    f.commands.setActiveScope(QStringLiteral("files"));
+
+    f.press(Qt::Key_F7);
+    CHECK(f.host.quick == QStringList{QStringLiteral("q1")});
+
+    // Nothing picked: the chord is still the file page's, but there is nothing to send.
+    f.host.quick.clear();
+    f.host.picked = 0;
+    f.press(Qt::Key_F7);
+    CHECK(f.host.quick.isEmpty());
 }
 
 TEST_CASE("a bound mouse button runs its command on release, not on press")

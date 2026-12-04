@@ -96,7 +96,14 @@ public:
     [[nodiscard]] virtual bool filePanesReady() const { return false; }
     [[nodiscard]] virtual bool filePanesSplit() const { return false; }
     [[nodiscard]] virtual QString filePanesOrientation() const { return {}; }
+    // What the file list has picked, so that a chord is only live while it would do something.
+    // Enter and F2 want a row to act on, the rest want at least one entry.
+    [[nodiscard]] virtual int fileSelectedCount() const { return 0; }
+    // Online and not in the middle of an operation, which is what "may delete or rename" means.
+    [[nodiscard]] virtual bool fileCanChange() const { return false; }
     virtual void toggleFilePanesSplit() {}
+    // Sends what the file list has picked to one of the quick paths, by id.
+    virtual void quickSend(const QString&) {}
     virtual void toggleFilePanesOrientation() {}
 };
 
@@ -104,6 +111,11 @@ using UiRequest = std::function<void(const QString& id, const QString& target)>;
 
 void addDeviceCommands(CommandTable& table, DeviceCommandHost& host, const UiRequest& request);
 void addHubCommands(CommandTable& table, DeviceCommandHost& host, const UiRequest& request);
+// The file manager and the folder sync page. Their keys are fixed for now -- only the mirror
+// window can be rebound -- but they are commands so that the shortcut page can list them out of the
+// same table the dispatcher reads, instead of a second list that would drift.
+void addFileCommands(CommandTable& table, DeviceCommandHost& host, const UiRequest& request);
+void addSyncCommands(CommandTable& table, DeviceCommandHost& host, const UiRequest& request);
 [[nodiscard]] bool passesTyping(QStringView command) noexcept;
 
 }

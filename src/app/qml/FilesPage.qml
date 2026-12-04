@@ -674,52 +674,71 @@ Item {
         }
     }
 
-    // These live here rather than on the list, so the file manager claims them even when the focus
-    // is on a button. Ctrl+F is claimed here too, otherwise the global "search settings" takes it.
-    Shortcut {
-        sequence: "Ctrl+F"
-        enabled: !FilePanes.split || FilePanes.focus === page.pane
-        onActivated: {
-            filterField.forceActiveFocus()
-            filterField.selectAll()
+    // The file manager's keys are commands now, so the shortcut page can list them next to the
+    // mirror window's and the dispatcher is the one place that decides which module owns a chord.
+    // What arrives here is a request; the page still does the work.
+
+    Connections {
+        target: Commands
+
+        function onUiRequested(id, target) {
+            // Both panes hear the same signal. In a split only the one under the keyboard acts, and
+            // with one pane the second instance stays out of the way entirely.
+            const owner = FilePanes.split ? FilePanes.focus : 0
+            if (page.pane !== owner)
+                return
+            switch (id) {
+            case "files.open":
+                if (page.lastRow >= 0)
+                    page.openRow(page.lastRow)
+                break
+            case "files.rename":
+                page.askRename()
+                break
+            case "files.delete":
+                page.askDelete()
+                break
+            case "files.cut":
+                page.files.copySelection(true)
+                break
+            case "files.copy":
+                page.files.copySelection(false)
+                break
+            case "files.paste":
+                // What was copied on this computer: files, folders or a screenshot.
+                if (page.files.pasteFromSystemClipboard() > 0)
+                    page.transfersOpen = true
+                break
+            case "files.selectAll":
+                page.files.selectAll()
+                break
+            case "files.filter":
+                filterField.forceActiveFocus()
+                filterField.selectAll()
+                break
+            case "files.up":
+                page.files.up()
+                break
+            case "files.newFolder":
+                page.askFolder()
+                break
+            case "files.refresh":
+                page.files.refresh()
+                break
+            case "files.newTab":
+                FilePanes.newTabIn(page.pane)
+                break
+            case "files.closeTab":
+                page.closeTabAt(page.activeTab)
+                break
+            case "files.nextTab":
+                page.stepTab(1)
+                break
+            case "files.previousTab":
+                page.stepTab(-1)
+                break
+            }
         }
-    }
-
-    Shortcut {
-        sequence: "Ctrl+C"
-        enabled: (!FilePanes.split || FilePanes.focus === page.pane) && page.files.selectedCount > 0
-        onActivated: page.files.copySelection(false)
-    }
-
-    Shortcut {
-        sequence: "Ctrl+X"
-        enabled: (!FilePanes.split || FilePanes.focus === page.pane) && page.files.selectedCount > 0
-        onActivated: page.files.copySelection(true)
-    }
-
-    // Only the pane with the keyboard takes these, or two panes would claim the same sequence.
-    Shortcut {
-        sequence: "Ctrl+T"
-        enabled: !FilePanes.split || FilePanes.focus === page.pane
-        onActivated: FilePanes.newTabIn(page.pane)
-    }
-
-    Shortcut {
-        sequence: "Ctrl+W"
-        enabled: !FilePanes.split || FilePanes.focus === page.pane
-        onActivated: page.closeTabAt(page.activeTab)
-    }
-
-    Shortcut {
-        sequence: "Ctrl+Tab"
-        enabled: !FilePanes.split || FilePanes.focus === page.pane
-        onActivated: page.stepTab(1)
-    }
-
-    Shortcut {
-        sequence: "Ctrl+Shift+Tab"
-        enabled: !FilePanes.split || FilePanes.focus === page.pane
-        onActivated: page.stepTab(-1)
     }
 
     Item {
@@ -1092,26 +1111,12 @@ Item {
                 FilePanes.setFocus(page.pane)
         }
 
+        // Only moving through the list stays here: it acts on the selection model rather than on a
+        // command, and the arrows are not something the shortcut page should hand out. Everything
+        // else arrives from the shortcut table, so there is one list of keys and one place that
+        // decides which of the two modules owns a chord.
         Keys.onPressed: event => {
-            if (event.key === Qt.Key_Delete) {
-                page.askDelete()
-            } else if (event.key === Qt.Key_F2) {
-                page.askRename()
-            } else if (event.key === Qt.Key_Backspace) {
-                page.files.up()
-            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                if (page.lastRow >= 0 && page.files.isSelected(page.lastRow))
-                    page.openRow(page.lastRow)
-            } else if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier)) {
-                page.files.selectAll()
-            } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
-                // Paste what was copied on Windows (files, folders or a screenshot) into this folder.
-                if (page.files.pasteFromSystemClipboard() > 0)
-                    page.transfersOpen = true
-            } else if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) {
-                filterField.forceActiveFocus()
-                filterField.selectAll()
-            } else if (event.key === Qt.Key_Escape) {
+            if (event.key === Qt.Key_Escape) {
                 // Escape means "never mind": first the words that narrowed the list, then the
                 // selection. In that order, because the filter is what hid the rows.
                 if (page.files.filter !== "")
@@ -1120,6 +1125,11 @@ Item {
                     page.files.clearSelection()
             } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
                 page.moveSelection(event.key === Qt.Key_Up ? -1 : 1, event.modifiers & Qt.ShiftModifier)
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                // The list keeps Enter itself: it is a row-level move, not a page-level command, and
+                // a dialog opened from a command would lose the row that was last touched.
+                if (page.lastRow >= 0 && page.files.isSelected(page.lastRow))
+                    page.openRow(page.lastRow)
             } else {
                 return
             }
@@ -1688,6 +1698,26 @@ Item {
                          : qsTr("Into %1, without going through this computer").arg(page.otherFiles ? page.otherFiles.folder : "")
             onTriggered: FilePanes.carryBetween(page.pane, true)
         }
+        // The quick paths: named folders a selection goes to in one step. Offered whenever the list
+        // has paths to move; the dialog explains when nothing is selected or the list is empty.
+        MenuItem {
+            objectName: "fileMenuQuickMove"
+            visible: page.files.selectedCount > 0
+            height: visible ? implicitHeight : 0
+            iconName: "scissors"
+            text: qsTr("Quick move to…")
+            description: qsTr("Into a folder you saved, without opening it")
+            onTriggered: quickDialog.start("move")
+        }
+        MenuItem {
+            objectName: "fileMenuQuickCopy"
+            visible: page.files.selectedCount > 0
+            height: visible ? implicitHeight : 0
+            iconName: "copy"
+            text: qsTr("Quick copy to…")
+            description: qsTr("Into a folder you saved, without opening it")
+            onTriggered: quickDialog.start("copy")
+        }
         MenuSeparator {
         }
         MenuItem {
@@ -1752,6 +1782,13 @@ Item {
             onTriggered: uploadFolderPicker.open()
         }
         MenuSeparator {
+        }
+        MenuItem {
+            iconName: "folder-open"
+            text: qsTr("Quick paths…")
+            description: qsTr("Folders that quick move and quick copy can use")
+            enabled: page.files.online
+            onTriggered: quickDialog.start("")
         }
         MenuItem {
             iconName: "refresh-cw"
@@ -1993,6 +2030,12 @@ Item {
             if (page.files.downloadSelected(downloadPicker.selectedFolder) > 0)
                 page.transfersOpen = true
         }
+    }
+
+    // Add, remove and pick the quick paths. The keys are set on the shortcut page, which reads the
+    // same entries.
+    QuickTargetsDialog {
+        id: quickDialog
     }
 
     // Opened from the folder menu with this pane's phone and folder already filled in, so the only

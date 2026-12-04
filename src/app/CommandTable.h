@@ -18,6 +18,9 @@ enum class CommandScope : std::uint8_t { Global, Hub, Mirror, Files, Sync };
 // The scope a page reports while it is the one being used.
 [[nodiscard]] const char* commandScopeName(CommandScope scope);
 [[nodiscard]] CommandScope commandScopeOf(const QString& name);
+// Whether the key may be changed from the shortcut page. Only the mirror window can be rebound for
+// now; the file manager and the sync page are listed so that their keys are visible, but fixed.
+[[nodiscard]] bool commandEditable(CommandScope scope) noexcept;
 enum class CommandTarget : std::uint8_t { None, Device, Topic };
 
 struct Command {

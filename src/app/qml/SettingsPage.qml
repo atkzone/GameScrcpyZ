@@ -840,6 +840,84 @@ Item {
                     tone: ""
                     device: false
                 }
+
+                // Listed so that every key the file manager answers to is in one place. The keys
+                // themselves are fixed for now; only the mirror window can be rebound.
+                ShortcutCard {
+                    title: qsTr("File manager")
+                    iconName: "folder-open"
+                    tone: ""
+                    scope: "files"
+                    readOnly: true
+                }
+
+                ShortcutCard {
+                    title: qsTr("Folder sync")
+                    iconName: "sync"
+                    tone: ""
+                    scope: "sync"
+                    readOnly: true
+                }
+
+                // The quick paths, with their own chords. They are editable here because each one
+                // belongs to a folder the user named, so there is no other place to set it.
+                Card {
+                    id: quickCard
+
+                    width: parent ? parent.width : implicitWidth
+                    visible: QuickTargets.count > 0
+                    padding: 0
+                    horizontalPadding: 0
+
+                    Column {
+                        width: parent.width
+
+                        Item {
+                            width: parent.width
+                            height: Theme.size.tile + Theme.space.md + Theme.space.xxs + Theme.space.md
+
+                            Tile {
+                                id: quickTile
+
+                                x: Theme.space.lg + Theme.space.xxs
+                                y: Theme.space.md + Theme.space.xxs
+                                iconName: "folder-open"
+                                tone: ""
+                            }
+
+                            Text {
+                                anchors.left: quickTile.right
+                                anchors.leftMargin: Theme.space.md
+                                anchors.verticalCenter: quickTile.verticalCenter
+                                textFormat: Text.PlainText
+                                text: qsTr("Quick paths")
+                                color: Theme.colors.textPrimary
+                                font.pixelSize: Theme.type.body.size
+                                font.weight: Font.DemiBold
+                            }
+                        }
+
+                        Repeater {
+                            model: QuickTargets.targets
+
+                            delegate: ShortcutRow {
+                                required property var modelData
+
+                                width: parent ? parent.width : implicitWidth
+                                divider: true
+                                quickId: modelData.id
+                                commandId: "files.quick"
+                                title: modelData.title + (modelData.move ? qsTr(" · move") : qsTr(" · copy"))
+                                keys: modelData.caps
+                                defaultText: ""
+                                defaultPortable: ""
+                                custom: modelData.bound
+                                conflicted: false
+                                bound: modelData.bound
+                            }
+                        }
+                    }
+                }
             }
 
             Section {
@@ -1312,6 +1390,12 @@ Item {
         property string iconName
         property string tone
         property bool device: false
+        // Which module's commands this card lists. Empty keeps the old split: the mirror window
+        // against everything that works anywhere.
+        property string scope: ""
+        // Listed, not rebindable. The file manager and the sync page are here so their keys are
+        // visible in one place, not so they can be changed yet.
+        property bool readOnly: false
 
         width: parent ? parent.width : implicitWidth
         visible: entries.count > 0
@@ -1322,6 +1406,7 @@ Item {
             id: entries
 
             device: shortcutCard.device
+            scope: shortcutCard.scope
             filtered: SettingsCatalog.searching
             hits: SettingsCatalog.hits
         }
@@ -1357,7 +1442,7 @@ Item {
             Item {
                 width: parent.width
                 height: note.visible ? note.implicitHeight + Theme.space.md : 0
-                visible: !shortcutCard.device
+                visible: !shortcutCard.device && shortcutCard.scope === ""
 
                 Text {
                     id: note
@@ -1380,6 +1465,7 @@ Item {
 
                     width: parent ? parent.width : implicitWidth
                     divider: true
+                    readOnly: shortcutCard.readOnly
                 }
             }
 

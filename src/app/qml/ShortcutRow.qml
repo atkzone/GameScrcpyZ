@@ -21,17 +21,27 @@ Item {
     // A pinch is not a command: nothing fires when it is pressed, the picture reads it while the
     // button is held. It borrows this row so that it is recorded, shown and reset like the rest.
     property bool pinch: false
+    // A quick path is not a command either: it comes and goes with the folders the user names, and
+    // its chord is stored beside the path. Same row, so one list reads the same way throughout.
+    property string quickId: ""
+    // Listed but not rebindable: the file manager and the sync page show their keys this way.
+    property bool readOnly: false
+    readonly property bool quick: quickId !== ""
+    readonly property bool recordable: !readOnly
     property bool divider: false
     property bool capturing: false
     property string pending: ""
     property string problem: ""
-    readonly property var taken: pending === "" || pinch ? [] : Commands.conflicts(commandId, pending)
+    readonly property var taken: pending === "" || pinch || quick
+                                 ? [] : Commands.conflicts(commandId, pending)
     readonly property bool loose: pending !== "" && !pinch && Commands.plainKeys(pending)
     readonly property var shown: pending !== "" ? (pinch ? Commands.pinchCaps() : Commands.keyCapsOf(pending)) : keys
 
     function apply(keys: string): bool {
         if (pinch)
             return Commands.setPinchChord(keys)
+        if (quick)
+            return QuickTargets.setKeys(quickId, keys) === ""
         Commands.setShortcut(commandId, keys)
         return true
     }
@@ -39,6 +49,8 @@ Item {
     function clear() {
         if (pinch)
             Commands.setPinchChord("")
+        else if (quick)
+            QuickTargets.setKeys(quickId, "")
         else
             Commands.setShortcut(row.commandId, "")
     }
@@ -61,6 +73,16 @@ Item {
             if (!Commands.setPinchChord(keys)) {
                 pending = keys
                 problem = qsTr("A pinch needs a mouse button, on its own or with Ctrl, Alt, Shift or Win.")
+                return
+            }
+            finish()
+            return
+        }
+        if (quick) {
+            const refused = QuickTargets.setKeys(quickId, keys)
+            if (refused !== "") {
+                pending = keys
+                problem = refused
                 return
             }
             finish()
@@ -92,6 +114,10 @@ Item {
             Commands.resetPinchChord()
             return
         }
+        if (quick) {
+            QuickTargets.setKeys(quickId, "")
+            return
+        }
         if (defaultPortable !== "" && Commands.conflicts(commandId, defaultPortable).length > 0) {
             capturing = true
             pending = defaultPortable
@@ -107,7 +133,7 @@ Item {
         id: capture
 
         anchors.fill: parent
-        enabled: row.capturing && row.pending === ""
+        enabled: row.capturing && row.pending === "" && row.recordable
         onCaptured: keys => row.take(keys)
         onCancelled: row.finish()
         onCleared: {
@@ -144,7 +170,9 @@ Item {
 
             Icon {
                 anchors.verticalCenter: parent.verticalCenter
-                name: row.pinch ? "mouse-pointer-click" : Commands.icon(row.commandId)
+                name: row.pinch ? "mouse-pointer-click"
+                      : row.quick ? "folder-open"
+                                  : Commands.icon(row.commandId)
                 size: Theme.size.iconSmall
                 color: Theme.colors.textTertiary
             }
@@ -278,7 +306,7 @@ Item {
         }
 
         Button {
-            visible: !row.capturing
+            visible: !row.capturing && row.recordable
             tone: "ghost"
             small: true
             text: row.bound ? qsTr("Change") : qsTr("Set")
@@ -287,7 +315,7 @@ Item {
         }
 
         Button {
-            visible: !row.capturing && row.bound
+            visible: !row.capturing && row.bound && row.recordable
             tone: "ghost"
             small: true
             iconName: "x"
@@ -298,7 +326,7 @@ Item {
         }
 
         Button {
-            visible: !row.capturing && row.custom
+            visible: !row.capturing && row.custom && row.recordable && !row.quick
             tone: "ghost"
             small: true
             iconName: "rotate-ccw"

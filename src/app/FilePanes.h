@@ -186,6 +186,9 @@ public:
     // disagree about whether the move is possible.
     [[nodiscard]] Q_INVOKABLE QString carryProblem(int fromPane) const;
     [[nodiscard]] Q_INVOKABLE bool canCarry(int fromPane) const;
+    // Sends what the pane under the keyboard has selected to a quick path, without moving the list
+    // there. The target knows whether it is a copy or a move, so one entry serves both.
+    Q_INVOKABLE bool quickSend(const QString& targetId);
     Q_INVOKABLE void setOrientation(const QString& orientation);
     Q_INVOKABLE void setRatio(double ratio);
     // What a click on a column header does: the same column again turns the order around, another

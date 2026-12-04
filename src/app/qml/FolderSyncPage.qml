@@ -228,7 +228,8 @@ Item {
         board.openFor(id)
     }
 
-    function requestSelected() {        const ids = page.selectedIds()
+    function requestSelected() {
+        const ids = page.selectedIds()
         if (ids.length === 0) {
             page.toast(qsTr("Tick at least one folder pair first"), "warn")
             return
@@ -276,6 +277,31 @@ Item {
             FolderSync.showLastReport(page.detailId)
         }
         page.refreshHistory()
+    }
+
+    // The page's own keys arrive here: the shortcut table knows the chords and the scope, and the
+    // work stays with the page, which is the only place that knows which pair is on screen.
+    Connections {
+        target: Commands
+
+        function onUiRequested(id, target) {
+            const pair = page.detailId
+            if (pair === "")
+                return
+            if (id === "sync.preview") {
+                page.openBoard(pair)
+            } else if (id === "sync.runPair") {
+                const problem = FolderSync.syncPair(pair)
+                if (problem !== "")
+                    page.toast(problem, "warn")
+            } else if (id === "sync.compare") {
+                const problem = FolderSync.previewPair(pair)
+                if (problem !== "")
+                    page.toast(problem, "warn")
+            } else if (id === "sync.stop") {
+                FolderSync.cancel()
+            }
+        }
     }
 
     Connections {
@@ -875,6 +901,31 @@ Item {
                                 toolTip: qsTr("Remove this rule")
                                 onClicked: page.dropRule(modelData)
                             }
+                        }
+                    }
+
+                    // Not a rule and not a chip: the quarantine, the kept versions and the run
+                    // lock live in there, and none of them may travel. Saying so is what keeps the
+                    // folder from looking like something the list forgot.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.space.xs
+
+                        Icon {
+                            name: "shield"
+                            size: Theme.size.iconSmall
+                            color: Theme.colors.textTertiary
+                        }
+
+                        Text {
+                            objectName: "syncBuiltinIgnoreNote"
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: qsTr("Built in: .gamescrcpy-sync and .gamescrcpy-sync.lock are never synced "
+                                       + "— they hold the quarantine, the kept versions and the run lock.")
+                            color: Theme.colors.textTertiary
+                            font.pixelSize: Theme.type.caption.size
+                            wrapMode: Text.Wrap
                         }
                     }
 

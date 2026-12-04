@@ -1,6 +1,7 @@
 #include "ShortcutDispatcher.h"
 
 #include "Commands.h"
+#include "CommandTable.h"
 #include "DeviceCommands.h"
 
 #include <QCoreApplication>
@@ -118,6 +119,19 @@ bool ShortcutDispatcher::eventFilter(QObject* watched, QEvent* event)
     const std::optional<QString> mirror = m_mirrorOf ? m_mirrorOf(*window) : std::nullopt;
     const QString id = m_commands.match(Commands::keysOf(*key), mirror ? CommandScope::Mirror : m_commands.activeScope());
     if (id.isEmpty()) {
+        // A quick path is not a command, so it is looked up here -- but only where it can act, and
+        // only after everything that should keep the key (a field being typed in, a popup) has had
+        // its chance.
+        if (!mirror && m_quickOf && m_commands.activeScope() == CommandScope::Files) {
+            const QString quick = m_quickOf(Commands::keysOf(*key));
+            const QQuickItem* focus = window->activeFocusItem();
+            if (!quick.isEmpty() && !insidePopup(focus) && !listOpen(focus) && !modalOpen(*window) &&
+                !typesText(focus, *key) && !focusWants(*window, *key)) {
+                m_commands.quickSend(quick);
+                m_held.insert(code);
+                return true;
+            }
+        }
         return false;
     }
     const QString serial = mirror.value_or(QString());

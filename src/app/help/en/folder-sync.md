@@ -108,7 +108,7 @@ Empty it yourself once you are sure. Nothing is deleted automatically unless a n
 
 ## What gets synced
 
-- Everything, by default. The `.gamescrcpy-sync` folder is always left out, so the quarantine and the lock never sync.
+- Everything, by default. The `.gamescrcpy-sync` folder is always left out, so the quarantine and the lock never sync. That rule is built in: it cannot be removed from the ignore list, and the picker does not offer it.
 - Only size and modified time are compared, with the slack set in the options (two seconds by default), and file contents are never read; that keeps a scan of large files quick.
 - A folder is followed 32 levels down and up to 200,000 entries; past that it stops and says so rather than grinding on.
 - Permissions and modified times travel with the file. A failed attribute is noted and does not count as a failed file.

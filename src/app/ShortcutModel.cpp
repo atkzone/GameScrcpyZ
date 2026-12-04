@@ -46,6 +46,8 @@ QVariant ShortcutModel::data(const QModelIndex& index, int role) const
         return row.bound;
     case ScopeRole:
         return QString::fromLatin1(commandScopeName(row.scope));
+    case EditableRole:
+        return row.editable;
     default:
         return {};
     }
@@ -55,7 +57,8 @@ QHash<int, QByteArray> ShortcutModel::roleNames() const
 {
     return {{CommandIdRole, "commandId"},       {TitleRole, "title"},   {KeysRole, "keys"},
             {DefaultTextRole, "defaultText"},   {CustomRole, "custom"}, {ConflictedRole, "conflicted"},
-            {DefaultPortableRole, "defaultPortable"}, {BoundRole, "bound"}, {ScopeRole, "scope"}};
+            {DefaultPortableRole, "defaultPortable"}, {BoundRole, "bound"}, {ScopeRole, "scope"},
+            {EditableRole, "editable"}};
 }
 
 void ShortcutModel::setDevice(bool device)
@@ -65,6 +68,16 @@ void ShortcutModel::setDevice(bool device)
     }
     m_device = device;
     emit deviceChanged();
+    refresh();
+}
+
+void ShortcutModel::setScope(const QString& scope)
+{
+    if (scope == m_scope) {
+        return;
+    }
+    m_scope = scope;
+    emit scopeChanged();
     refresh();
 }
 
@@ -95,9 +108,19 @@ std::vector<ShortcutInfo> ShortcutModel::build() const
         return {};
     }
     const bool everything = !m_filtered || m_hits.contains(u"shortcuts"_s);
+    const bool byScope = !m_scope.isEmpty();
+    const CommandScope only = commandScopeOf(m_scope);
     std::vector<ShortcutInfo> rows = commands->shortcutList();
-    std::erase_if(rows, [this, everything](const ShortcutInfo& row) {
-        return row.device != m_device || (!everything && !m_hits.contains(u"shortcuts."_s + row.id));
+    std::erase_if(rows, [this, everything, byScope, only](const ShortcutInfo& row) {
+        if (!everything && !m_hits.contains(u"shortcuts."_s + row.id)) {
+            return true;
+        }
+        if (byScope) {
+            return row.scope != only;
+        }
+        // The files and sync cards list their own commands; keeping them out of this one leaves the
+        // mirror card reading exactly as it did before they existed.
+        return row.device != m_device || row.scope == CommandScope::Files || row.scope == CommandScope::Sync;
     });
     return rows;
 }
