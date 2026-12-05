@@ -3,7 +3,7 @@ Pick a phone on the Devices page and its files appear below: this computer on th
 | Part | What it is |
 |---|---|
 | Tab strip | One tab is one place in the phone; keep several open. |
-| Path bar | Where you are; click a level to go back up. |
+| Path bar | Where you are; click a level to go back up. Clicking the current folder turns it into a field for typing a path, and the drawer icon beside it browses the phone. |
 | Favorites bar | Pinned under the path bar once turned on, for the folders you use most. |
 | List | Name, modified time and size; double-click a folder to enter it, right-click for "Download to…" and the rest. |
 
@@ -50,6 +50,18 @@ Twelve tabs at most. Closing the last one goes back to Phone storage rather than
 
 > [!TIP]
 > Dragging from one pane to the other copies inside the phone: the files never pass through this computer, and they land in the folder that pane is showing. Dropping outside the window, on Explorer for instance, downloads them. Panes showing two different phones refuse the drop, and the menu says why.
+
+## Dropping
+
+- Dropping on a **folder row** puts the files in that subfolder; dropping on the empty space puts them in the folder the pane is showing.
+- **Within one pane a drop moves; from one pane to the other it copies** -- tidying up and carrying a copy over are two different things.
+- Hold <kbd>Ctrl</kbd> to force a copy and <kbd>Shift</kbd> to force a move. With both held it copies, because a copy cannot lose anything.
+- Dropping outside the window, on Explorer, still downloads: that side wants a copy of its own.
+- A drag let go where nothing wants it drops the temporary copies made for dragging out, so nothing is left behind.
+
+## Keys
+
+Every action in the file manager has a key, and the right-click menu prints it beside the action. The last entry in that menu, "Change shortcut keys…", records a new one in place: change, clear and restore all live in that dialog.
 
 ## Finding a file in a folder
 

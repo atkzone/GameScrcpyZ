@@ -328,6 +328,13 @@ public:
     // list moving there first. Same rules as receive, so a folder cannot be sent into itself and a
     // file cannot be sent to the folder it already sits in.
     Q_INVOKABLE bool sendSelectedTo(const QString& folder, bool cut);
+    // Explicit paths into an explicit folder. The split view calls it when a drop lands on one
+    // folder row rather than on the pane as a whole, so the destination is the row and not the
+    // folder the pane happens to be showing. Every caller still funnels through carry(), which is
+    // where "already in this folder" and "a folder into itself" are refused.
+    Q_INVOKABLE bool carryInto(const QStringList& paths, const QString& folder, bool cut);
+    bool carryInto(const QStringList& paths, const QString& folder, bool cut,
+                   std::function<void(bool)> done);
     Q_INVOKABLE void forgetClipboard();
     Q_INVOKABLE int upload(const QList<QUrl>& urls);
     // Ctrl+V on the phone files page: pushes whatever was copied on Windows (files, folders or a
@@ -340,7 +347,7 @@ public:
     // A drag that ended inside this window: the copies made for dragging out are of no use, so the
     // folder holding them goes away now instead of at the next start of the app. Called by the
     // split view, which is the only place that knows a drop stayed in this window.
-    void discardDragCopies();
+    Q_INVOKABLE void discardDragCopies();
     Q_INVOKABLE void cancelTransfer(double id);
     Q_INVOKABLE void clearTransfers();
     Q_INVOKABLE QString sizeText(double bytes) const;

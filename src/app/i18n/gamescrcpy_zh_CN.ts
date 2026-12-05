@@ -7830,6 +7830,10 @@
         <translation>上一级</translation>
     </message>
     <message>
+        <source>Browse for a folder on the phone</source>
+        <translation>浏览手机上的文件夹</translation>
+    </message>
+    <message>
         <source>Rename…</source>
         <translation>重命名…</translation>
     </message>
@@ -7885,6 +7889,10 @@
         <source>Drop to copy it here</source>
         <translation>松开即复制到这里</translation>
     </message>
+    <message>
+        <source>Drop to move it here</source>
+        <translation>拖到这里以移动</translation>
+    </message>
     <message numerus="yes">
         <source>Drag %n file(s) from here to a folder</source>
         <translation>
@@ -7934,6 +7942,18 @@
     <message>
         <source>Quick copy to…</source>
         <translation>快速复制到…</translation>
+    </message>
+    <message>
+        <source>Change shortcut keys…</source>
+        <translation>更改快捷键…</translation>
+    </message>
+    <message>
+        <source>Every key the file manager answers to</source>
+        <translation>文件管理器的所有按键</translation>
+    </message>
+    <message>
+        <source>File manager</source>
+        <translation>文件管理器</translation>
     </message>
     <message>
         <source>New folder…</source>
@@ -8628,6 +8648,14 @@
     <message>
         <source>Clear the selection</source>
         <translation>取消选择</translation>
+    </message>
+    <message>
+        <source>Change shortcut keys…</source>
+        <translation>更改快捷键…</translation>
+    </message>
+    <message>
+        <source>Folder sync</source>
+        <translation>文件夹同步</translation>
     </message>
     <message>
         <source>Conflict</source>
@@ -12178,6 +12206,25 @@
     </message>
 </context>
 <context>
+    <name>MenuShortcutsDialog</name>
+    <message>
+        <source>Done</source>
+        <translation>完成</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>Press Change and then the keys. A key that another action in this module already answers to is named before it is taken over.</source>
+        <translation>按「更改」再按下想用的键。如果这个模块里已有别的动作占着这个键，会先告诉你是哪一个，再让你决定。</translation>
+    </message>
+    <message>
+        <source>This module has no keys to set.</source>
+        <translation>这个模块没有可设置的按键。</translation>
+    </message>
+</context>
+<context>
     <name>MirrorOverlay</name>
     <message>
         <source>Unpin the toolbar</source>
@@ -14050,7 +14097,9 @@
     </message>
     <message numerus="yes">
         <source>Where should %n selected item(s) go?</source>
-        <translation><numerusform>选中的 %n 项要送到哪里？</numerusform></translation>
+        <translation>
+            <numerusform>选中的 %n 项要送到哪里？</numerusform>
+        </translation>
     </message>
     <message>
         <source>No key yet</source>
@@ -14079,6 +14128,10 @@
     <message>
         <source>A folder on the phone, such as /sdcard/DCIM</source>
         <translation>手机上的文件夹，例如 /sdcard/DCIM</translation>
+    </message>
+    <message>
+        <source>Browse for a folder on the phone</source>
+        <translation>浏览手机上的文件夹</translation>
     </message>
     <message>
         <source>Add as move</source>

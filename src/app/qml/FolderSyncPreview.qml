@@ -1067,6 +1067,57 @@ Item {
             text: qsTr("Clear the selection")
             onTriggered: board.clearSelection()
         }
+
+        // The run itself, with the keys it answers to, so the board does not hide the page's own
+        // commands behind a trip back to the toolbar.
+        MenuSeparator {}
+
+        MenuItem {
+            objectName: "syncMenuPreview"
+            iconName: "doc-page"
+            text: Commands.title("sync.preview")
+            shortcut: Commands.shortcutText("sync.preview")
+            onTriggered: Commands.trigger("sync.preview")
+        }
+
+        MenuItem {
+            objectName: "syncMenuRun"
+            iconName: "sync"
+            text: Commands.title("sync.runPair")
+            shortcut: Commands.shortcutText("sync.runPair")
+            onTriggered: Commands.trigger("sync.runPair")
+        }
+
+        MenuItem {
+            objectName: "syncMenuCompare"
+            iconName: "refresh-cw"
+            text: Commands.title("sync.compare")
+            shortcut: Commands.shortcutText("sync.compare")
+            onTriggered: Commands.trigger("sync.compare")
+        }
+
+        MenuItem {
+            objectName: "syncMenuStop"
+            iconName: "x"
+            text: Commands.title("sync.stop")
+            shortcut: Commands.shortcutText("sync.stop")
+            onTriggered: Commands.trigger("sync.stop")
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            objectName: "syncMenuShortcuts"
+            iconName: "keyboard"
+            text: qsTr("Change shortcut keys…")
+            onTriggered: syncShortcuts.start(qsTr("Folder sync"), "sync")
+        }
+    }
+
+    MenuShortcutsDialog {
+        id: syncShortcuts
+
+        objectName: "syncMenuShortcutsDialog"
     }
 
     TextEdit {

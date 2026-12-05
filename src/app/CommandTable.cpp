@@ -95,7 +95,10 @@ CommandScope commandScopeOf(const QString& name)
 
 bool commandEditable(CommandScope scope) noexcept
 {
-    return scope != CommandScope::Files && scope != CommandScope::Sync;
+    // Every command the shortcut page lists can be rebound, the file manager and the sync page
+    // included: their keys were fixed only while those pages had no way to record one.
+    Q_UNUSED(scope)
+    return true;
 }
 
 } // namespace gs::app

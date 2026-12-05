@@ -625,7 +625,10 @@
     <name>QuickTargetsDialog</name>
     <message numerus="yes">
         <source>Where should %n selected item(s) go?</source>
-        <translation><numerusform>Where should the selected item go?</numerusform><numerusform>Where should the %n selected items go?</numerusform></translation>
+        <translation>
+            <numerusform>Where should the selected item go?</numerusform>
+            <numerusform>Where should the %n selected items go?</numerusform>
+        </translation>
     </message>
 </context>
 <context>

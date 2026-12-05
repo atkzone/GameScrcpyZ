@@ -113,6 +113,9 @@ class FilePanes final : public QObject
     // The two adb back ends, one per pane. Handed over by the device manager after it makes them.
     Q_PROPERTY(gs::app::PhoneFiles* firstPane READ firstPane NOTIFY changed FINAL)
     Q_PROPERTY(gs::app::PhoneFiles* secondPane READ secondPane NOTIFY changed FINAL)
+    // The pane a drag started on, or -1. The list asks this so a folder row can be a drop target
+    // only while something is actually being carried.
+    Q_PROPERTY(int dragPane READ dragPane NOTIFY dragPaneChanged FINAL)
 
 public:
     explicit FilePanes(FileBookmarks& memory, QObject* parent = nullptr);
@@ -138,6 +141,7 @@ public:
     [[nodiscard]] int sortKey() const noexcept { return static_cast<int>(m_state.sort.key); }
     [[nodiscard]] bool sortDescending() const noexcept { return m_state.sort.descending; }
     [[nodiscard]] int focus() const noexcept { return m_state.focus; }
+    [[nodiscard]] int dragPane() const noexcept { return m_dragPane; }
     [[nodiscard]] PhoneFiles* firstPane() const noexcept { return m_first; }
     [[nodiscard]] PhoneFiles* secondPane() const noexcept { return m_second; }
     void setPanes(PhoneFiles* first, PhoneFiles* second);
@@ -180,6 +184,11 @@ public:
     Q_INVOKABLE void endCarry();
     [[nodiscard]] Q_INVOKABLE bool canDropCarry(int pane) const;
     Q_INVOKABLE bool dropCarry(int pane);
+    // The same drop, with the destination named: an empty folder means "the folder `pane` is
+    // showing", and a path is the folder row the drop landed on. A row can be inside the pane the
+    // drag started from, which is how a file is moved into a subfolder by dragging it there.
+    [[nodiscard]] Q_INVOKABLE bool canDropCarryIn(int pane, const QString& folder) const;
+    Q_INVOKABLE bool dropCarryIn(int pane, bool cut, const QString& folder);
     // Why what this pane has selected cannot go to the other pane; empty when it can. The file menu
     // asks this before it offers the two entries and prints the answer as the reason, and
     // carryBetween asks the same thing, so an entry that is offered and the action behind it cannot
@@ -204,6 +213,7 @@ public:
 
 signals:
     void changed();
+    void dragPaneChanged();
 
 private:
     [[nodiscard]] bool usablePane(int pane) const;

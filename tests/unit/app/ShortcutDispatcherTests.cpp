@@ -437,7 +437,7 @@ TEST_CASE("F1 asks for the help article of the window it is pressed in and stays
     CHECK(fixture.log() == QStringList{QStringLiteral("press %1").arg(static_cast<int>(Qt::Key_F1))});
 }
 
-TEST_CASE("the file manager and the sync page are listed with their keys, but only the mirror window is rebound")
+TEST_CASE("the file manager and the sync page are listed with their keys, and those keys can be changed")
 {
     Fixture f;
     const auto& table = f.commands.table();
@@ -445,24 +445,28 @@ TEST_CASE("the file manager and the sync page are listed with their keys, but on
     const auto* copy = table.find(QStringLiteral("files.copy"));
     REQUIRE(copy != nullptr);
     CHECK(copy->scope == gs::app::CommandScope::Files);
-    CHECK_FALSE(gs::app::commandEditable(copy->scope));
+    CHECK(gs::app::commandEditable(copy->scope));
 
     const auto* run = table.find(QStringLiteral("sync.runPair"));
     REQUIRE(run != nullptr);
     CHECK(run->scope == gs::app::CommandScope::Sync);
-    CHECK_FALSE(gs::app::commandEditable(run->scope));
+    CHECK(gs::app::commandEditable(run->scope));
 
-    // The keys are there to be read, not to be changed: both refusals have to hold, or the page
-    // would show a button that quietly does nothing.
-    CHECK_FALSE(f.commands.setShortcut(QStringLiteral("files.copy"), QStringLiteral("Ctrl+Alt+9")));
-    CHECK_FALSE(f.commands.setShortcut(QStringLiteral("sync.runPair"), QStringLiteral("Ctrl+Alt+8")));
+    // The keys are readable and rebindable: the page's own menu records them, so a refusal here
+    // would leave that entry quietly doing nothing.
     CHECK(f.commands.shortcut(QStringLiteral("files.copy")) ==
           QKeyCombination(Qt::ControlModifier, Qt::Key_C));
+    CHECK(f.commands.setShortcut(QStringLiteral("files.copy"), QStringLiteral("Ctrl+Alt+9")));
+    CHECK(f.commands.shortcut(QStringLiteral("files.copy")) ==
+          QKeyCombination(Qt::ControlModifier | Qt::AltModifier, Qt::Key_9));
+    CHECK(f.commands.setShortcut(QStringLiteral("sync.runPair"), QStringLiteral("Ctrl+Alt+8")));
+    CHECK(f.commands.shortcut(QStringLiteral("sync.runPair")) ==
+          QKeyCombination(Qt::ControlModifier | Qt::AltModifier, Qt::Key_8));
 
     const std::vector<gs::app::ShortcutInfo> rows = f.commands.shortcutList();
     const auto row = std::ranges::find(rows, QStringLiteral("files.refresh"), &gs::app::ShortcutInfo::id);
     REQUIRE(row != rows.end());
-    CHECK_FALSE(row->editable);
+    CHECK(row->editable);
     CHECK(row->keys == QKeyCombination(Qt::Key_F5));
 }
 

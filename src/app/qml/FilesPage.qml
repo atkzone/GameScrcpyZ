@@ -116,6 +116,32 @@ Item {
 
     signal back()
 
+    // The buttons beside the path take the words when there is room for them and keep only their
+    // icons when there is not. The width that decides is this pane's own, so a split narrows each
+    // side only as far as that side actually is.
+    readonly property int pathLeftWidth: 2 * Theme.size.controlSmall + Theme.space.xs
+    readonly property int actionsFullWidth: Theme.size.fieldWidth
+        + 4 * Theme.size.controlSmall + 4 * Theme.space.xxs
+    readonly property bool compactActions: pathBar.width < page.pathLeftWidth
+        + Theme.size.crumbMinWidth + Theme.space.md + page.actionsFullWidth
+    // A drag cannot be read for its modifier keys -- the drop event Qt hands over has none -- so the
+    // press that started it records them here and the drop reads this.
+    property int dragModifiers: Qt.NoModifier
+    readonly property bool dragForceCopy: (page.dragModifiers & Qt.ControlModifier) !== 0
+    readonly property bool dragForceMove: (page.dragModifiers & Qt.ShiftModifier) !== 0
+
+    // Whether a drag that ends on `targetPane` moves or copies. Dragging inside one pane is tidying
+    // up, so it moves; dragging to the other pane is carrying a second copy there. Ctrl asks for a
+    // copy and Shift for a move, and Ctrl wins when both are held because a copy cannot lose
+    // anything.
+    function dragCutFor(targetPane: int): bool {
+        if (page.dragForceCopy)
+            return false
+        if (page.dragForceMove)
+            return true
+        return FilePanes.dragPane === targetPane
+    }
+
     // Applies whatever the path field holds when the person confirms it -- Enter, or clicking away
     // from the field. An empty or unchanged path simply closes the field and stays put.
     function commitAddress() {
@@ -767,12 +793,30 @@ Item {
             onClicked: page.files.up()
         }
 
+        // Typing a path works when it is known by heart; the picker is for the folders that are
+        // three levels down and two names sideways.
+        Button {
+            id: browseButton
+
+            objectName: "filesBrowse"
+            anchors.left: upButton.right
+            anchors.leftMargin: Theme.space.xs
+            anchors.verticalCenter: parent.verticalCenter
+            small: true
+            tone: "ghost"
+            iconName: "folder-search"
+            toolTip: qsTr("Browse for a folder on the phone")
+            Accessible.name: qsTr("Browse for a folder on the phone")
+            enabled: page.files.online
+            onClicked: folderPicker.start(page.serial, page.files.folder)
+        }
+
         ListView {
             id: crumbList
 
             objectName: "filesCrumbs"
             visible: !page.addressEditing
-            anchors.left: upButton.right
+            anchors.left: browseButton.right
             anchors.right: actions.left
             anchors.leftMargin: Theme.space.xs
             anchors.rightMargin: Theme.space.md
@@ -842,7 +886,7 @@ Item {
 
             objectName: "filesAddress"
             visible: page.addressEditing
-            anchors.left: upButton.right
+            anchors.left: browseButton.right
             anchors.right: actions.left
             anchors.leftMargin: Theme.space.xs
             anchors.rightMargin: Theme.space.md
@@ -887,10 +931,17 @@ Item {
 
                 objectName: "filesFilter"
                 anchors.verticalCenter: parent.verticalCenter
-                width: Theme.size.fieldWidth
+                width: page.compactActions
+                       ? Math.max(3 * Theme.size.controlSmall,
+                                  Math.min(Theme.size.fieldWidth,
+                                           pathBar.width - page.pathLeftWidth
+                                           - page.actionsFullWidth - Theme.size.crumbMinWidth))
+                       : Theme.size.fieldWidth
                 visible: page.files.filter !== "" || filterField.activeFocus
                 placeholderText: qsTr("Filter this folder")
-                shortcut: "Ctrl+F"
+                // Follows the command: the key on this hint used to be written here, and would have
+                // gone on saying Ctrl+F after the command was rebound.
+                shortcut: Commands.shortcutText("files.filter")
                 // The binding is not a second opinion: it is what redraws the field after the pane
                 // drops the filter itself, which happens when another folder is opened.
                 text: page.files.filter
@@ -910,7 +961,9 @@ Item {
                 small: true
                 tone: "ghost"
                 iconName: "import"
-                text: qsTr("Download to…")
+                text: page.compactActions ? "" : qsTr("Download to…")
+                toolTip: qsTr("Download to…")
+                Accessible.name: qsTr("Download to…")
                 enabled: page.files.online && page.files.selectedCount > 0
                 onClicked: page.chooseDownload()
             }
@@ -921,7 +974,9 @@ Item {
                 small: true
                 tone: "ghost"
                 iconName: "pencil"
-                text: qsTr("Rename…")
+                text: page.compactActions ? "" : qsTr("Rename…")
+                toolTip: qsTr("Rename…")
+                Accessible.name: qsTr("Rename…")
                 enabled: page.canChange && page.files.selectedName !== ""
                 onClicked: page.askRename()
             }
@@ -932,7 +987,9 @@ Item {
                 small: true
                 tone: "ghost"
                 iconName: "trash-2"
-                text: qsTr("Delete…")
+                text: page.compactActions ? "" : qsTr("Delete…")
+                toolTip: qsTr("Delete…")
+                Accessible.name: qsTr("Delete…")
                 enabled: page.canChange && page.files.selectedCount > 0
                 onClicked: page.askDelete()
             }
@@ -1172,10 +1229,12 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 radius: Theme.radius.sm
-                color: row.selected ? Theme.colors.stateSelected
-                                    : rowMouse.containsMouse ? Theme.colors.stateHover : "transparent"
-                border.width: row.selected ? Theme.size.stroke : 0
-                border.color: Theme.colors.strokeDefault
+                color: rowDrop.wanted ? Theme.colors.accentSubtle
+                      : row.selected ? Theme.colors.stateSelected
+                      : rowMouse.containsMouse ? Theme.colors.stateHover : "transparent"
+                border.width: rowDrop.wanted ? Theme.size.focusRing
+                            : row.selected ? Theme.size.stroke : 0
+                border.color: rowDrop.wanted ? Theme.colors.accentLine : Theme.colors.strokeDefault
             }
 
             Icon {
@@ -1237,6 +1296,36 @@ Item {
                 font.features: ({ "tnum": 1 })
             }
 
+            // A folder row is a place to put files, not just a label. A drag that started in this
+            // window has the same paths on this phone, so dropping on the row moves or copies the
+            // selection into that subfolder instead of into the folder the pane shows. The area
+            // takes no presses, so selection and the drag itself stay with the mouse area below.
+            DropArea {
+                id: rowDrop
+
+                objectName: "fileRowDrop"
+                anchors.fill: parent
+                // Highlighted only while this row would actually take the drop.
+                property bool wanted: false
+
+                enabled: row.directory && page.files.online && FilePanes.dragPane >= 0
+                         && page.files.dragPhase === 2 // PhoneFiles::kDragReady
+                keys: ["text/uri-list"]
+                onEntered: drag => {
+                    rowDrop.wanted = FilePanes.canDropCarryIn(page.pane, row.path)
+                    if (rowDrop.wanted)
+                        drag.accept(Qt.CopyAction)
+                    else
+                        drag.accepted = false
+                }
+                onExited: rowDrop.wanted = false
+                onDropped: drop => {
+                    rowDrop.wanted = false
+                    drop.accept(Qt.CopyAction)
+                    FilePanes.dropCarryIn(page.pane, page.dragCutFor(page.pane), row.path)
+                }
+            }
+
             MouseArea {
                 id: rowMouse
 
@@ -1260,6 +1349,7 @@ Item {
                             < Application.styleHints.startDragDistance)
                         return
                     rowMouse.dragging = true
+                    page.dragModifiers = mouse.modifiers
                     page.lastRow = row.index
                     page.dragOut(row.index)
                 }
@@ -1331,7 +1421,7 @@ Item {
             const carried = fileDrop.fromPane
             fileDrop.fromPane = false
             if (carried) {
-                FilePanes.dropCarry(page.pane)
+                FilePanes.dropCarryIn(page.pane, page.dragCutFor(page.pane), "")
                 return
             }
             if (page.files.upload(drop.urls) > 0)
@@ -1360,8 +1450,10 @@ Item {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     textFormat: Text.PlainText
-                    text: fileDrop.fromPane ? qsTr("Drop to copy it here")
-                                            : qsTr("Drop to upload to %1").arg(page.folderName)
+                    text: fileDrop.fromPane
+                          ? (page.dragCutFor(page.pane) ? qsTr("Drop to move it here")
+                                                        : qsTr("Drop to copy it here"))
+                          : qsTr("Drop to upload to %1").arg(page.folderName)
                     color: Theme.colors.textPrimary
                     font.pixelSize: Theme.type.subtitle.size
                     font.weight: Theme.type.subtitle.weight
@@ -1390,16 +1482,24 @@ Item {
         Drag.supportedActions: Qt.CopyAction
         Drag.mimeData: ({ "text/uri-list": page.files.dragUrls })
         Drag.onDragFinished: dropAction => {
-            if (dropAction !== Qt.IgnoreAction)
+            if (dropAction !== Qt.IgnoreAction) {
                 page.files.finishDrag()
+            } else {
+                // Dropped back where nothing wanted it: the copies made for dragging out are of no
+                // use, and leaving them behind would fill the disk a drag at a time. This also
+                // resets the drag, so cancelDrag would have nothing left to do.
+                page.files.discardDragCopies()
+            }
         }
         // What a drop inside this window reads. The mime data cannot carry it: only the local copies
         // are in there, and a drop on another pane must not go through them.
         Drag.onActiveChanged: {
-            if (Drag.active)
+            if (Drag.active) {
                 FilePanes.beginCarry(page.pane)
-            else
+            } else {
                 FilePanes.endCarry()
+                page.dragModifiers = Qt.NoModifier
+            }
         }
 
         MouseArea {
@@ -1409,6 +1509,10 @@ Item {
             enabled: page.files.dragPhase === 2
             drag.target: dragProxy
             cursorShape: Qt.OpenHandCursor
+            // The drop cannot be asked which modifiers are held, so they are read here, where the
+            // mouse still reports them, and kept for the drop to consult.
+            onPressed: page.dragModifiers = Qt.NoModifier
+            onPositionChanged: mouse => page.dragModifiers = mouse.modifiers
         }
 
         Row {
@@ -1627,6 +1731,7 @@ Item {
             height: visible ? implicitHeight : 0
             iconName: "folder-open"
             text: qsTr("Open")
+            shortcut: Commands.shortcutText("files.open")
             onTriggered: page.openRow(page.lastRow)
         }
         MenuItem {
@@ -1661,6 +1766,7 @@ Item {
             objectName: "fileMenuCut"
             iconName: "scissors"
             text: qsTr("Cut")
+            shortcut: Commands.shortcutText("files.cut")
             enabled: page.files.online
             onTriggered: page.files.copySelection(true)
         }
@@ -1668,6 +1774,7 @@ Item {
             objectName: "fileMenuCopy"
             iconName: "copy"
             text: qsTr("Copy")
+            shortcut: Commands.shortcutText("files.copy")
             enabled: page.files.online
             onTriggered: page.files.copySelection(false)
         }
@@ -1731,6 +1838,7 @@ Item {
             objectName: "fileMenuRename"
             iconName: "pencil"
             text: qsTr("Rename…")
+            shortcut: Commands.shortcutText("files.rename")
             enabled: page.canChange && page.files.selectedName !== ""
             onTriggered: page.askRename()
         }
@@ -1740,9 +1848,21 @@ Item {
             objectName: "fileMenuDelete"
             iconName: "trash-2"
             text: qsTr("Delete…")
+            shortcut: Commands.shortcutText("files.delete")
             danger: true
             enabled: page.canChange
             onTriggered: page.askDelete()
+        }
+        MenuSeparator {
+        }
+        // The menu already shows each key beside its action; this is where one gets changed without
+        // walking to Settings first.
+        MenuItem {
+            objectName: "fileMenuShortcuts"
+            iconName: "keyboard"
+            text: qsTr("Change shortcut keys…")
+            description: qsTr("Every key the file manager answers to")
+            onTriggered: menuShortcuts.start(qsTr("File manager"), "files")
         }
     }
 
@@ -1756,6 +1876,7 @@ Item {
             iconName: "clipboard-paste"
             text: page.files.clipboardCount > 1 ? qsTr("Paste %1 items").arg(page.files.clipboardCount)
                                                 : qsTr("Paste")
+            shortcut: Commands.shortcutText("files.paste")
             description: page.files.clipboardCount > 0 ? page.files.clipboardText : ""
             enabled: page.files.online && page.files.clipboardCount > 0
             onTriggered: page.files.paste()
@@ -1766,6 +1887,7 @@ Item {
             objectName: "folderMenuNew"
             iconName: "plus"
             text: qsTr("New folder…")
+            shortcut: Commands.shortcutText("files.newFolder")
             enabled: page.canChange
             onTriggered: page.askFolder()
         }
@@ -1791,10 +1913,21 @@ Item {
             onTriggered: quickDialog.start("")
         }
         MenuItem {
+            objectName: "folderMenuRefresh"
             iconName: "refresh-cw"
             text: qsTr("Refresh")
+            shortcut: Commands.shortcutText("files.refresh")
             enabled: page.files.online
             onTriggered: page.files.refresh()
+        }
+        MenuSeparator {
+        }
+        MenuItem {
+            objectName: "folderMenuShortcuts"
+            iconName: "keyboard"
+            text: qsTr("Change shortcut keys…")
+            description: qsTr("Every key the file manager answers to")
+            onTriggered: menuShortcuts.start(qsTr("File manager"), "files")
         }
     }
 
@@ -2036,6 +2169,21 @@ Item {
     // same entries.
     QuickTargetsDialog {
         id: quickDialog
+    }
+
+    // Walks this phone's folders, for the paths that are not worth typing.
+    PhoneFolderPicker {
+        id: folderPicker
+
+        objectName: "filesFolderPicker"
+        onFolderChosen: folder => page.files.openFolder(folder)
+    }
+
+    // The keys of the actions this page owns, recorded without leaving the page.
+    MenuShortcutsDialog {
+        id: menuShortcuts
+
+        objectName: "fileMenuShortcutsDialog"
     }
 
     // Opened from the folder menu with this pane's phone and folder already filled in, so the only

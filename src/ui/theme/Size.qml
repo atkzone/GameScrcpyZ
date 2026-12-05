@@ -19,6 +19,9 @@ QtObject {
     final readonly property int focusRing: 2
     final readonly property int fieldGlow: 3
     final readonly property int fieldWidth: 200
+    // How much of the path bar the breadcrumbs must keep before the buttons beside it drop their
+    // words: below this the trail of folder names stops being readable.
+    final readonly property int crumbMinWidth: 160
     final readonly property int search: 34
     final readonly property int sliderWidth: 200
     final readonly property int sliderTrack: 4

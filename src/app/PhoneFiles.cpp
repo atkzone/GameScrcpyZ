@@ -919,12 +919,12 @@ QStringList PhoneFiles::selectedPaths() const
 
 bool PhoneFiles::receive(const QStringList& paths, bool cut)
 {
-    return carry(paths, m_folder, cut);
+    return carryInto(paths, m_folder, cut);
 }
 
 bool PhoneFiles::receive(const QStringList& paths, bool cut, std::function<void(bool)> done)
 {
-    return carry(paths, m_folder, cut, std::move(done));
+    return carryInto(paths, m_folder, cut, std::move(done));
 }
 
 bool PhoneFiles::sendSelectedTo(const QString& folder, bool cut)
@@ -934,7 +934,18 @@ bool PhoneFiles::sendSelectedTo(const QString& folder, bool cut)
         emit notice(tr("Nothing is selected"), QStringLiteral("warn"));
         return false;
     }
+    return carryInto(paths, folder, cut);
+}
+
+bool PhoneFiles::carryInto(const QStringList& paths, const QString& folder, bool cut)
+{
     return carry(paths, folder, cut);
+}
+
+bool PhoneFiles::carryInto(const QStringList& paths, const QString& folder, bool cut,
+                           std::function<void(bool)> done)
+{
+    return carry(paths, folder, cut, std::move(done));
 }
 
 bool PhoneFiles::removeSelected()

@@ -98,6 +98,7 @@ qt_add_qml_module(GameScrcpy
         qml/MaterialsList.qml
         qml/McpPrompts.qml
         qml/McpSettings.qml
+        qml/MenuShortcutsDialog.qml
         qml/MirrorOverlay.qml
         qml/NewComponentDialog.qml
         qml/NewProfileDialog.qml

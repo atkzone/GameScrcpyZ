@@ -919,6 +919,100 @@ TEST_CASE("a drag dropped on another pane is copied by the phone, not uploaded a
     CHECK(waitUntil(settled));
 }
 
+TEST_CASE("a drag dropped on a folder row lands in that folder, and asks for a move there")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFile("/sdcard/DCIM/a.jpg", "first");
+    storage.addFolder("/sdcard/DCIM/holiday");
+    storage.addFile("/sdcard/DCIM/holiday/day1.jpg", "day");
+    storage.addFolder("/sdcard/backup");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const bool online = true;
+    const QTemporaryDir temp;
+    PhoneFiles here(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"row-one");
+    PhoneFiles there(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"row-two");
+    FileBookmarks memory(pathOf(temp) / L"row.json");
+    FilePanes panes(memory);
+    panes.setPanes(&here, &there);
+    panes.setSplit(true);
+    const auto settled = [&] { return !here.busy() && !here.loading() && !there.busy() && !there.loading(); };
+
+    here.open(QStringLiteral("emulator-5556"));
+    there.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !here.loading() && !there.loading(); }));
+    here.enter(rowOf(here.model(), QStringLiteral("DCIM")));
+    REQUIRE(waitUntil([&] { return here.folder() == QStringLiteral("/sdcard/DCIM") && !here.loading(); }));
+    here.select(rowOf(here.model(), QStringLiteral("a.jpg")), 0);
+    REQUIRE(here.prepareDrag().isEmpty());
+    REQUIRE(waitUntil([&] { return here.dragPhase() == 2; }));
+    const QString copy = QUrl(here.dragUrls().constFirst()).toLocalFile();
+    REQUIRE(QFileInfo::exists(copy));
+
+    panes.beginCarry(0);
+    CHECK(panes.dragPane() == 0);
+    // The row the pane already shows is not a destination: the file is there already.
+    CHECK_FALSE(panes.canDropCarryIn(0, QStringLiteral("/sdcard/DCIM")));
+    CHECK_FALSE(panes.canDropCarryIn(0, QString()));
+    // A folder row inside the same pane is, and the drop into it is a move.
+    CHECK(panes.canDropCarryIn(0, QStringLiteral("/sdcard/DCIM/holiday")));
+    REQUIRE(panes.dropCarryIn(0, true, QStringLiteral("/sdcard/DCIM/holiday")));
+    REQUIRE(waitUntil(settled));
+    CHECK(storage.exists("/sdcard/DCIM/holiday/a.jpg"));
+    CHECK_FALSE(storage.exists("/sdcard/DCIM/a.jpg"));
+    // The copies made for dragging out are gone, and so is the drag.
+    CHECK_FALSE(QFileInfo::exists(copy));
+    CHECK(panes.dragPane() == -1);
+    CHECK(here.dragPhase() == 0);
+}
+
+TEST_CASE("carryInto names its own folder and keeps the guards the clipboard path uses")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFile("/sdcard/DCIM/a.jpg", "first");
+    storage.addFolder("/sdcard/DCIM/holiday");
+    storage.addFile("/sdcard/DCIM/holiday/day1.jpg", "day");
+    storage.addFolder("/sdcard/backup");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const bool online = true;
+    const QTemporaryDir temp;
+    PhoneFiles files(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"carryinto");
+    QStringList notices;
+    QObject::connect(&files, &PhoneFiles::notice,
+                     [&notices](const QString& text, const QString& tone) { notices.append(tone + u' ' + text); });
+    const auto settled = [&] { return !files.busy() && !files.loading(); };
+
+    files.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !files.loading(); }));
+    files.enter(rowOf(files.model(), QStringLiteral("DCIM")));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/DCIM") && !files.loading(); }));
+
+    // A copy to a folder the pane is not showing, which is what a drop on a row asks for.
+    REQUIRE(files.carryInto(QStringList{QStringLiteral("/sdcard/DCIM/a.jpg")},
+                            QStringLiteral("/sdcard/backup"), false));
+    REQUIRE(waitUntil(settled));
+    CHECK(storage.exists("/sdcard/backup/a.jpg"));
+    CHECK(storage.exists("/sdcard/DCIM/a.jpg"));
+
+    // The same two refusals the clipboard path has, because it is the same guard.
+    CHECK_FALSE(files.carryInto(QStringList{QStringLiteral("/sdcard/backup/a.jpg")},
+                                QStringLiteral("/sdcard/backup"), false));
+    CHECK(notices.back().startsWith(QStringLiteral("warn ")));
+    CHECK_FALSE(files.carryInto(QStringList{QStringLiteral("/sdcard/DCIM/holiday")},
+                                QStringLiteral("/sdcard/DCIM/holiday/day1"), true));
+    CHECK(notices.back().startsWith(QStringLiteral("warn ")));
+
+    // And a move, which leaves the folder it came from.
+    REQUIRE(files.carryInto(QStringList{QStringLiteral("/sdcard/DCIM/a.jpg")},
+                            QStringLiteral("/sdcard/DCIM/holiday"), true));
+    REQUIRE(waitUntil(settled));
+    CHECK(storage.exists("/sdcard/DCIM/holiday/a.jpg"));
+    CHECK_FALSE(storage.exists("/sdcard/DCIM/a.jpg"));
+}
+
 TEST_CASE("a copy into the other pane is offered only when both panes are on the same phone and folder")
 {
     const FilesApplication application;

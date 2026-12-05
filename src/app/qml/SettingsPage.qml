@@ -841,14 +841,13 @@ Item {
                     device: false
                 }
 
-                // Listed so that every key the file manager answers to is in one place. The keys
-                // themselves are fixed for now; only the mirror window can be rebound.
+                // Listed so that every key the file manager answers to is in one place, and so a
+                // key can be recorded here as well as from the page's own menu.
                 ShortcutCard {
                     title: qsTr("File manager")
                     iconName: "folder-open"
                     tone: ""
                     scope: "files"
-                    readOnly: true
                 }
 
                 ShortcutCard {
@@ -856,7 +855,6 @@ Item {
                     iconName: "sync"
                     tone: ""
                     scope: "sync"
-                    readOnly: true
                 }
 
                 // The quick paths, with their own chords. They are editable here because each one
@@ -1393,8 +1391,8 @@ Item {
         // Which module's commands this card lists. Empty keeps the old split: the mirror window
         // against everything that works anywhere.
         property string scope: ""
-        // Listed, not rebindable. The file manager and the sync page are here so their keys are
-        // visible in one place, not so they can be changed yet.
+        // Listed, not rebindable -- kept as a per-card override: nothing sets it today, because
+        // every listed command can now record a key.
         property bool readOnly: false
 
         width: parent ? parent.width : implicitWidth

@@ -672,40 +672,65 @@ PhoneFiles* FilePanes::paneFiles(int pane) const
 void FilePanes::beginCarry(int pane)
 {
     m_dragPane = paneFiles(pane) != nullptr ? pane : -1;
+    emit dragPaneChanged();
 }
 
 void FilePanes::endCarry()
 {
     m_dragPane = -1;
+    emit dragPaneChanged();
 }
 
-bool FilePanes::canDropCarry(int pane) const
+bool FilePanes::canDropCarryIn(int pane, const QString& folder) const
 {
     const PhoneFiles* const source = paneFiles(m_dragPane);
     const PhoneFiles* const target = paneFiles(pane);
-    if (source == nullptr || target == nullptr || source == target) {
+    if (source == nullptr || target == nullptr) {
         return false;
+    }
+    if (source == target) {
+        // Dropped on a row of the pane it came from: the row is the destination, so dropping onto
+        // the folder the pane already shows would only ask the phone to rewrite what it has.
+        if (folder.isEmpty() || folder == source->folder()) {
+            return false;
+        }
     }
     // The two lists are normally the same phone, but a window can be pointed elsewhere while a
     // drag is in flight; copying between phones is not a rename and needs the slow path.
     return !source->dragPaths().isEmpty() && source->serial() == target->serial();
 }
 
-bool FilePanes::dropCarry(int pane)
+bool FilePanes::canDropCarry(int pane) const
 {
-    if (!canDropCarry(pane)) {
+    return canDropCarryIn(pane, {});
+}
+
+bool FilePanes::dropCarryIn(int pane, bool cut, const QString& folder)
+{
+    if (!canDropCarryIn(pane, folder)) {
         return false;
     }
     PhoneFiles* const source = paneFiles(m_dragPane);
     PhoneFiles* const target = paneFiles(pane);
     // Read before the copies go away: discarding them also clears the paths.
     const QStringList paths = source->dragPaths();
+    const QString where = folder.isEmpty() ? target->folder() : folder;
     source->discardDragCopies();
     m_dragPane = -1;
-    // Every path is already on this phone, so the copy costs a rename instead of a download and an
+    emit dragPaneChanged();
+    // Every path is already on this phone, so the move costs a rename instead of a download and an
     // upload. The target refuses the one case that would be wrong -- dropping something back into
     // the folder it came from -- and says so.
-    return target->receive(paths, false);
+    return target->carryInto(paths, where, cut, [source, cut](bool ok) {
+        if (ok && cut) {
+            source->refresh();
+        }
+    });
+}
+
+bool FilePanes::dropCarry(int pane)
+{
+    return dropCarryIn(pane, false, {});
 }
 
 }

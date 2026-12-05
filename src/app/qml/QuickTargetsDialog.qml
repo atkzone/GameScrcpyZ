@@ -40,6 +40,9 @@ Dialog {
                                                                              : FilePanes.firstPane)
                                                     : FilePanes.firstPane
     readonly property int picked: selected !== null ? selected.selectedCount : 0
+    // The phone the picker walks: the pane under the keyboard, which is where the selection came
+    // from.
+    readonly property string phone: selected !== null ? selected.serial : ""
 
     function start(which: string) {
         dialog.mode = which
@@ -200,32 +203,56 @@ Dialog {
             }
         }
 
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: Theme.size.control
-            radius: Theme.radius.sm
-            color: Theme.colors.bgSunken
-            border.width: Theme.size.stroke
-            border.color: pathField.activeFocus ? Theme.colors.accentLine : Theme.colors.strokeSubtle
-
-            TextField {
-                id: pathField
-
-                objectName: "quickPathField"
-                anchors.fill: parent
-                anchors.margins: Theme.space.xs
-                placeholderText: qsTr("A folder on the phone, such as /sdcard/DCIM")
-                text: dialog.draft
-                onTextEdited: dialog.draft = text
-            }
-        }
-
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.space.sm
 
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Theme.size.control
+                radius: Theme.radius.sm
+                color: Theme.colors.bgSunken
+                border.width: Theme.size.stroke
+                border.color: pathField.activeFocus ? Theme.colors.accentLine : Theme.colors.strokeSubtle
+
+                TextField {
+                    id: pathField
+
+                    objectName: "quickPathField"
+                    anchors.fill: parent
+                    anchors.margins: Theme.space.xs
+                    placeholderText: qsTr("A folder on the phone, such as /sdcard/DCIM")
+                    text: dialog.draft
+                    onTextEdited: dialog.draft = text
+                }
+            }
+
+            // The path is on the phone, so this walks the phone: the folders worth keeping are
+            // rarely the ones whose names can be typed from memory.
+            Button {
+                objectName: "quickBrowse"
+                tone: "ghost"
+                small: true
+                iconName: "folder-search"
+                toolTip: qsTr("Browse for a folder on the phone")
+                Accessible.name: qsTr("Browse for a folder on the phone")
+                enabled: dialog.phone !== ""
+                onClicked: quickPicker.start(dialog.phone,
+                                             dialog.draft.trim() !== "" ? dialog.draft : dialog.here)
+            }
+        }
+
+        // Two rows of two, so the four long labels stop pushing each other out of the dialog.
+        GridLayout {
+            Layout.fillWidth: true
+            columns: 2
+            rowSpacing: Theme.space.sm
+            columnSpacing: Theme.space.sm
+
             Button {
                 objectName: "quickAddMove"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 tone: "ghost"
                 small: true
                 iconName: "scissors"
@@ -236,6 +263,8 @@ Dialog {
 
             Button {
                 objectName: "quickAddCopy"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 tone: "ghost"
                 small: true
                 iconName: "copy"
@@ -244,12 +273,10 @@ Dialog {
                 onClicked: dialog.addPath(dialog.draft, false)
             }
 
-            Item {
-                Layout.fillWidth: true
-            }
-
             Button {
                 objectName: "quickAddHereMove"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 tone: "ghost"
                 small: true
                 iconName: "plus"
@@ -260,6 +287,8 @@ Dialog {
 
             Button {
                 objectName: "quickAddHereCopy"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 tone: "ghost"
                 small: true
                 iconName: "plus"
@@ -278,5 +307,12 @@ Dialog {
             font.pixelSize: Theme.type.caption.size
             wrapMode: Text.Wrap
         }
+    }
+
+    PhoneFolderPicker {
+        id: quickPicker
+
+        objectName: "quickFolderPicker"
+        onFolderChosen: folder => dialog.draft = folder
     }
 }
