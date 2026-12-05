@@ -672,13 +672,30 @@ PhoneFiles* FilePanes::paneFiles(int pane) const
 void FilePanes::beginCarry(int pane)
 {
     m_dragPane = paneFiles(pane) != nullptr ? pane : -1;
+    m_dragPaths.clear();
+    emit dragPaneChanged();
+}
+
+void FilePanes::beginCarryPaths(int pane, const QStringList& paths)
+{
+    m_dragPane = paneFiles(pane) != nullptr && !paths.isEmpty() ? pane : -1;
+    m_dragPaths = m_dragPane >= 0 ? paths : QStringList();
     emit dragPaneChanged();
 }
 
 void FilePanes::endCarry()
 {
     m_dragPane = -1;
+    m_dragPaths.clear();
     emit dragPaneChanged();
+}
+
+QStringList FilePanes::carryPaths(const PhoneFiles* source) const
+{
+    if (!m_dragPaths.isEmpty()) {
+        return m_dragPaths;
+    }
+    return source != nullptr ? source->dragPaths() : QStringList();
 }
 
 bool FilePanes::canDropCarryIn(int pane, const QString& folder) const
@@ -695,9 +712,18 @@ bool FilePanes::canDropCarryIn(int pane, const QString& folder) const
             return false;
         }
     }
+    const QStringList paths = carryPaths(source);
+    if (paths.isEmpty()) {
+        return false;
+    }
+    // A folder dropped on its own row, or a file on the folder it already sits in: the carry would
+    // refuse it, so the cursor should not offer it in the first place.
+    if (!folder.isEmpty() && paths.contains(folder)) {
+        return false;
+    }
     // The two lists are normally the same phone, but a window can be pointed elsewhere while a
     // drag is in flight; copying between phones is not a rename and needs the slow path.
-    return !source->dragPaths().isEmpty() && source->serial() == target->serial();
+    return source->serial() == target->serial();
 }
 
 bool FilePanes::canDropCarry(int pane) const
@@ -713,9 +739,13 @@ bool FilePanes::dropCarryIn(int pane, bool cut, const QString& folder)
     PhoneFiles* const source = paneFiles(m_dragPane);
     PhoneFiles* const target = paneFiles(pane);
     // Read before the copies go away: discarding them also clears the paths.
-    const QStringList paths = source->dragPaths();
+    const QStringList paths = carryPaths(source);
     const QString where = folder.isEmpty() ? target->folder() : folder;
-    source->discardDragCopies();
+    // Only a drag that went through the prepared copies has any to throw away.
+    if (m_dragPaths.isEmpty()) {
+        source->discardDragCopies();
+    }
+    m_dragPaths.clear();
     m_dragPane = -1;
     emit dragPaneChanged();
     // Every path is already on this phone, so the move costs a rename instead of a download and an

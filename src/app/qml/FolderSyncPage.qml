@@ -43,9 +43,6 @@ Item {
 
     // The rules as separate lines, which is what the chips show and what a click takes back off.
     // A '#' line is a note to the reader, so it is not something to remove.
-    // Chords are looked up in this page's scope first, so Ctrl+F here need not mean the same as it
-    // does on the files page.
-    onVisibleChanged: Commands.setActiveScope(visible ? "sync" : "hub")
 
     function ignoreLines(id) {
         const text = page.pairField(id, "ignore", "")

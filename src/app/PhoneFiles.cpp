@@ -917,12 +917,22 @@ QStringList PhoneFiles::selectedPaths() const
     return paths;
 }
 
+QString PhoneFiles::rowPath(int row) const
+{
+    const PhoneEntry* const entry = m_model.entry(row);
+    return entry != nullptr ? remoteChild(m_folder, entry->name) : QString();
+}
+
+bool PhoneFiles::rowIsFolder(int row) const
+{
+    const PhoneEntry* const entry = m_model.entry(row);
+    return entry != nullptr && entry->directory;
+}
+
 bool PhoneFiles::receive(const QStringList& paths, bool cut)
 {
     return carryInto(paths, m_folder, cut);
-}
-
-bool PhoneFiles::receive(const QStringList& paths, bool cut, std::function<void(bool)> done)
+}bool PhoneFiles::receive(const QStringList& paths, bool cut, std::function<void(bool)> done)
 {
     return carryInto(paths, m_folder, cut, std::move(done));
 }

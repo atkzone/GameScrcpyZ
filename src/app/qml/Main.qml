@@ -874,6 +874,19 @@ Window {
         }
     }
 
+    // Which module owns the keys: the shell answers once, here, because a page nested inside
+    // another cannot tell when the page above it is put away. Leaving the devices page for the sync
+    // page changes the visibility of the devices page, not of the file list inside it.
+    readonly property string activeModule: {
+        if (pageHost.current === devicesPage && devicesPage.filesSerial !== "")
+            return "files"
+        if (pageHost.current === syncPage)
+            return "sync"
+        return "hub"
+    }
+
+    onActiveModuleChanged: Commands.setActiveScope(root.activeModule)
+
     DropArea {
         id: packageDrop
 
@@ -1155,6 +1168,7 @@ Window {
     }
 
     Component.onCompleted: {
+        Commands.setActiveScope(root.activeModule)
         chrome.attach()
         if (AppSettings.placeWindow(root))
             root.showMaximized()

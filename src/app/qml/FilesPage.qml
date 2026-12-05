@@ -127,6 +127,9 @@ Item {
     // A drag cannot be read for its modifier keys -- the drop event Qt hands over has none -- so the
     // press that started it records them here and the drop reads this.
     property int dragModifiers: Qt.NoModifier
+    // The row a drag is currently over and would go into, -1 when it is not over one. The list
+    // highlights it, so the drop says where it will land before it lands.
+    property int dropRow: -1
     readonly property bool dragForceCopy: (page.dragModifiers & Qt.ControlModifier) !== 0
     readonly property bool dragForceMove: (page.dragModifiers & Qt.ShiftModifier) !== 0
 
@@ -731,9 +734,13 @@ Item {
                 page.files.copySelection(false)
                 break
             case "files.paste":
-                // What was copied on this computer: files, folders or a screenshot.
-                if (page.files.pasteFromSystemClipboard() > 0)
+                // What was copied on this computer goes up, unless something was copied inside the
+                // phone from this very page: then that is what the user means to put down.
+                if (page.files.clipboardCount > 0) {
+                    page.files.paste()
+                } else if (page.files.pasteFromSystemClipboard() > 0) {
                     page.transfersOpen = true
+                }
                 break
             case "files.selectAll":
                 page.files.selectAll()
@@ -1226,15 +1233,40 @@ Item {
             Accessible.name: name
             Accessible.selected: selected
 
+            // Rows are dragged as rows: the paths are already on this phone, so a drop on a folder
+            // row or on the other pane can act at once, without the download the export path needs.
+            // The copies for dragging out are only prepared when the drag ends outside the window.
+            property bool carrying: false
+
+            Drag.active: row.carrying
+            Drag.dragType: Drag.Automatic
+            // Both, so a drop that tidies up inside one pane can show the move cursor while a drop
+            // on the other pane shows the copy one.
+            Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
+            Drag.hotSpot: Qt.point(rowMouse.origin.x, rowMouse.origin.y)
+            Drag.mimeData: ({ "application/x-gamescrcpy-paths": page.files.selectedPaths().join("\n") })
+            Drag.onDragFinished: dropAction => {
+                const wasCarrying = row.carrying
+                row.carrying = false
+                page.dragModifiers = Qt.NoModifier
+                if (!wasCarrying)
+                    return
+                FilePanes.endCarry()
+                // Nothing wanted it, so it was let go outside this window: make the copies a drag
+                // out needs, and the chip appears for that second, deliberate drag.
+                if (dropAction === Qt.IgnoreAction)
+                    page.dragOut(row.index)
+            }
+
             Rectangle {
                 anchors.fill: parent
                 radius: Theme.radius.sm
-                color: rowDrop.wanted ? Theme.colors.accentSubtle
+                color: page.dropRow === row.index ? Theme.colors.accentSubtle
                       : row.selected ? Theme.colors.stateSelected
                       : rowMouse.containsMouse ? Theme.colors.stateHover : "transparent"
-                border.width: rowDrop.wanted ? Theme.size.focusRing
+                border.width: page.dropRow === row.index ? Theme.size.focusRing
                             : row.selected ? Theme.size.stroke : 0
-                border.color: rowDrop.wanted ? Theme.colors.accentLine : Theme.colors.strokeDefault
+                border.color: page.dropRow === row.index ? Theme.colors.accentLine : Theme.colors.strokeDefault
             }
 
             Icon {
@@ -1296,36 +1328,10 @@ Item {
                 font.features: ({ "tnum": 1 })
             }
 
-            // A folder row is a place to put files, not just a label. A drag that started in this
-            // window has the same paths on this phone, so dropping on the row moves or copies the
-            // selection into that subfolder instead of into the folder the pane shows. The area
-            // takes no presses, so selection and the drag itself stay with the mouse area below.
-            DropArea {
-                id: rowDrop
-
-                objectName: "fileRowDrop"
-                anchors.fill: parent
-                // Highlighted only while this row would actually take the drop.
-                property bool wanted: false
-
-                enabled: row.directory && page.files.online && FilePanes.dragPane >= 0
-                         && page.files.dragPhase === 2 // PhoneFiles::kDragReady
-                keys: ["text/uri-list"]
-                onEntered: drag => {
-                    rowDrop.wanted = FilePanes.canDropCarryIn(page.pane, row.path)
-                    if (rowDrop.wanted)
-                        drag.accept(Qt.CopyAction)
-                    else
-                        drag.accepted = false
-                }
-                onExited: rowDrop.wanted = false
-                onDropped: drop => {
-                    rowDrop.wanted = false
-                    drop.accept(Qt.CopyAction)
-                    FilePanes.dropCarryIn(page.pane, page.dragCutFor(page.pane), row.path)
-                }
-            }
-
+            // A folder row is a place to put files, not just a label: the page-level drop area below
+            // reads which row the cursor is over and drops into that folder. It is one area and not
+            // one per row because Qt delivers a drag to a single area, and a stack of nested ones
+            // decides that by position in the tree rather than by which row is under the cursor.
             MouseArea {
                 id: rowMouse
 
@@ -1351,7 +1357,15 @@ Item {
                     rowMouse.dragging = true
                     page.dragModifiers = mouse.modifiers
                     page.lastRow = row.index
-                    page.dragOut(row.index)
+                    // Dragging a row that was not part of the selection drags that row alone, the
+                    // way a file manager does; a drag that starts on a selected row takes the
+                    // whole selection with it.
+                    if (!row.selected)
+                        page.files.select(row.index, Qt.NoModifier)
+                    // Told before the drag starts, which happens the moment carrying turns true: the
+                    // drop reads this to know what is being carried and where from.
+                    FilePanes.beginCarryPaths(page.pane, page.files.selectedPaths())
+                    row.carrying = true
                 }
                 onClicked: mouse => {
                     if (rowMouse.dragging)
@@ -1399,10 +1413,27 @@ Item {
         // data only holds the copies made for dragging out, and pushing those back is both a wasted
         // round trip and, when the drop lands where the files came from, a rewrite of them.
         property bool fromPane: false
-        onEntered: drag => {
-            fileDrop.fromPane = FilePanes.canDropCarry(page.pane)
+        // What a drop right now would do: "row" into the folder row under the cursor, "carry" into
+        // the folder this pane shows, "upload" for files coming from this computer, and "" when the
+        // drop has nowhere to go.
+        property string mode: ""
+        readonly property bool carrying: mode === "row" || mode === "carry"
+
+        // Read again on every move, because a folder row that happens to be under the cursor is the
+        // destination, and the cursor can reach it after the drag arrived over something else.
+        function refresh(drag): void {
+            fileDrop.fromPane = FilePanes.dragPane >= 0
+            page.dropRow = -1
             if (fileDrop.fromPane) {
-                drag.accept(Qt.CopyAction)
+                const at = fileDrop.mapToItem(list.contentItem, drag.x, drag.y)
+                const row = list.indexAt(at.x, at.y)
+                if (row >= 0 && page.files.rowIsFolder(row)
+                        && FilePanes.canDropCarryIn(page.pane, page.files.rowPath(row))) {
+                    page.dropRow = row
+                    fileDrop.mode = "row"
+                    return
+                }
+                fileDrop.mode = FilePanes.canDropCarry(page.pane) ? "carry" : ""
                 return
             }
             let local = false
@@ -1410,27 +1441,55 @@ Item {
                 if (drag.urls[i].toString().startsWith("file:"))
                     local = true
             }
-            if (local)
-                drag.accept(Qt.CopyAction)
-            else
-                drag.accepted = false
+            fileDrop.mode = local ? "upload" : ""
         }
-        onExited: fileDrop.fromPane = false
-        onDropped: drop => {
-            drop.accept(Qt.CopyAction)
-            const carried = fileDrop.fromPane
-            fileDrop.fromPane = false
-            if (carried) {
-                FilePanes.dropCarryIn(page.pane, page.dragCutFor(page.pane), "")
+
+        // An area that turns a drag away when it first arrives is not asked again, so a drag that
+        // entered over a plain row could never offer a folder row further down. What this page
+        // takes is settled on arrival; what the drop would do is settled on every move.
+        onEntered: drag => {
+            fileDrop.refresh(drag)
+            if (fileDrop.mode === "" && !fileDrop.fromPane) {
+                drag.accepted = false
                 return
             }
-            if (page.files.upload(drop.urls) > 0)
-                page.transfersOpen = true
+            drag.accept(fileDrop.carrying && page.dragCutFor(page.pane) ? Qt.MoveAction : Qt.CopyAction)
+        }
+        onPositionChanged: drag => {
+            fileDrop.refresh(drag)
+            drag.accept(fileDrop.carrying && page.dragCutFor(page.pane) ? Qt.MoveAction : Qt.CopyAction)
+        }
+        onExited: {
+            fileDrop.mode = ""
+            fileDrop.fromPane = false
+            page.dropRow = -1
+        }
+        onDropped: drop => {
+            const mode = fileDrop.mode
+            const row = page.dropRow
+            fileDrop.mode = ""
+            fileDrop.fromPane = false
+            page.dropRow = -1
+            if (mode === "row" || mode === "carry") {
+                drop.accept(page.dragCutFor(page.pane) ? Qt.MoveAction : Qt.CopyAction)
+                FilePanes.dropCarryIn(page.pane, page.dragCutFor(page.pane),
+                                      mode === "row" ? page.files.rowPath(row) : "")
+                return
+            }
+            if (mode === "upload") {
+                drop.accept(Qt.CopyAction)
+                if (page.files.upload(drop.urls) > 0)
+                    page.transfersOpen = true
+                return
+            }
+            // Dropped on the folder the files already sit in, or between the rows: accepted so the
+            // drag does not turn into a download for dragging out, and otherwise does nothing.
+            drop.accept(Qt.CopyAction)
         }
 
         Rectangle {
             anchors.fill: parent
-            visible: fileDrop.containsDrag
+            visible: fileDrop.mode === "upload" || fileDrop.mode === "carry"
             radius: Theme.radius.lg
             color: Theme.colors.bgFrosted
             border.width: Theme.size.focusRing
@@ -1450,7 +1509,7 @@ Item {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     textFormat: Text.PlainText
-                    text: fileDrop.fromPane
+                    text: fileDrop.carrying
                           ? (page.dragCutFor(page.pane) ? qsTr("Drop to move it here")
                                                         : qsTr("Drop to copy it here"))
                           : qsTr("Drop to upload to %1").arg(page.folderName)

@@ -318,6 +318,10 @@ public:
     // The selected rows as paths on this phone. The split view carries them from one pane to the
     // other, where going through the clipboard would lose whatever the user copied earlier.
     [[nodiscard]] Q_INVOKABLE QStringList selectedPaths() const;
+    // What the row at `row` is. A drop that lands on a folder row is a drop into that folder, so the
+    // page reads the destination from the row rather than from the folder the pane shows.
+    [[nodiscard]] Q_INVOKABLE QString rowPath(int row) const;
+    [[nodiscard]] Q_INVOKABLE bool rowIsFolder(int row) const;
     // Copies or moves those paths into the folder this pane shows. Same phone on both sides, so
     // nothing passes through this computer; refuses a folder that would land inside itself and a
     // target that is the source's own folder. The overload with a callback is what the split view

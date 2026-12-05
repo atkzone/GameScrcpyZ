@@ -181,6 +181,10 @@ public:
     // for dragging out being uploaded again -- which, dropped back where the files came from, used
     // to rewrite them and move their timestamps.
     Q_INVOKABLE void beginCarry(int pane);
+    // A drag of rows, which never goes near this computer: the paths travel with it, so a drop on a
+    // folder row or on the other pane can act at once instead of waiting for copies to be made for
+    // dragging out. beginCarry() above is the same drag once those copies exist.
+    Q_INVOKABLE void beginCarryPaths(int pane, const QStringList& paths);
     Q_INVOKABLE void endCarry();
     [[nodiscard]] Q_INVOKABLE bool canDropCarry(int pane) const;
     Q_INVOKABLE bool dropCarry(int pane);
@@ -217,6 +221,9 @@ signals:
 
 private:
     [[nodiscard]] bool usablePane(int pane) const;
+    // What is being carried: the paths the drag started from when the page said so, otherwise the
+    // ones the prepared copies stand for.
+    [[nodiscard]] QStringList carryPaths(const PhoneFiles* source) const;
     // The pane's own list, or nothing when that pane is not on screen.
     [[nodiscard]] PhoneFiles* paneFiles(int pane) const;
     // Hands the remembered order to both lists. Called when the panes are attached, when another
@@ -236,6 +243,8 @@ private:
     PhoneFiles* m_second = nullptr;
     // The pane a drag started on, or -1 when nothing is being dragged.
     int m_dragPane = -1;
+    // The phone paths a row drag carries, empty when the drag went through the copies instead.
+    QStringList m_dragPaths;
 };
 
 }
