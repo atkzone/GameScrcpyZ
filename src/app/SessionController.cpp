@@ -924,7 +924,8 @@ void SessionController::start(session::TransportChoice transport, const settings
         video.codec = protocol::VideoCodec::Av1;
         break;
     }
-    const bool controlOnly = m_pictureSource != settings::PictureSource::Phone && !showsAppDisplay();
+    const bool controlOnly = !m_handshakeOnly && m_pictureSource != settings::PictureSource::Phone &&
+                             !showsAppDisplay();
     video.maxSize = controlOnly ? kControlOnlyMaxSize : static_cast<std::uint16_t>(settings.video.maxSize);
     video.maxFps = controlOnly ? kControlOnlyMaxFps : static_cast<std::uint16_t>(settings.video.maxFps);
     video.bitrate = controlOnly ? kControlOnlyBitrate : static_cast<std::uint32_t>(settings.video.bitrateKbps) * 1000U;
@@ -937,8 +938,13 @@ void SessionController::start(session::TransportChoice transport, const settings
         video.virtualHeight = static_cast<std::uint16_t>(std::max(0, m_appDisplaySize.height()));
         video.virtualDensity = static_cast<std::uint16_t>(std::max(0, m_appDisplayDensity));
     }
-    options.video = video;
-    if (!showsAppDisplay()) {
+    // No video channel at all when only the app list is wanted: the server opens its channels one at
+    // a time, so the bulk channel that carries the list arrives without a video channel beside it,
+    // and nothing on the phone creates an encoder for a session that never shows a frame.
+    if (!m_handshakeOnly) {
+        options.video = video;
+    }
+    if (!showsAppDisplay() && !m_handshakeOnly) {
         protocol::ConfigureAudio audio;
         audio.enabled = settings.audio.enabled && m_pictureSource != settings::PictureSource::Capture;
         audio.bitrate = static_cast<std::uint32_t>(settings.audio.bitrateKbps) * 1000U;
@@ -960,6 +966,9 @@ void SessionController::start(session::TransportChoice transport, const settings
               "keeps the touch positions and the screen's turn",
               qUtf8Printable(m_serial), static_cast<unsigned>(kControlOnlyMaxSize),
               static_cast<unsigned>(kControlOnlyMaxFps));
+    }
+    if (m_handshakeOnly) {
+        qInfo("%s opens a session with no video channel: it lists apps and nothing else", qUtf8Printable(m_serial));
     }
     m_controlSink = std::make_unique<SessionControlSink>(*m_session);
     m_channel->setTouchRateHz(settings.touch.rateHz);

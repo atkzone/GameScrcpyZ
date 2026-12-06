@@ -356,7 +356,8 @@ QString AppCatalog::problem() const
         return {};
     }
     if (!m_availability.connected) {
-        return tr("Mirror this phone to see and start its apps");
+        return m_availability.connecting ? tr("Connecting to this phone")
+                                         : tr("Connect this phone to see and start its apps");
     }
     if (!m_availability.apps) {
         return tr("This phone cannot list its apps");
@@ -406,6 +407,9 @@ void AppCatalog::setFilter(int filter)
 void AppCatalog::open(const QString& serial)
 {
     if (serial != m_serial) {
+        if (!m_serial.isEmpty() && m_actions.closeSession) {
+            m_actions.closeSession(m_serial);
+        }
         m_serial = serial;
         m_model.reset({});
         m_iconQueue.clear();
@@ -428,6 +432,11 @@ void AppCatalog::open(const QString& serial)
     }
     m_wantList = !serial.isEmpty();
     m_listFailed = false;
+    // The list needs a session and the phone is not always mirrored. Asking here keeps a phone that
+    // is only being browsed down to one process, and only while the page is open.
+    if (!serial.isEmpty() && m_actions.openSession) {
+        m_actions.openSession(serial);
+    }
     refresh();
 }
 

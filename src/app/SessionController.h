@@ -67,6 +67,11 @@ public:
     void forceTouchBackend(std::optional<TouchBackend> backend) noexcept { m_forcedTouch = backend; }
     void setPictureSource(settings::PictureSource source) noexcept { m_pictureSource = source; }
     [[nodiscard]] settings::PictureSource pictureSource() const noexcept { return m_pictureSource; }
+    // A session that only lists apps and reads capabilities: no video channel at all, so no encoder
+    // is created and no frame is ever sent. The app page needs nothing else, and a phone that is not
+    // mirrored has no main session to borrow one from.
+    void setHandshakeOnly(bool on) noexcept { m_handshakeOnly = on; }
+    [[nodiscard]] bool handshakeOnly() const noexcept { return m_handshakeOnly; }
     void setTouchMethods(TouchMethodSource* methods) noexcept { m_touchMethods = methods; }
     [[nodiscard]] const QString& extensionTouchProblem() const noexcept { return m_extensionTouchProblem; }
     void setUsbPhone(std::optional<platform::UsbPhone> phone) { m_usbPhone = std::move(phone); }
@@ -222,6 +227,7 @@ private:
     std::optional<TouchBackend> m_forcedTouch;
     TouchBackend m_touchBackend = TouchBackend::Injection;
     settings::PictureSource m_pictureSource = settings::PictureSource::Phone;
+    bool m_handshakeOnly = false;
     std::unique_ptr<NoTouchSink> m_noTouch;
     bool m_touchNoted = false;
     bool m_touchMissing = false;

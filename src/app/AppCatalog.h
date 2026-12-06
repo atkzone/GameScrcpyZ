@@ -101,6 +101,9 @@ private:
 struct AppAvailability {
     QString name;
     bool connected = false;
+    // The phone is answering, but the list is not there yet: a session that only lists apps takes a
+    // moment to start, and "connect this phone" would be wrong while it is already connecting.
+    bool connecting = false;
     bool apps = false;
     bool bulk = false;
     bool independent = false;
@@ -182,6 +185,11 @@ public:
     struct Actions {
         std::function<quint64(const QString& serial, PackageAction action, const QString& package)> act;
         std::function<quint64(const QString& serial, const QString& apkPath)> install;
+        // The list needs a session, and the phone is not always mirrored. Opening the page asks for
+        // one and closing it gives it back, so a phone that is only being browsed costs one process
+        // while the page is in front of the user and nothing after it.
+        std::function<void(const QString& serial)> openSession;
+        std::function<void(const QString& serial)> closeSession;
     };
 
     AppCatalog(std::filesystem::path iconDirectory, Source source, QObject* parent = nullptr);

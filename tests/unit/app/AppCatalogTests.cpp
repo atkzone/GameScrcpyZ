@@ -62,6 +62,8 @@ struct FakePhone {
     bool refuseIcons = false;
     std::vector<std::tuple<quint64, PackageAction, QString>> acts;
     std::vector<std::pair<quint64, QString>> installs;
+    QStringList openedSessions;
+    QStringList closedSessions;
     QStringList pinnedPackages;
     QStringList pinnedCalls;
     QStringList unpinnedCalls;
@@ -79,7 +81,9 @@ struct FakePhone {
                     [this](const QString&, const QString& apkPath) {
                         installs.emplace_back(++lastJob, apkPath);
                         return lastJob;
-                    }};
+                    },
+                .openSession = [this](const QString& serial) { openedSessions.append(serial); },
+                .closeSession = [this](const QString& serial) { closedSessions.append(serial); }};
     }
 
     AppCatalog::Source source()
@@ -403,6 +407,49 @@ TEST_CASE("launching names the app, and an independent display only where the ph
                                         QStringLiteral("A com.game Game independent"),
                                         QStringLiteral("A com.game Game tablet"),
                                         QStringLiteral("A com.game Game phone")});
+}
+
+TEST_CASE("the app page asks for a session of its own, so a phone that is not mirrored can still open a window")
+{
+    QTemporaryDir dir;
+    FakePhone phone;
+    phone.availability = {};
+    AppCatalog catalog(pathOf(dir), phone.source());
+    catalog.setActions(phone.actions());
+
+    catalog.open(QStringLiteral("A"));
+    CHECK(phone.openedSessions == QStringList{QStringLiteral("A")});
+    // A phone that is not mirrored used to answer "Mirror this phone...", which said the page needed
+    // a mirror rather than a session of its own.
+    CHECK_FALSE(catalog.ready());
+    CHECK(catalog.problem() == QStringLiteral("Connect this phone to see and start its apps"));
+
+    // The session that only lists apps answers what a mirror would: the list and an independent
+    // window both work with no mirror up.
+    phone.availability = {.name = QStringLiteral("Pixel 8"),
+                          .connected = true,
+                          .apps = true,
+                          .bulk = true,
+                          .independent = true};
+    catalog.availabilityChanged(QStringLiteral("A"));
+    CHECK(catalog.ready());
+    catalog.listed(QStringLiteral("A"), phone.lists[0], {entry("com.game", "Game", 1, true)});
+    catalog.launch(QStringLiteral("com.game"), true);
+    CHECK(phone.launches == QStringList{QStringLiteral("A com.game Game independent")});
+
+    catalog.close();
+    CHECK(phone.closedSessions == QStringList{QStringLiteral("A")});
+}
+
+TEST_CASE("a session that is still starting says it is connecting rather than that the phone is not connected")
+{
+    QTemporaryDir dir;
+    FakePhone phone;
+    phone.availability = {.name = QStringLiteral("Pixel 8"), .connecting = true};
+    AppCatalog catalog(pathOf(dir), phone.source());
+    catalog.open(QStringLiteral("A"));
+    CHECK_FALSE(catalog.ready());
+    CHECK(catalog.problem() == QStringLiteral("Connecting to this phone"));
 }
 
 TEST_CASE("pinned apps come back in pin order and pinning asks the source")

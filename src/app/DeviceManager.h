@@ -263,6 +263,13 @@ public:
     void forceTouchBackend(TouchBackend backend);
     void setAppCatalog(AppCatalog* catalog);
     [[nodiscard]] AppAvailability appAvailability(const QString& serial) const;
+    // The session the app page reads a phone through: the mirror's own when it is streaming, and
+    // otherwise a session opened just for the list, with no video channel at all. The app page asks
+    // for one when it opens and gives it back when it closes, so a phone that is not being mirrored
+    // costs one extra process only while the page is in front of the user.
+    [[nodiscard]] SessionController* catalogSession(const QString& serial) const;
+    SessionController* ensureCatalogSession(const QString& serial);
+    void releaseCatalogSession(const QString& serial);
     bool requestApps(const QString& serial, std::uint32_t requestId);
     bool requestAppIcon(const QString& serial, std::uint32_t requestId, const QString& package, int sizePx);
     // Pulls the app's apk and unpacks its launcher icon on this computer, without asking the phone
@@ -888,6 +895,9 @@ private:
     std::unique_ptr<CompanionLan> m_companionLan;
     std::optional<CompanionComputer> m_thisComputer;
     std::vector<Row> m_rows;
+    // Sessions that only carry the app list, for phones that are not mirrored. They stay out of
+    // m_rows on purpose: a row is a device the user sees, and these are bookkeeping.
+    QHash<QString, SessionController*> m_catalogs;
     std::optional<session::SessionFailure> m_adbFailure;
     QString m_adbProblem;
     QString m_adbAction;

@@ -857,6 +857,27 @@ TEST_CASE("without asking for it a session opens no bulk channel")
     CHECK(rig.listener.bulkOpenings() == 0);
 }
 
+TEST_CASE("a session that asks for no video still opens its bulk channel, which is what an app list needs")
+{
+    SessionOptions options = fastOptions();
+    options.bulk = true;
+    Rig rig(streamingServer(), options);
+    rig.session->start();
+    REQUIRE(rig.listener.waitForPhase(SessionPhase::Streaming));
+    REQUIRE(rig.server.waitForBulkOpens(1));
+
+    protocol::RequestAppList request;
+    request.requestId = 9;
+    request.includeSystem = true;
+    REQUIRE(rig.session->send(request));
+    REQUIRE(rig.server.waitForReceived<protocol::RequestAppList>(1));
+    CHECK(rig.server.videoOpens() == 0);
+    CHECK(rig.server.received<protocol::ConfigureVideo>().empty());
+
+    rig.session->stop();
+    REQUIRE(rig.listener.waitForEnd());
+}
+
 TEST_CASE("resumption waits for the device instead of retrying, and resumes when it is back")
 {
     Rig rig;

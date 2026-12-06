@@ -1065,7 +1065,13 @@ DeviceFacts DeviceManager::factsOf(const Row& row) const
     facts.cameraLocked = cameraLockedFor(row.serial);
     facts.keyHints = m_keyHints;
     facts.profiles = m_library != nullptr ? m_library->usableCount() : 0;
-    facts.apps = row.host.isEmpty() && hasCapability(row, protocol::Welcome::kApps) && row.demo == nullptr;
+    // The app page brings up a session of its own when the phone is not mirrored, so the entry is
+    // there whenever the phone itself is: waiting for a mirror to start one was what kept the page
+    // unreachable on a phone that was only plugged in.
+    facts.apps = row.demo != nullptr
+                     ? streaming(row)
+                     : row.host.isEmpty() && row.capture == nullptr && !row.aoaOnly && row.listed &&
+                           row.state == adb::DeviceState::Device;
     facts.files = filesOnline(row);
     facts.noPicture = noPictureOf(row);
     facts.recording = m_recordings != nullptr && m_recordings->running(row.serial);
@@ -8218,6 +8224,11 @@ void DeviceManager::removeRow(int index)
     if (row.touchBox != nullptr) {
         row.touchBox->deleteLater();
     }
+    // A phone that is gone cannot answer a list either; an app window's row shares its phone's
+    // session and must not take it down.
+    if (row.host.isEmpty()) {
+        releaseCatalogSession(row.serial);
+    }
     m_rows.erase(m_rows.begin() + index);
     endRemoveRows();
     if (!deviceId.isEmpty()) {
@@ -8327,7 +8338,9 @@ void DeviceManager::setAppCatalog(AppCatalog* catalog)
         m_catalog->setActions(
             {.act = [this](const QString& serial, PackageAction action,
                            const QString& package) { return startAppAction(serial, action, package); },
-             .install = [this](const QString& serial, const QString& apkPath) { return installOn(serial, apkPath); }});
+             .install = [this](const QString& serial, const QString& apkPath) { return installOn(serial, apkPath); },
+             .openSession = [this](const QString& serial) { ensureCatalogSession(serial); },
+             .closeSession = [this](const QString& serial) { releaseCatalogSession(serial); }});
     }
 }
 
@@ -8340,15 +8353,82 @@ AppAvailability DeviceManager::appAvailability(const QString& serial) const
     const Row& row = m_rows[static_cast<std::size_t>(index)];
     AppAvailability availability;
     availability.name = row.name();
-    if (row.controller == nullptr || !row.host.isEmpty() || !streaming(row)) {
+    if (!row.host.isEmpty() || row.demo != nullptr || row.capture != nullptr) {
         return availability;
     }
-    const std::uint32_t capabilities = row.controller->capabilities();
+    SessionController* controller = catalogSession(serial);
+    if (controller == nullptr) {
+        return availability;
+    }
+    if (controller->phase() != session::SessionPhase::Streaming) {
+        availability.connecting = active(controller->phase());
+        return availability;
+    }
+    const std::uint32_t capabilities = controller->capabilities();
     availability.connected = true;
     availability.apps = (capabilities & protocol::Welcome::kApps) != 0;
-    availability.bulk = row.controller->bulkReady();
+    availability.bulk = controller->bulkReady();
     availability.independent = (capabilities & protocol::Welcome::kIndependentDisplay) != 0;
     return availability;
+}
+
+SessionController* DeviceManager::catalogSession(const QString& serial) const
+{
+    const int index = indexOf(serial);
+    if (index >= 0) {
+        const Row& row = m_rows[static_cast<std::size_t>(index)];
+        if (row.controller != nullptr && row.host.isEmpty() && streaming(row)) {
+            return row.controller;
+        }
+    }
+    return m_catalogs.value(serial, nullptr);
+}
+
+SessionController* DeviceManager::ensureCatalogSession(const QString& serial)
+{
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return nullptr;
+    }
+    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    // An app window is a row of its own; its phone is the row it belongs to, and that one is asked.
+    if (!row.host.isEmpty() || row.demo != nullptr || row.capture != nullptr) {
+        return nullptr;
+    }
+    if (SessionController* live = catalogSession(serial); live != nullptr) {
+        return live;
+    }
+    // A phone that is already connecting will answer the list itself once it is up. Opening a second
+    // server for the same phone now would have both of them racing for the same local socket.
+    if (active(row.session.phase)) {
+        return nullptr;
+    }
+    auto* controller = new SessionController(m_adb, serial, m_package, m_graphics, this);
+    controller->setHandshakeOnly(true);
+    controller->forceTouchBackend(m_touchBackend);
+    controller->setHostFactory(row.transported ? transportHost(*row.transported) : SessionController::HostFactory{});
+    m_catalogs.insert(serial, controller);
+    connectApps(serial, controller);
+    // A refused session is given back here rather than left in the map, where the next open would
+    // read it as one already running.
+    connect(controller, &SessionController::stateChanged, this, [this, serial](const session::SessionState& state) {
+        if (state.phase == session::SessionPhase::Failed) {
+            releaseCatalogSession(serial);
+        }
+    });
+    qInfo("opening a session of %s that only lists apps", qUtf8Printable(serial));
+    controller->start(row.transport, m_settings.effective(row.deviceId.toStdString()));
+    return controller;
+}
+
+void DeviceManager::releaseCatalogSession(const QString& serial)
+{
+    SessionController* controller = m_catalogs.take(serial);
+    if (controller == nullptr) {
+        return;
+    }
+    controller->stop();
+    controller->deleteLater();
 }
 
 bool DeviceManager::requestApps(const QString& serial, std::uint32_t requestId)
@@ -8360,8 +8440,7 @@ bool DeviceManager::requestApps(const QString& serial, std::uint32_t requestId)
 
 bool DeviceManager::requestAppIcon(const QString& serial, std::uint32_t requestId, const QString& package, int sizePx)
 {
-    const int index = indexOf(serial);
-    SessionController* controller = index >= 0 ? m_rows[static_cast<std::size_t>(index)].controller : nullptr;
+    SessionController* controller = catalogSession(serial);
     return controller != nullptr && !controller->showsAppDisplay() &&
            controller->requestAppIcon(requestId, package, sizePx);
 }
@@ -8434,16 +8513,29 @@ void DeviceManager::launchApp(const QString& serial, const QString& package, con
         return;
     }
     const Row& phone = m_rows[static_cast<std::size_t>(index)];
-    if (phone.controller == nullptr || !phone.host.isEmpty() || !streaming(phone)) {
+    if (!phone.host.isEmpty() || phone.demo != nullptr || phone.capture != nullptr) {
         return;
     }
     if (!independent) {
-        if (phone.controller->startApp(package)) {
+        // Starting an app on the phone itself only needs the control channel, which the session that
+        // lists apps already has. A mirror is only opened to show it, so without one the app still
+        // starts and no window appears.
+        SessionController* source = phone.controller != nullptr && streaming(phone) ? phone.controller
+                                                                                  : ensureCatalogSession(serial);
+        if (source == nullptr || !source->startApp(package)) {
+            return;
+        }
+        if (phone.controller != nullptr && streaming(phone)) {
             showWindow(serial);
         }
         return;
     }
-    if (!hasCapability(phone, protocol::Welcome::kIndependentDisplay)) {
+    // An independent window needs the phone's app list and the extra display the phone can make,
+    // neither of which needs the phone to be mirrored. A session with no video channel answers both,
+    // so a window opens without a mirror being up first.
+    SessionController* source = phone.controller != nullptr && streaming(phone) ? phone.controller
+                                                                              : ensureCatalogSession(serial);
+    if (source == nullptr || (source->capabilities() & protocol::Welcome::kIndependentDisplay) == 0) {
         return;
     }
     const auto running = std::ranges::find_if(m_rows, [&serial, &package, tablet](const Row& row) {

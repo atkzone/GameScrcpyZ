@@ -22845,8 +22845,12 @@
         <translation>卸载</translation>
     </message>
     <message>
-        <source>Mirror this phone to see and start its apps</source>
-        <translation>先投屏这台手机，才能查看和启动它的应用</translation>
+        <source>Connecting to this phone</source>
+        <translation>正在连接这台手机</translation>
+    </message>
+    <message>
+        <source>Connect this phone to see and start its apps</source>
+        <translation>连接这台手机后才能查看并启动它的应用</translation>
     </message>
     <message>
         <source>This phone cannot list its apps</source>

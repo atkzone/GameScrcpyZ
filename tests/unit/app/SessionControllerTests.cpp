@@ -212,6 +212,46 @@ TEST_CASE("ADR-0108: a phone that sends its own picture asks for the video and s
     CHECK(rig.stop());
 }
 
+TEST_CASE("a session that only lists apps opens no video or sound channel, but still opens the bulk one")
+{
+    const Application application;
+    session::test::FakeServerOptions options;
+    options.welcome.capabilities |= protocol::Welcome::kApps;
+    Rig rig(std::move(options));
+    rig.controller().setHandshakeOnly(true);
+    rig.controller().start(session::TransportChoice::AdbTunnel, wantedSettings());
+
+    // Streaming means the control channel is up, not that a frame arrived, so a session with no
+    // picture still reaches it.
+    REQUIRE(settle([&rig] { return rig.streaming(); }, 20s));
+    REQUIRE(rig.device().waitForBulkOpens(1, 20s));
+    REQUIRE(settle([&rig] { return rig.controller().bulkReady(); }, 20s));
+    CHECK(rig.device().videoOpens() == 0);
+    CHECK(rig.device().audioOpens() == 0);
+    CHECK(rig.device().received<protocol::ConfigureVideo>().empty());
+    CHECK(rig.device().received<protocol::ConfigureAudio>().empty());
+    CHECK(rig.device().received<protocol::SetVideoPaused>().empty());
+    CHECK(rig.controller().handshakeOnly());
+    CHECK(rig.controller().requestAppList(11));
+
+    CHECK(rig.stop());
+}
+
+TEST_CASE("a session that only lists apps still asks for the video the phone is set to when the flag is off")
+{
+    const Application application;
+    Rig rig;
+    rig.controller().setHandshakeOnly(false);
+    rig.controller().start(session::TransportChoice::AdbTunnel, wantedSettings());
+
+    REQUIRE(rig.device().waitForReceived<protocol::ConfigureVideo>(1, 20s));
+    const std::vector<protocol::ConfigureVideo> videos = rig.device().received<protocol::ConfigureVideo>();
+    REQUIRE(videos.size() == 1);
+    CHECK(videos.front().maxSize == 1920);
+
+    CHECK(rig.stop());
+}
+
 TEST_CASE("ADR-0108: a phone shown without a picture gets a virtual mouse that follows the computer's mouse")
 {
     const Application application;
