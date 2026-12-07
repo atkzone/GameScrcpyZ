@@ -405,15 +405,6 @@ $stage = Join-Path $OutDir $name
 Write-Host "Packing $name from $bin"
 Reset-Directory $stage
 Copy-Release $stage
-# The runtime and the updater find the phone apps by their fixed names; a versioned copy rides
-# alongside so a downloaded apk says which build it is.
-foreach ($apk in 'gs-server.apk', 'gs-companion.apk') {
-    $source = Join-Path $stage $apk
-    if (Test-Path -LiteralPath $source) {
-        $leaf = [IO.Path]::GetFileNameWithoutExtension($apk)
-        Copy-Item -LiteralPath $source -Destination (Join-Path $stage "$leaf-$version.apk")
-    }
-}
 Assert-NoCommunity $stage
 Copy-Item -Path (Join-Path (Find-VcRuntime) '*.dll') -Destination $stage
 Assert-Samples $stage @(Add-Samples $stage)
