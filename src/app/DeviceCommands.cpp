@@ -183,7 +183,18 @@ void addDeviceCommands(CommandTable& table, DeviceCommandHost& host, const UiReq
          .enabled = [](const DeviceFacts& facts) { return facts.screenControl; },
          .checked = [](const DeviceFacts& facts) { return facts.screenOff; },
          .run = [&host](const DeviceFacts& facts) { host.setScreenOff(facts.serial, !facts.screenOff); }});
-
+    // Android 17 freezes the launcher's pages once the panel is off, so a phone that is also used on
+    // its own needs the display left on. Remembered per phone and honoured the next time the picture
+    // arrives, not only for the session that set it.
+    add(table, host,
+        {.id = "device.stayLit",
+         .title = GS_TRANSLATE_NOOP("Commands", "Do not turn the screen off"),
+         .checkedTitle = GS_TRANSLATE_NOOP("Commands", "Turn the screen off when mirroring"),
+         .keywords = GS_TRANSLATE_NOOP("Commands", "screen off dark display keep on stay lit android 17 launcher"),
+         .icon = "monitor",
+         .enabled = [](const DeviceFacts& facts) { return !facts.deviceId.isEmpty(); },
+         .checked = [](const DeviceFacts& facts) { return facts.stayLit; },
+         .run = [&host](const DeviceFacts& facts) { host.setStayLit(facts.serial, !facts.stayLit); }});
     const Variant orientations[] = {
         {"device.orientation.follow", GS_TRANSLATE_NOOP("Commands", "Follow the device's rotation"), "rotate-cw"},
         {"device.orientation.portrait", GS_TRANSLATE_NOOP("Commands", "Keep portrait"), "rotate-cw"},

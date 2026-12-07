@@ -431,7 +431,9 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
             if (keepAwakeTask != null && !keepAwakeTask.isCancelled()) {
                 return;
             }
-            keepAwakeTask = keepAwake.scheduleAtFixedRate(PowerState::userActivity, KEEP_AWAKE_PERIOD_SECONDS,
+            // Fixed delay, not fixed rate: a cached process catching up would otherwise fire the
+            // whole backlog at once, and only one userActivity per period is ever needed.
+            keepAwakeTask = keepAwake.scheduleWithFixedDelay(PowerState::userActivity, KEEP_AWAKE_PERIOD_SECONDS,
                     KEEP_AWAKE_PERIOD_SECONDS, TimeUnit.SECONDS);
         }
     }

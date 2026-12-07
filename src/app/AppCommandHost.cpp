@@ -89,6 +89,11 @@ void AppCommandHost::setScreenOff(const QString& serial, bool off)
     m_devices.setScreenOff(serial, off);
 }
 
+void AppCommandHost::setStayLit(const QString& serial, bool on)
+{
+    m_devices.setStayLit(serial, on);
+}
+
 void AppCommandHost::setOrientation(const QString& serial, int orientation)
 {
     m_devices.setOrientation(serial, orientation);

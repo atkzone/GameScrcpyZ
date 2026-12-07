@@ -37,6 +37,9 @@ struct DeviceFacts {
     int profiles = 0;
     bool screenControl = false;
     bool screenOff = false;
+    // This phone is set to keep its display on while mirrored: Android 17 stops the launcher from
+    // turning its pages once the panel is off, so a phone that must still be usable needs this.
+    bool stayLit = false;
     bool rotationControl = false;
     int orientation = 0;
     int transport = 0;
@@ -70,6 +73,9 @@ public:
     virtual void setMuted(const QString& serial, bool muted) = 0;
     virtual void setVolume(const QString& serial, double volume) = 0;
     virtual void setScreenOff(const QString& serial, bool off) = 0;
+    // Keeps this phone's display on while mirrored, remembered per phone: Android 17 stops the
+    // launcher from turning its pages after the panel is switched off, which no setting here can fix.
+    virtual void setStayLit(const QString& /*serial*/, bool /*on*/) {}
     virtual void setOrientation(const QString& serial, int orientation) = 0;
     virtual void pressKey(const QString& serial, int keycode) = 0;
     virtual void setDiagnostics(const QString& serial, bool shown) = 0;

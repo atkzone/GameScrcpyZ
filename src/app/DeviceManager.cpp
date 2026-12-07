@@ -1044,6 +1044,7 @@ DeviceFacts DeviceManager::factsOf(const Row& row) const
     facts.diagnostics = row.diagnostics;
     facts.screenControl = hasCapability(row, protocol::Welcome::kDisplayPower);
     facts.screenOff = row.screenOff;
+    facts.stayLit = !m_settings.effective(row.deviceId.toStdString()).screen.offAfterMirrorStart;
     facts.rotationControl = hasCapability(row, protocol::Welcome::kRotation);
     facts.orientation = row.orientation;
     facts.transport = static_cast<int>(row.transport);
@@ -2187,6 +2188,30 @@ void DeviceManager::setScreenOff(const QString& serial, bool off)
         qInfo("demo device: screen %s, not sent", off ? "off" : "on");
     } else if (row.controller != nullptr) {
         row.controller->setScreenOff(off);
+    }
+    rowChanged(index);
+}
+
+void DeviceManager::setStayLit(const QString& serial, bool on)
+{
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return;
+    }
+    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.deviceId.isEmpty()) {
+        return;
+    }
+    // The same switch the settings page writes, stored as this phone's override, so the next
+    // mirror-start honours it without the user having to open the settings.
+    if (!m_settings.setDeviceValue(row.deviceId, QStringLiteral("screen.offAfterMirrorStart"), !on)) {
+        return;
+    }
+    qInfo("%s stays %s while mirrored", qUtf8Printable(row.name()), on ? "lit" : "dark");
+    if (on) {
+        // Turning it on is a promise about the next mirror-start; leaving a screen that is already
+        // off dark would contradict it right away.
+        setScreenOff(serial, false);
     }
     rowChanged(index);
 }
@@ -8358,6 +8383,9 @@ AppAvailability DeviceManager::appAvailability(const QString& serial) const
     }
     SessionController* controller = catalogSession(serial);
     if (controller == nullptr) {
+        // The phone's own session may be on its way up (a mirror that is deploying); saying "connect
+        // this phone" then would be wrong, and the next state change asks again.
+        availability.connecting = active(row.session.phase);
         return availability;
     }
     if (controller->phase() != session::SessionPhase::Streaming) {
@@ -8433,8 +8461,10 @@ void DeviceManager::releaseCatalogSession(const QString& serial)
 
 bool DeviceManager::requestApps(const QString& serial, std::uint32_t requestId)
 {
-    const int index = indexOf(serial);
-    SessionController* controller = index >= 0 ? m_rows[static_cast<std::size_t>(index)].controller : nullptr;
+    // The list comes from whichever session can answer it: the mirror when one is streaming, the
+    // handshake-only session otherwise. Reading the row's controller here meant a phone that was not
+    // being mirrored had nothing to ask, so the app page waited forever for a list.
+    SessionController* controller = catalogSession(serial);
     return controller != nullptr && !controller->showsAppDisplay() && controller->requestAppList(requestId);
 }
 

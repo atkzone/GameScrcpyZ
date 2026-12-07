@@ -101,6 +101,10 @@ public:
     {
         calls.append(QStringLiteral("screen %1 %2").arg(serial).arg(off ? 1 : 0));
     }
+    void setStayLit(const QString& serial, bool on) override
+    {
+        calls.append(QStringLiteral("staylit %1 %2").arg(serial).arg(on ? 1 : 0));
+    }
     void setOrientation(const QString& serial, int orientation) override
     {
         calls.append(QStringLiteral("orientation %1 %2").arg(serial).arg(orientation));
@@ -288,6 +292,28 @@ TEST_CASE("toggles report their state and name what they will do")
     CHECK(commands.trigger(QStringLiteral("device.screenOff"), QStringLiteral("B")));
     CHECK(host.calls ==
           QStringList{QStringLiteral("mute B 1"), QStringLiteral("mute B 0"), QStringLiteral("screen B 0")});
+}
+
+TEST_CASE("staying lit is a per-phone switch the card can turn on and off")
+{
+    FakeHost host;
+    DeviceFacts& phone = host.add(QStringLiteral("B"));
+    phone.connected = true;
+    phone.deviceId = QStringLiteral("phone-b");
+    Commands commands(host);
+    const QString id = QStringLiteral("device.stayLit");
+
+    CHECK(commands.isEnabled(id, QStringLiteral("B")));
+    CHECK_FALSE(commands.isChecked(id, QStringLiteral("B")));
+    CHECK(commands.title(id, QStringLiteral("B")) == QStringLiteral("Do not turn the screen off"));
+    CHECK(commands.trigger(id, QStringLiteral("B")));
+    CHECK(host.calls == QStringList{QStringLiteral("staylit B 1")});
+
+    host.list.front().stayLit = true;
+    CHECK(commands.isChecked(id, QStringLiteral("B")));
+    CHECK(commands.title(id, QStringLiteral("B")) == QStringLiteral("Turn the screen off when mirroring"));
+    CHECK(commands.trigger(id, QStringLiteral("B")));
+    CHECK(host.calls == QStringList{QStringLiteral("staylit B 1"), QStringLiteral("staylit B 0")});
 }
 
 TEST_CASE("the toolbar command belongs to the mirror window, has no key until the user gives it one, and acts on its device")

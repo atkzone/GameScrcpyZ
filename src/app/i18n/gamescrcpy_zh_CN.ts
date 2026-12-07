@@ -5192,6 +5192,18 @@
         <translation>屏幕 电源 息屏 黑屏</translation>
     </message>
     <message>
+        <source>Do not turn the screen off</source>
+        <translation>不自动熄屏</translation>
+    </message>
+    <message>
+        <source>Turn the screen off when mirroring</source>
+        <translation>投屏时自动熄屏</translation>
+    </message>
+    <message>
+        <source>screen off dark display keep on stay lit android 17 launcher</source>
+        <translation>熄屏 黑屏 屏幕 常亮 不息屏 安卓17 桌面</translation>
+    </message>
+    <message>
         <source>Follow the device&apos;s rotation</source>
         <translation>跟随设备旋转</translation>
     </message>
