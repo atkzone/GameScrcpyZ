@@ -656,6 +656,7 @@ int main(int argc, char* argv[])
                               bool tablet, const gs::app::AppProfile& profile) {
              devices.launchApp(serial, package, label, independent, tablet, profile);
          },
+         .deviceKey = [&devices](const QString& serial) { return devices.deviceKeyOf(serial); },
          .pinned = [&devices](const QString& serial) { return devices.pinnedApps(serial); },
          .pin = [&devices](const QString& serial, const QString& package) { devices.pinApp(serial, package); },
          .unpin = [&devices](const QString& serial, const QString& package) { devices.unpinApp(serial, package); },

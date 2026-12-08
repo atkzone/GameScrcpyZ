@@ -345,6 +345,9 @@ public:
     // Pinned apps for the multi-window casting list: a per-device list of packages the user wants to
     // keep handy. `serial` is the phone's own serial (not an app display's).
     Q_INVOKABLE QStringList pinnedApps(const QString& serial) const;
+    // The name this phone keeps between attachments: a wireless serial carries a port that changes,
+    // so anything cached per phone (the app list) is filed under this instead of the serial.
+    [[nodiscard]] QString deviceKeyOf(const QString& serial) const;
     Q_INVOKABLE void pinApp(const QString& serial, const QString& package);
     Q_INVOKABLE void unpinApp(const QString& serial, const QString& package);
     Q_INVOKABLE QString openVisionWorkbench(const QString& serial, const QString& profileId);

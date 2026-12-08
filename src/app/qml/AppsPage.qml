@@ -15,7 +15,10 @@ Item {
     readonly property string selectedLabel: AppCatalog.currentApp.label ?? ""
     readonly property int iconSize: Theme.size.iconHero + Theme.space.md
     readonly property int cellMinimum: Theme.size.componentTile + Theme.space.x3l
-    readonly property bool canLaunch: selected !== "" && AppCatalog.ready && AppCatalog.currentApp.enabled === true
+    // What the phone says about an app being switched on is not the same as the app being startable:
+    // an app installed but never opened reports itself disabled and starts anyway. The phone decides
+    // when it is asked, so the launch entries stay reachable and a refusal comes back as a message.
+    readonly property bool canLaunch: selected !== "" && (AppCatalog.ready || AppCatalog.stale)
     readonly property bool canManage: selected !== "" && AppCatalog.ready && !AppCatalog.busy
     // Read so the menu's wording follows the saved profiles: a binding does not notice a change made
     // inside an invokable on its own.

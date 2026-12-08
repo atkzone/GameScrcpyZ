@@ -141,6 +141,9 @@ class AppCatalog final : public QObject
     Q_PROPERTY(QAbstractItemModel* apps READ apps CONSTANT FINAL)
     Q_PROPERTY(bool loading READ loading NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool ready READ ready NOTIFY stateChanged FINAL)
+    // The list on screen came from the cache this computer kept for this phone, and the phone has
+    // not answered since: worth showing at once, and worth saying that it is being refreshed.
+    Q_PROPERTY(bool stale READ stale NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool independentDisplays READ independentDisplays NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString problem READ problem NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
@@ -175,8 +178,10 @@ public:
         std::function<void(const QString& serial, const QString& package, const QString& label, bool independent,
                            bool tablet, const AppProfile& profile)>
             launch;
-        std::function<QStringList(const QString& serial)> pinned;
-        std::function<void(const QString& serial, const QString& package)> pin;
+        // A name for the phone that outlives one attachment: a wireless serial carries a port that
+        // changes between connections, so the app list cache is kept per phone instead.
+        std::function<QString(const QString& serial)> deviceKey;
+        std::function<QStringList(const QString& serial)> pinned;        std::function<void(const QString& serial, const QString& package)> pin;
         std::function<void(const QString& serial, const QString& package)> unpin;
         // Writes the favourites back in the order the user dragged them into.
         std::function<void(const QString& serial, const QStringList& packages)> orderPinned;
@@ -203,6 +208,7 @@ public:
     [[nodiscard]] const AppListModel& model() const noexcept { return m_model; }
     [[nodiscard]] bool loading() const;
     [[nodiscard]] bool ready() const;
+    [[nodiscard]] bool stale() const noexcept { return m_stale; }
     [[nodiscard]] bool independentDisplays() const { return ready() && m_availability.independent; }
     [[nodiscard]] QString problem() const;
     [[nodiscard]] bool canRetry() const { return m_listFailed; }
@@ -306,6 +312,14 @@ private:
     void refresh();
     void relist();
     void pumpIcons();
+    // The favourites' icons go to the front of the queue: they are on screen the moment the page
+    // opens, and each one costs a whole apk pulled over the link.
+    void queueFavourites();
+    // The list this computer saw last time, kept per phone so the page has something to show before
+    // the phone answers. Replaced by whatever the phone says.
+    void loadCache();
+    void saveCache() const;
+    [[nodiscard]] std::filesystem::path cacheFile() const;
     void remember(const Running& running);
     [[nodiscard]] static std::pair<QString, QString> summary(const Batch& batch);
     [[nodiscard]] std::uint32_t nextRequest() noexcept;
@@ -329,6 +343,7 @@ private:
     std::uint32_t m_listRequest = 0;
     bool m_wantList = false;
     bool m_listFailed = false;
+    bool m_stale = false;
     std::deque<QString> m_iconQueue;
     // Packages the viewport asked for first; drained before m_iconQueue.
     QStringList m_viewport;

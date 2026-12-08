@@ -275,11 +275,74 @@ TEST_CASE("opening a phone lists its apps, then resolves the icons not cached ye
     CHECK(iconOf(catalog, QStringLiteral("com.cached")) ==
           QUrl::fromLocalFile(QString::fromStdWString(cached->wstring())).toString());
 
-    // The four uncached icons resolve on a worker thread; com.cached stays cached.
+    // Only what is on screen asks for an icon: one icon is one whole apk pulled over the link.
+    CHECK(phone.icons.empty());
+    catalog.setViewportIndexes({0, 1, 2, 3, 4});
     REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0 && phone.icons.size() == 4; }));
     for (const AppItem& app : catalog.model().all()) {
         CHECK_MESSAGE(!app.icon.isEmpty(), app.package.toStdString());
     }
+}
+
+TEST_CASE("a disabled app can still be started, because the phone is the one that decides")
+{
+    const AppCatalogApplication application;
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    FakePhone phone;
+    AppCatalog catalog(pathOf(dir), phone.source());
+    catalog.open(QStringLiteral("A"));
+    // Installed but never opened: the phone reports it as not switched on, and it starts anyway.
+    catalog.listed(QStringLiteral("A"), phone.lists[0], {disabled("com.fresh", "Fresh")});
+    CHECK_FALSE(catalog.model().find(QStringLiteral("com.fresh"))->enabled);
+    catalog.launch(QStringLiteral("com.fresh"), false);
+    REQUIRE(phone.launches.size() == 1);
+    CHECK(phone.launches.back() == QStringLiteral("A com.fresh Fresh phone"));
+    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0; }));
+}
+
+TEST_CASE("the list of the last visit is on screen before the phone answers again")
+{
+    const AppCatalogApplication application;
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    FakePhone phone;
+    {
+        AppCatalog first(pathOf(dir), phone.source());
+        first.open(QStringLiteral("A"));
+        first.listed(QStringLiteral("A"), phone.lists[0],
+                     {entry("com.one", "One", 1), entry("com.two", "Two", 2)});
+        CHECK_FALSE(first.stale());
+        REQUIRE(waitUntil([&] { return first.iconsInFlight() == 0; }));
+    }
+    // A second visit shows those two at once, marked as needing a refresh, and can still start one.
+    AppCatalog second(pathOf(dir), phone.source());
+    second.open(QStringLiteral("A"));
+    CHECK(second.total() == 2);
+    CHECK(second.stale());
+    CHECK(second.problem().isEmpty());
+    second.launch(QStringLiteral("com.one"), false);
+    REQUIRE(phone.launches.size() == 1);
+    // Whatever the phone answers replaces it and clears the mark.
+    second.listed(QStringLiteral("A"), phone.lists.back(), {entry("com.one", "One", 1)});
+    CHECK_FALSE(second.stale());
+    CHECK(second.total() == 1);
+    REQUIRE(waitUntil([&] { return second.iconsInFlight() == 0; }));
+}
+
+TEST_CASE("the favourites ask for their icons without waiting to be scrolled to")
+{
+    const AppCatalogApplication application;
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    FakePhone phone;
+    phone.pinnedPackages = QStringList{QStringLiteral("com.two")};
+    AppCatalog catalog(pathOf(dir), phone.source());
+    catalog.open(QStringLiteral("A"));
+    catalog.listed(QStringLiteral("A"), phone.lists[0],
+                   {entry("com.one", "One", 1), entry("com.two", "Two", 2), entry("com.three", "Three", 3)});
+    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0 && phone.icons.size() == 1; }));
+    CHECK(phone.icons.back() == QStringLiteral("com.two"));
 }
 
 TEST_CASE("an updated app replaces the icon cached for its old version")
@@ -295,7 +358,8 @@ TEST_CASE("an updated app replaces the icon cached for its old version")
     AppCatalog catalog(pathOf(dir), phone.source());
     catalog.open(QStringLiteral("A"));
     catalog.listed(QStringLiteral("A"), phone.lists[0], {entry("com.game", "Game", 2)});
-    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0; }));
+    catalog.setViewportIndexes({0});
+    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0 && phone.icons.size() == 1; }));
     CHECK(std::filesystem::exists(*AppCatalog::iconFile(pathOf(dir), QStringLiteral("com.game"), 2)));
     CHECK_FALSE(std::filesystem::exists(*old));
     CHECK(std::filesystem::exists(*other));
@@ -310,7 +374,8 @@ TEST_CASE("an icon that cannot be resolved stays empty and is not asked again un
     AppCatalog catalog(pathOf(dir), phone.source());
     catalog.open(QStringLiteral("A"));
     catalog.listed(QStringLiteral("A"), phone.lists[0], {entry("com.bad", "Bad", 5)});
-    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0; }));
+    catalog.setViewportIndexes({0});
+    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0 && phone.icons.size() == 1; }));
     CHECK(iconOf(catalog, QStringLiteral("com.bad")).isEmpty());
     CHECK(phone.icons.size() == 1);
     // Recomputing the viewport must not pull the failed package a second time.
@@ -801,8 +866,12 @@ TEST_CASE("an app disabled here stays listed so that it can be enabled again")
     CHECK_FALSE(catalog.currentApp().value(QStringLiteral("disable")).toBool());
     CHECK_FALSE(catalog.currentApp().value(QStringLiteral("forceStop")).toBool());
     CHECK(catalog.currentApp().value(QStringLiteral("uninstall")).toBool());
+    // Switching an app off on the phone does not take its launch away: the phone refuses or starts it,
+    // and only it knows, so the entry stays reachable (see the disabled-app start case above).
     catalog.launch(QStringLiteral("com.a"), false);
-    CHECK(phone.launches.isEmpty());
+    REQUIRE(phone.launches.size() == 1);
+    CHECK(phone.launches.back() == QStringLiteral("A com.a A phone"));
+    phone.launches.clear();
 
     REQUIRE(catalog.run(QStringLiteral("disable"), {QStringLiteral("com.b")}) == 1);
     catalog.actionFinished(jobAt(phone, 1), QStringLiteral("A"), QStringLiteral("com.b"), true, {});

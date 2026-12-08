@@ -7,8 +7,10 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJSEngine>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QUrl>
 #include <QtLogging>
@@ -355,6 +357,11 @@ QString AppCatalog::problem() const
     if (m_serial.isEmpty()) {
         return {};
     }
+    // A list on screen from the cache is worth more than the reason it is being refreshed: saying
+    // "connect this phone" over a full grid only makes the user look for a phone that is right there.
+    if (m_stale && !m_listFailed) {
+        return {};
+    }
     if (!m_availability.connected) {
         return m_availability.connecting ? tr("Connecting to this phone")
                                          : tr("Connect this phone to see and start its apps");
@@ -432,6 +439,11 @@ void AppCatalog::open(const QString& serial)
     }
     m_wantList = !serial.isEmpty();
     m_listFailed = false;
+    // Show what this phone looked like last time before asking again: the list arrives in a moment
+    // but its icons do not, and an empty page with a spinner reads as "it forgot everything".
+    if (!serial.isEmpty() && m_model.all().empty()) {
+        loadCache();
+    }
     // The list needs a session and the phone is not always mirrored. Asking here keeps a phone that
     // is only being browsed down to one process, and only while the page is open.
     if (!serial.isEmpty() && m_actions.openSession) {
@@ -458,7 +470,10 @@ void AppCatalog::reload()
 void AppCatalog::launch(const QString& package, bool independent, bool tablet)
 {
     const AppItem* app = m_model.find(package);
-    if (app == nullptr || !app->enabled || !ready() || (independent && !m_availability.independent)) {
+    // "enabled" only says whether the phone currently has the app switched on, not whether it can
+    // start: an app that was installed but never opened reports false and starts anyway, and the
+    // phone is the one that can tell. Asking for a list is what needs the session, not starting.
+    if (app == nullptr || !(ready() || m_stale) || (independent && !m_availability.independent)) {
         return;
     }
     qInfo("starting %s (%s)%s", qUtf8Printable(app->label), qUtf8Printable(package),
@@ -517,12 +532,14 @@ void AppCatalog::listed(const QString& serial, std::uint32_t requestId, const st
     m_iconQueue.clear();
     m_viewport.clear();
     m_iconFailed.clear();
-    for (const AppItem& app : m_model.all()) {
-        if (app.icon.isEmpty() && validPackageName(app.package)) {
-            m_iconQueue.push_back(app.package);
-        }
-    }
-    qInfo("%zu apps on %s, %zu icons to fetch", m_model.all().size(), qUtf8Printable(serial), m_iconQueue.size());
+    m_stale = false;
+    saveCache();
+    // Only the favourites ask for an icon up front. Everything else waits until its row is on
+    // screen: one icon is one whole apk pulled over the link, and three hundred of them would keep
+    // the phone busy for minutes after the page has opened.
+    queueFavourites();
+    qInfo("%zu apps on %s, %zu favourite icons queued", m_model.all().size(), qUtf8Printable(serial),
+          m_iconQueue.size());
     pumpIcons();
     emit countsChanged();
     emit stateChanged();
@@ -1104,13 +1121,7 @@ void AppCatalog::refresh()
         }
     }
     if (ready() && m_iconQueue.empty() && m_iconRequests.empty()) {
-        for (const AppItem& app : m_model.all()) {
-            const auto retried = m_retries.find(app.package);
-            if (app.icon.isEmpty() && validPackageName(app.package) &&
-                (retried == m_retries.end() || retried->second <= kBusyRetries)) {
-                m_iconQueue.push_back(app.package);
-            }
-        }
+        queueFavourites();
     }
     pumpIcons();
     emit stateChanged();
@@ -1260,6 +1271,126 @@ void AppCatalog::setViewportIndexes(const QList<int>& rows)
         }
     }
     pumpIcons();
+}
+
+void AppCatalog::queueFavourites()
+{
+    if (!m_source.pinned) {
+        return;
+    }
+    const QStringList packages = m_source.pinned(m_serial);
+    // Backwards, so the first favourite ends up at the front of the queue and is drawn first.
+    for (auto favourite = packages.crbegin(); favourite != packages.crend(); ++favourite) {
+        const AppItem* app = m_model.find(*favourite);
+        if (app == nullptr || !app->icon.isEmpty() || !validPackageName(app->package)) {
+            continue;
+        }
+        if (std::ranges::find(m_iconQueue, app->package) == m_iconQueue.end()) {
+            m_iconQueue.push_front(app->package);
+        }
+    }
+}
+
+std::filesystem::path AppCatalog::cacheFile() const
+{
+    if (m_iconDirectory.empty() || m_serial.isEmpty()) {
+        return {};
+    }
+    QString key = m_source.deviceKey ? m_source.deviceKey(m_serial) : QString();
+    if (key.isEmpty()) {
+        key = m_serial;
+    }
+    // The name lands on disk, so nothing outside the plain characters survives: a wireless serial
+    // carries dots and underscores and is fine, a path separator is not.
+    static const QRegularExpression unwanted(QStringLiteral("[^A-Za-z0-9._-]"));
+    key.replace(unwanted, QStringLiteral("_"));
+    if (key.size() > 96) {
+        key.truncate(96);
+    }
+    // Under the icon folder, not beside it: the icons belong to one runtime directory, and a cache
+    // that lands beside it would be shared by every test that points the icons at its own folder.
+    return m_iconDirectory / "lists" / (key + QStringLiteral(".json")).toStdWString();
+}
+
+void AppCatalog::loadCache()
+{
+    m_stale = false;
+    const std::filesystem::path file = cacheFile();
+    if (file.empty()) {
+        return;
+    }
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(file, error)) {
+        return;
+    }
+    QFile cached(QString::fromStdWString(file.wstring()));
+    if (!cached.open(QIODevice::ReadOnly)) {
+        return;
+    }
+    const QJsonDocument document = QJsonDocument::fromJson(cached.readAll());
+    cached.close();
+    const QJsonArray apps = document.object().value(QStringLiteral("apps")).toArray();
+    std::vector<AppItem> items;
+    items.reserve(static_cast<std::size_t>(apps.size()));
+    for (const QJsonValue& value : apps) {
+        const QJsonObject entry = value.toObject();
+        AppItem item{.package = entry.value(QStringLiteral("package")).toString(),
+                     .label = entry.value(QStringLiteral("label")).toString(),
+                     .versionCode = entry.value(QStringLiteral("versionCode")).toString().toULongLong(),
+                     .system = entry.value(QStringLiteral("system")).toBool(),
+                     .game = entry.value(QStringLiteral("game")).toBool(),
+                     .enabled = entry.value(QStringLiteral("enabled")).toBool(true)};
+        if (item.package.isEmpty()) {
+            continue;
+        }
+        if (item.label.trimmed().isEmpty()) {
+            item.label = item.package;
+        }
+        if (const auto icon = cachedIcon(item)) {
+            item.icon = *icon;
+        }
+        items.push_back(std::move(item));
+    }
+    if (items.empty()) {
+        return;
+    }
+    m_model.reset(std::move(items));
+    m_stale = true;
+    qInfo("%zu apps of %s came from the cache while the phone is asked again", m_model.all().size(),
+          qUtf8Printable(m_serial));
+    emit countsChanged();
+    emit stateChanged();
+}
+
+void AppCatalog::saveCache() const
+{
+    const std::filesystem::path file = cacheFile();
+    if (file.empty() || m_model.all().empty()) {
+        return;
+    }
+    QJsonArray apps;
+    for (const AppItem& app : m_model.all()) {
+        apps.append(QJsonObject{{QStringLiteral("package"), app.package},
+                                {QStringLiteral("label"), app.label},
+                                {QStringLiteral("versionCode"), QString::number(app.versionCode)},
+                                {QStringLiteral("system"), app.system},
+                                {QStringLiteral("game"), app.game},
+                                {QStringLiteral("enabled"), app.enabled}});
+    }
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    QSaveFile cache(QString::fromStdWString(file.wstring()));
+    if (!cache.open(QIODevice::WriteOnly)) {
+        qWarning("the app list of %s could not be written to %s", qUtf8Printable(m_serial),
+                 qUtf8Printable(QString::fromStdWString(file.wstring())));
+        return;
+    }
+    cache.write(QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("apps"), apps}})
+                    .toJson(QJsonDocument::Compact));
+    if (!cache.commit()) {
+        qWarning("the app list of %s could not be saved to %s", qUtf8Printable(m_serial),
+                 qUtf8Printable(QString::fromStdWString(file.wstring())));
+    }
 }
 
 std::uint32_t AppCatalog::nextRequest() noexcept

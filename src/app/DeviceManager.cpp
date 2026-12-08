@@ -4529,8 +4529,17 @@ QStringList DeviceManager::pinnedApps(const QString& serial) const
     return packages;
 }
 
-void DeviceManager::pinApp(const QString& serial, const QString& package)
+QString DeviceManager::deviceKeyOf(const QString& serial) const
 {
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return {};
+    }
+    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    return row.deviceId;
+}
+
+void DeviceManager::pinApp(const QString& serial, const QString& package){
     const int index = indexOf(serial);
     if (index < 0 || package.isEmpty()) {
         return;
