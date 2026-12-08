@@ -428,6 +428,7 @@ void AppCatalog::open(const QString& serial)
         m_selecting = false;
         m_running.clear();
         m_batch.reset();
+        m_pendingLaunches.clear();
         m_installs.clear();
         m_installing.clear();
         emit openedChanged();
@@ -479,6 +480,31 @@ void AppCatalog::launch(const QString& package, bool independent, bool tablet)
     qInfo("starting %s (%s)%s", qUtf8Printable(app->label), qUtf8Printable(package),
           !independent ? "" : tablet ? " on a tablet-sized independent display" : " on an independent display");
     m_source.launch(m_serial, package, app->label, independent, independent && tablet, launchProfile(package));
+}
+
+void AppCatalog::enableAndLaunch(const QString& package, bool independent, bool tablet)
+{
+    const AppItem* app = m_model.find(package);
+    if (app == nullptr || !actionAllowed(PackageAction::Enable, app->system, app->enabled) || !ready() || busy()) {
+        return;
+    }
+    m_pendingLaunches[package] = PendingLaunch{.independent = independent, .tablet = tablet};
+    if (run(packageActionName(PackageAction::Enable), {package}) == 0) {
+        m_pendingLaunches.erase(package);
+    }
+}
+
+void AppCatalog::launchRefused(const QString& serial, protocol::ErrorCode code, const QString& message)
+{
+    if (serial != m_serial || message.isEmpty()) {
+        return;
+    }
+    // Only the reasons a start can come back with: a mirror also refuses clipboard and input, and
+    // those belong on the device card, not over the app grid.
+    if (code != protocol::ErrorCode::NotFound && code != protocol::ErrorCode::InternalError) {
+        return;
+    }
+    emit reported(message, QStringLiteral("bad"));
 }
 
 void AppCatalog::copyPackage(const QString& package) const
@@ -1044,8 +1070,18 @@ void AppCatalog::actionFinished(quint64 id, const QString& serial, const QString
     if (ok) {
         ++m_batch->succeeded;
         remember(running);
+        // A start that was waiting for this app to be switched on goes out now; the menu and the
+        // badge follow the phone's new answer, which is why the current app is announced again.
+        if (const auto pending = m_pendingLaunches.find(running.package);
+            running.action == PackageAction::Enable && pending != m_pendingLaunches.end()) {
+            const PendingLaunch waiting = pending->second;
+            m_pendingLaunches.erase(pending);
+            launch(running.package, waiting.independent, waiting.tablet);
+            emit currentChanged();
+        }
     } else {
         ++m_batch->failed;
+        m_pendingLaunches.erase(running.package);
         if (m_batch->failedLabel.isEmpty()) {
             m_batch->failedLabel = running.label;
             m_batch->reason = reason;

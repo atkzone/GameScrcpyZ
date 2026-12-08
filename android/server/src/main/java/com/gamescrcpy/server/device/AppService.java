@@ -177,6 +177,19 @@ public final class AppService implements AutoCloseable {
         notices.launchFailed(code, message.length() > MESSAGE_LIMIT ? message.substring(0, MESSAGE_LIMIT) : message);
     }
 
+    // The one place that says why an app has no entry to start from. A package that is switched off
+    // on the phone is still listed (the list asks for disabled packages too), so calling it "not
+    // installed" sends the user looking for a problem that is not there.
+    static public String notLaunchableMessage(String packageName, boolean installed, boolean enabled) {
+        if (!installed) {
+            return packageName + " is not installed";
+        }
+        if (!enabled) {
+            return packageName + " is disabled on the phone; enable it first";
+        }
+        return packageName + " has no launcher entry";
+    }
+
     static String clip(String text) {
         if (text == null) {
             return "";

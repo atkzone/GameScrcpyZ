@@ -1428,6 +1428,10 @@
         <translation>正在手机上启动 %1</translation>
     </message>
     <message>
+        <source>Enabling %1, then starting it</source>
+        <translation>正在启用 %1，随后启动它</translation>
+    </message>
+    <message>
         <source>Devices</source>
         <translation>设备</translation>
     </message>
@@ -1470,6 +1474,14 @@
     <message>
         <source>Launch on an independent display</source>
         <translation>在独立显示器上启动</translation>
+    </message>
+    <message>
+        <source>Enable and start</source>
+        <translation>启用并启动</translation>
+    </message>
+    <message>
+        <source>The app is switched off on the phone; turn it on and start it</source>
+        <translation>这个应用在手机上已停用；打开它并启动</translation>
     </message>
     <message>
         <source>Force stop</source>

@@ -97,6 +97,10 @@ class AppServiceTest {
             if (packageName.equals("nolauncher")) {
                 throw new AppService.Failure(ErrorCode.NOT_FOUND, "nolauncher has no launcher entry");
             }
+            if (packageName.equals("disabled.app")) {
+                throw new AppService.Failure(ErrorCode.NOT_FOUND,
+                        AppService.notLaunchableMessage(packageName, true, false));
+            }
             started.add(packageName + "@" + displayId + (forceStop ? " stopped first" : ""));
         }
     }
@@ -251,6 +255,21 @@ class AppServiceTest {
     void aLaunchTheSystemRefusesBecomesANotice() throws Exception {
         service.start(startRequest("nolauncher", 0));
         assertEquals("notFound: nolauncher has no launcher entry", notices.poll(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertNull(phone.started.poll(100, TimeUnit.MILLISECONDS));
+    }
+
+    @Test
+    void aDisabledAppIsCalledDisabledRatherThanMissing() throws Exception {
+        // The list deliberately includes packages that are switched off on the phone, so "not
+        // installed" would send the user looking for a problem that is not there.
+        assertEquals("com.off is not installed", AppService.notLaunchableMessage("com.off", false, false));
+        assertEquals("com.off is disabled on the phone; enable it first",
+                AppService.notLaunchableMessage("com.off", true, false));
+        assertEquals("com.off has no launcher entry", AppService.notLaunchableMessage("com.off", true, true));
+
+        service.start(startRequest("disabled.app", 0));
+        assertEquals("notFound: disabled.app is disabled on the phone; enable it first",
+                notices.poll(WAIT_SECONDS, TimeUnit.SECONDS));
         assertNull(phone.started.poll(100, TimeUnit.MILLISECONDS));
     }
 }

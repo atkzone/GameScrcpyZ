@@ -8674,8 +8674,16 @@ void DeviceManager::connectApps(const QString& serial, SessionController* contro
                     m_catalog->iconArrived(serial, requestId, package, png);
                 }
             });
-    connect(controller, &SessionController::bulkRequestFailed, this,
-            [this, serial](std::uint32_t requestId, protocol::ErrorCode code, const QString& message) {
+    // A start the phone refuses says nothing anywhere else: the app page is where it was asked for,
+    // so the reason lands there instead of vanishing. This covers both the mirror session and the
+    // list-only one, because both go through here.
+    connect(controller, &SessionController::refused, this,
+            [this, serial](protocol::ErrorCode code, const QString& message) {
+                if (m_catalog != nullptr) {
+                    m_catalog->launchRefused(serial, code, message);
+                }
+            });
+    connect(controller, &SessionController::bulkRequestFailed, this,            [this, serial](std::uint32_t requestId, protocol::ErrorCode code, const QString& message) {
                 if ((requestId & kScreenshotRequests) != 0) {
                     finishScreenshot(requestId, {});
                     return;

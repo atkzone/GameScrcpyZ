@@ -40,6 +40,17 @@ Item {
                                 : qsTr("Opening %1 on an independent display").arg(selectedLabel), "info")
     }
 
+    // The app is switched off on the phone: say so up front rather than letting the start fail.
+    readonly property bool canEnable: AppCatalog.currentApp.enable === true
+
+    function enableAndLaunch(independent, tablet) {
+        const onTablet = tablet === true
+        if (!canLaunch || !canEnable || (independent && !AppCatalog.independentDisplays))
+            return
+        AppCatalog.enableAndLaunch(selected, independent, onTablet)
+        notice.show(qsTr("Enabling %1, then starting it").arg(selectedLabel), "info")
+    }
+
     function castPinned(packageName: string) {
         AppCatalog.current = packageName
         appMenu.popup()
@@ -249,6 +260,18 @@ Item {
                         description: qsTr("A wide display, so an app draws its tablet layout")
                         enabled: page.canLaunch && AppCatalog.independentDisplays
                         onTriggered: page.launch(true, true)
+                    }
+                    // Only for an app that is switched off on the phone: one click enables it and
+                    // starts it, and the three entries above become usable afterwards.
+                    MenuItem {
+                        objectName: "launchEnableAndStart"
+                        iconName: "power"
+                        text: qsTr("Enable and start")
+                        description: qsTr("The app is switched off on the phone; turn it on and start it")
+                        visible: page.canEnable
+                        height: visible ? implicitHeight : 0
+                        enabled: page.canLaunch && page.canManage
+                        onTriggered: page.enableAndLaunch(false)
                     }
                     MenuItem {
                         objectName: "pinApp"
@@ -920,6 +943,16 @@ Item {
             description: qsTr("A wide display, so an app draws its tablet layout")
             enabled: page.canLaunch && AppCatalog.independentDisplays
             onTriggered: page.launch(true, true)
+        }
+        MenuItem {
+            objectName: "appMenuEnableAndStart"
+            iconName: "power"
+            text: qsTr("Enable and start")
+            description: qsTr("The app is switched off on the phone; turn it on and start it")
+            visible: page.canEnable
+            height: visible ? implicitHeight : 0
+            enabled: page.canLaunch && page.canManage
+            onTriggered: page.enableAndLaunch(false)
         }
         MenuItem {
             objectName: "appMenuPin"

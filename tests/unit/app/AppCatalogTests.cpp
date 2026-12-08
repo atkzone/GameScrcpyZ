@@ -345,6 +345,94 @@ TEST_CASE("the favourites ask for their icons without waiting to be scrolled to"
     CHECK(phone.icons.back() == QStringLiteral("com.two"));
 }
 
+TEST_CASE("an app switched off on the phone is enabled first, and only then started")
+{
+    const AppCatalogApplication application;
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    FakePhone phone;
+    AppCatalog catalog(pathOf(dir), phone.source());
+    catalog.setActions(phone.actions());
+    QStringList reports;
+    watch(catalog, reports);
+    catalog.open(QStringLiteral("A"));
+    catalog.listed(QStringLiteral("A"), phone.lists[0], {disabled("com.off", "Off")});
+
+    catalog.enableAndLaunch(QStringLiteral("com.off"), false);
+    REQUIRE(phone.acts.size() == 1);
+    CHECK(std::get<1>(phone.acts[0]) == PackageAction::Enable);
+    CHECK(std::get<2>(phone.acts[0]) == QStringLiteral("com.off"));
+    CHECK(phone.launches.isEmpty());
+
+    catalog.actionFinished(jobAt(phone, 0), QStringLiteral("A"), QStringLiteral("com.off"), true, {});
+    REQUIRE(phone.launches.size() == 1);
+    CHECK(phone.launches.back() == QStringLiteral("A com.off Off phone"));
+    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0; }));
+}
+
+TEST_CASE("an enable that fails never starts the app, and says why")
+{
+    const AppCatalogApplication application;
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    FakePhone phone;
+    AppCatalog catalog(pathOf(dir), phone.source());
+    catalog.setActions(phone.actions());
+    QStringList reports;
+    watch(catalog, reports);
+    catalog.open(QStringLiteral("A"));
+    catalog.listed(QStringLiteral("A"), phone.lists[0], {disabled("com.off", "Off")});
+
+    catalog.enableAndLaunch(QStringLiteral("com.off"), false);
+    catalog.actionFinished(jobAt(phone, 0), QStringLiteral("A"), QStringLiteral("com.off"), false,
+                           QStringLiteral("the shell refused"));
+    CHECK(phone.launches.isEmpty());
+    REQUIRE_FALSE(reports.isEmpty());
+    CHECK(reports.back().startsWith(QStringLiteral("bad ")));
+    CHECK(reports.back().contains(QStringLiteral("the shell refused")));
+    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0; }));
+}
+
+TEST_CASE("enabling first keeps the display the user asked for")
+{
+    const AppCatalogApplication application;
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    FakePhone phone;
+    AppCatalog catalog(pathOf(dir), phone.source());
+    catalog.setActions(phone.actions());
+    catalog.open(QStringLiteral("A"));
+    catalog.listed(QStringLiteral("A"), phone.lists[0], {disabled("com.off", "Off")});
+
+    catalog.enableAndLaunch(QStringLiteral("com.off"), true, true);
+    catalog.actionFinished(jobAt(phone, 0), QStringLiteral("A"), QStringLiteral("com.off"), true, {});
+    REQUIRE(phone.launches.size() == 1);
+    CHECK(phone.launches.back() == QStringLiteral("A com.off Off tablet"));
+    REQUIRE(waitUntil([&] { return catalog.iconsInFlight() == 0; }));
+}
+
+TEST_CASE("a start the phone refuses is reported on the apps page, and only for this phone")
+{
+    const AppCatalogApplication application;
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    FakePhone phone;
+    AppCatalog catalog(pathOf(dir), phone.source());
+    QStringList reports;
+    watch(catalog, reports);
+    catalog.open(QStringLiteral("A"));
+
+    catalog.launchRefused(QStringLiteral("B"), protocol::ErrorCode::NotFound, QStringLiteral("somewhere else"));
+    catalog.launchRefused(QStringLiteral("A"), protocol::ErrorCode::ClipboardDenied, QStringLiteral("clipboard"));
+    CHECK(reports.isEmpty());
+
+    catalog.launchRefused(QStringLiteral("A"), protocol::ErrorCode::NotFound,
+                          QStringLiteral("com.off is disabled on the phone; enable it first"));
+    REQUIRE(reports.size() == 1);
+    CHECK(reports.back() ==
+          QStringLiteral("bad com.off is disabled on the phone; enable it first"));
+}
+
 TEST_CASE("an updated app replaces the icon cached for its old version")
 {
     const AppCatalogApplication application;

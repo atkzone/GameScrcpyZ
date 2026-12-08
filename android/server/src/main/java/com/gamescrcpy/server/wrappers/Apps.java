@@ -140,7 +140,7 @@ public final class Apps implements AppService.Platform {
             intent = packages.getLeanbackLaunchIntentForPackage(packageName);
         }
         if (intent == null) {
-            throw new AppService.Failure(ErrorCode.NOT_FOUND, packageName + " is not installed or has no launcher entry");
+            throw new AppService.Failure(ErrorCode.NOT_FOUND, notLaunchable(packageName));
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         final ActivityOptions options = ActivityOptions.makeBasic();
@@ -164,10 +164,20 @@ public final class Apps implements AppService.Platform {
         }
     }
 
+    // Why there is no entry to start from: the package may not be installed at all, or it may be
+    // switched off here (the list deliberately includes disabled packages so they can be enabled).
+    private String notLaunchable(String packageName) {
+        try {
+            final ApplicationInfo application = packages.getApplicationInfo(packageName, INCLUDE_DISABLED);
+            return AppService.notLaunchableMessage(packageName, true, application.enabled);
+        } catch (PackageManager.NameNotFoundException e) {
+            return AppService.notLaunchableMessage(packageName, false, false);
+        }
+    }
+
     @SuppressWarnings("deprecation")
     @SuppressLint("QueryPermissionsNeeded")
-    private void entries(Set<String> into, String category) {
-        final Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(category);
+    private void entries(Set<String> into, String category) {        final Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(category);
         for (ResolveInfo resolved : packages.queryIntentActivities(launcher, INCLUDE_DISABLED)) {
             if (resolved.activityInfo != null) {
                 into.add(resolved.activityInfo.packageName);

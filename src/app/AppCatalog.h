@@ -244,6 +244,9 @@ public:
     Q_INVOKABLE void close();
     Q_INVOKABLE void reload();
     Q_INVOKABLE void launch(const QString& package, bool independent, bool tablet = false);
+    // Switches the app on for this phone and starts it once that worked: the entries are reachable
+    // for an app that is switched off, and starting it without enabling it can only fail.
+    Q_INVOKABLE void enableAndLaunch(const QString& package, bool independent, bool tablet = false);
     Q_INVOKABLE void copyPackage(const QString& package) const;
     Q_INVOKABLE void toggleChecked(const QString& package);
     Q_INVOKABLE void togglePinned(const QString& package);
@@ -271,6 +274,9 @@ public:
     void iconArrived(const QString& serial, std::uint32_t requestId, const QString& package, const QByteArray& png);
     void requestFailed(const QString& serial, std::uint32_t requestId, protocol::ErrorCode code,
                        const QString& message);
+    // The phone refused to start an app. The apps page shows it: a launch that does nothing is
+    // worse than one that says why, especially when the fix is one menu entry away.
+    void launchRefused(const QString& serial, protocol::ErrorCode code, const QString& message);
     void availabilityChanged(const QString& serial);
     void actionFinished(quint64 id, const QString& serial, const QString& package, bool ok, const QString& reason);
     void installUpdated(const QVariantMap& job);
@@ -307,6 +313,13 @@ private:
         QString label;
         QString failedLabel;
         QString reason;
+    };
+
+    // A start that is waiting for the app to be switched on first, remembered by package so the
+    // batch machinery stays untouched.
+    struct PendingLaunch {
+        bool independent = false;
+        bool tablet = false;
     };
 
     void refresh();
@@ -363,6 +376,8 @@ private:
     std::map<quint64, QString> m_installs;
     QVariantMap m_installing;
     std::map<QString, std::map<QString, AppItem>> m_turnedOff;
+    // Starts that wait for their app to be switched on; only fired when the enable worked.
+    std::map<QString, PendingLaunch> m_pendingLaunches;
     // Launch settings per package; they belong to this computer, not to the phone.
     std::map<QString, AppProfile> m_profiles;
 };
