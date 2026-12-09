@@ -1,3 +1,4 @@
+#include "StallWatch.h"
 #include "FileTransfers.h"
 
 #include <QCoreApplication>
@@ -406,6 +407,8 @@ void FileTransfers::run(const Pending& pending)
 FileTransfers::Outcome FileTransfers::pushItem(const Pending& pending, TransferJob& job, const std::stop_token& stop,
                                                const Progress& progress)
 {
+    [[maybe_unused]] const Activity sending("files: sending a file to the phone");
+
     const std::filesystem::path source = toPath(pending.local);
     std::error_code error;
     const std::filesystem::file_status status = std::filesystem::status(source, error);
@@ -477,6 +480,8 @@ FileTransfers::Outcome FileTransfers::pushItem(const Pending& pending, TransferJ
 FileTransfers::Outcome FileTransfers::pullItem(const Pending& pending, TransferJob& job, const std::stop_token& stop,
                                                const Progress& progress)
 {
+    [[maybe_unused]] const Activity receiving("files: taking a file from the phone");
+
     const std::string serial = pending.serial.toStdString();
     const std::string source = pending.remote.toStdString();
     const adb::AdbResult<std::optional<adb::RemoteFileStat>> info = m_adb.stat(serial, source);

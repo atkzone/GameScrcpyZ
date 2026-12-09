@@ -686,6 +686,7 @@ TEST_CASE("the file menu copies and cuts one folder to another, and a copy stays
     storage.addFile("/sdcard/DCIM/a.jpg", "first");
     storage.addFile("/sdcard/DCIM/b.jpg", "second");
     storage.addFolder("/sdcard/backup");
+    storage.addFolder("/sdcard/pics");
     FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
     FileTransfers transfers{AdbClient(server.port())};
     const QTemporaryDir temp;
@@ -737,6 +738,24 @@ TEST_CASE("the file menu copies and cuts one folder to another, and a copy stays
     // A move empties the clipboard once it has landed, so the next paste cannot move nothing.
     CHECK(files.clipboardCount() == 0);
     CHECK(files.clipboardText().isEmpty());
+
+    // The row menu pastes into the folder that was clicked while the pane stays where it is: that is
+    // the whole point of the entry, since right-clicking copies nothing but a row and a folder.
+    files.openFolder(QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/DCIM") && !files.loading(); }));
+    files.select(rowOf(files.model(), QStringLiteral("a.jpg")), 0);
+    files.copySelection(false);
+    REQUIRE(files.pasteInto(QStringLiteral("/sdcard/pics")));
+    REQUIRE(waitUntil(settled));
+    CHECK(storage.exists("/sdcard/pics/a.jpg"));
+    CHECK(files.folder() == QStringLiteral("/sdcard/DCIM"));
+    CHECK(notices.back().startsWith(QStringLiteral("ok ")));
+    CHECK(files.clipboardCount() == 1);
+
+    files.forgetClipboard();
+    CHECK(files.clipboardCount() == 0);
+    CHECK_FALSE(files.pasteInto(QStringLiteral("/sdcard/pics")));
+    CHECK_FALSE(files.pasteInto(QString()));
 }
 
 TEST_CASE("a pane hands its selection to the other pane without going through this computer")

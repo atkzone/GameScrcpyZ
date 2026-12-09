@@ -13,6 +13,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <fstream>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -409,6 +411,44 @@ void crashOnPurpose() noexcept
     volatile int* nowhere = nullptr;
     *nowhere = 0;
     std::_Exit(EXIT_FAILURE);
+}
+
+bool writeHangDump(const std::filesystem::path& directory, const std::filesystem::path& log,
+                   std::string_view activity)
+{
+    std::error_code error;
+    const std::filesystem::path folder = std::filesystem::absolute(directory, error);
+    if (!error) {
+        std::filesystem::create_directories(folder, error);
+    }
+    if (error) {
+        return false;
+    }
+    SYSTEMTIME now{};
+    ::GetLocalTime(&now);
+    wchar_t stem[40]{};
+    ::swprintf(stem, 40, L"hang-%04u%02u%02u-%02u%02u%02u", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
+               now.wSecond);
+    const std::filesystem::path file = folder / (std::wstring(stem) + L".dmp");
+    const FileHandle out(::CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                                      nullptr));
+    if (!out.valid()) {
+        return false;
+    }
+    // No exception pointers: the process is alive, and every thread's stack is what is wanted.
+    if (::MiniDumpWriteDump(::GetCurrentProcess(), ::GetCurrentProcessId(), out.get(),
+                            static_cast<MINIDUMP_TYPE>(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory),
+                            nullptr, nullptr, nullptr) == FALSE) {
+        return false;
+    }
+    std::ofstream note(folder / (std::wstring(stem) + L".txt"), std::ios::binary | std::ios::trunc);
+    if (!note) {
+        return true;
+    }
+    note << "version: " << buildInfo().version << " (" << buildInfo().revision << ")\n";
+    note << "stopped while: " << (activity.empty() ? "nothing was marked" : activity) << "\n";
+    note << "log: " << log.string() << "\n";
+    return true;
 }
 
 }

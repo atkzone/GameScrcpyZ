@@ -576,8 +576,7 @@ Expected<std::unique_ptr<CompanionChannel>, CompanionNotice> CompanionLink::esta
             noticeOf(CompanionEvent::Failed, std::format("the phone did not answer: {}", sdk.error().message)));
     }
     const int level = numberOf<int>(trimmed(sdk->out)).value_or(0);
-    const auto listed =
-        m_client.shell(m_serial, std::format("pm list packages --show-versioncode {}", kCompanionPackage));
+    const auto listed = installedQuery();
     if (!listed) {
         return makeUnexpected(noticeOf(
             CompanionEvent::Failed, std::format("the installed apps could not be listed: {}", listed.error().message)));
@@ -595,11 +594,16 @@ Expected<std::unique_ptr<CompanionChannel>, CompanionNotice> CompanionLink::esta
                 return makeUnexpected(noticeOf(CompanionEvent::Ended));
             }
         }
+        // An app already on the phone is replaced without asking: a build from an older release may
+        // not speak this client's protocol, and the version code says the app is one of ours.
         log::info(kLog, "[{}] installing the companion app version {} over {}", m_serial, bundled.value_or(0),
                   installed ? std::to_string(*installed) : std::string("nothing"));
-        notify(noticeOf(CompanionEvent::Installing));
+        notify(noticeOf(installed ? CompanionEvent::Updating : CompanionEvent::Installing));
         if (std::optional<CompanionNotice> failed = install()) {
             return makeUnexpected(std::move(*failed));
+        }
+        if (std::optional<CompanionNotice> stale = stillOlder(bundled)) {
+            return makeUnexpected(std::move(*stale));
         }
     }
     if (stopping()) {
@@ -641,6 +645,27 @@ std::optional<CompanionNotice> CompanionLink::install()
     }
     log::info(kLog, "[{}] the companion app is installed", m_serial);
     return std::nullopt;
+}
+
+adb::AdbResult<adb::ShellResult> CompanionLink::installedQuery()
+{
+    return m_client.shell(m_serial, std::format("pm list packages --show-versioncode {}", kCompanionPackage));
+}
+
+std::optional<CompanionNotice> CompanionLink::stillOlder(std::optional<std::int64_t> bundled)
+{
+    // `pm install -r` prints Success even when the phone kept the old build, so the version is read
+    // back before the app is started: a silent no-op would otherwise end as "could not be started".
+    if (!bundled) {
+        return std::nullopt;
+    }
+    const auto listed = installedQuery();
+    const std::optional<std::int64_t> now = listed ? installedVersionCode(listed->out) : std::nullopt;
+    if (!now || *now >= *bundled) {
+        return std::nullopt;
+    }
+    return noticeOf(CompanionEvent::InstallFailed,
+                    std::format("the phone still reports version {} after {} was installed", *now, *bundled));
 }
 
 adb::AdbResult<adb::ShellResult> CompanionLink::runLong(std::string_view command)

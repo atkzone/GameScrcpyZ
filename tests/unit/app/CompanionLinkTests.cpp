@@ -209,6 +209,15 @@ public:
         m_imeRefused = refused;
     }
 
+    // `pm install -r` replaces the package on a real phone, so what the next listing reports is the
+    // version that was just installed. A fake that kept answering the old one would only ever
+    // exercise the check that reads the version back.
+    void installMakesVersion(std::int64_t code)
+    {
+        const std::lock_guard lock(m_mutex);
+        m_installMakesVersion = code;
+    }
+
     bool waitForCommand(std::string_view command)
     {
         std::unique_lock lock(m_mutex);
@@ -312,6 +321,13 @@ private:
             const std::string out = imeReply(command).value_or(replyTo(command));
             record(command);
             c.write("OKAY" + shellPacket(1, out) + shellPacket(3, std::string(1, '\0')));
+            if (command.starts_with(kInstall)) {
+                const std::lock_guard lock(m_mutex);
+                if (m_installMakesVersion) {
+                    m_replies[std::string(kListPackages)] =
+                        "package:com.gamescrcpy.companion versionCode:" + std::to_string(*m_installMakesVersion) + "\n";
+                }
+            }
             return;
         }
         record("unknown " + service);
@@ -326,6 +342,7 @@ private:
     std::string m_pushed;
     std::string m_currentIme{kPhoneIme};
     bool m_imeRefused = false;
+    std::optional<std::int64_t> m_installMakesVersion;
     FakeAdbServer m_server;
 };
 
@@ -697,9 +714,9 @@ TEST_CASE("companion link: asks before installing, then pushes, installs, grants
     CHECK(rig.phone.pushed() == std::string(apk->bytes.begin(), apk->bytes.end()));
     CHECK(rig.phone.commands() ==
           std::vector<std::string>{std::string(kSdk), std::string(kListPackages), std::string(kPush),
-                                   std::string(kInstall), std::string(kRemove), std::string(kAppopsSet),
-                                   std::string(kAppopsGet), std::string(kNotifications), std::string(kStart) + token,
-                                   std::string(kReady), std::string(kForward)});
+                                   std::string(kInstall), std::string(kRemove), std::string(kListPackages),
+                                   std::string(kAppopsSet), std::string(kAppopsGet), std::string(kNotifications),
+                                   std::string(kStart) + token, std::string(kReady), std::string(kForward)});
     CHECK(rig.notices.events() ==
           std::vector<CompanionEvent>{CompanionEvent::InstallNeeded, CompanionEvent::Installing,
                                       CompanionEvent::Connected});
@@ -708,9 +725,9 @@ TEST_CASE("companion link: asks before installing, then pushes, installs, grants
     REQUIRE(rig.notices.waitFor(CompanionEvent::Ended));
     CHECK(rig.companion.waitForGoodbye());
     const auto commands = rig.phone.commands();
-    REQUIRE(commands.size() == 13);
-    CHECK(commands[11] == kStop);
-    CHECK(commands[12] == rig.unforward());
+    REQUIRE(commands.size() == 14);
+    CHECK(commands[12] == kStop);
+    CHECK(commands[13] == rig.unforward());
 }
 
 TEST_CASE("companion link: an older app on the phone is updated without asking, the current one is used as it is")
@@ -718,10 +735,11 @@ TEST_CASE("companion link: an older app on the phone is updated without asking, 
     {
         Rig rig;
         rig.phone.reply(std::string(kListPackages), "package:com.gamescrcpy.companion versionCode:1\n");
+        rig.phone.installMakesVersion(2);
         auto link = rig.link(apkOf(2));
         REQUIRE(rig.notices.waitFor(CompanionEvent::Connected));
         CHECK(rig.notices.events() ==
-              std::vector<CompanionEvent>{CompanionEvent::Installing, CompanionEvent::Connected});
+              std::vector<CompanionEvent>{CompanionEvent::Updating, CompanionEvent::Connected});
         CHECK(contains(rig.phone.commands(), kInstall));
     }
     {
@@ -739,6 +757,22 @@ TEST_CASE("companion link: an older app on the phone is updated without asking, 
         REQUIRE(rig.notices.waitFor(CompanionEvent::Connected));
         CHECK_FALSE(contains(rig.phone.commands(), "push "));
     }
+}
+
+TEST_CASE("companion link: an install the phone ignored is reported instead of starting the old build")
+{
+    Rig rig;
+    rig.phone.reply(std::string(kListPackages), "package:com.gamescrcpy.companion versionCode:1\n");
+    auto link = rig.link(apkOf(2));
+    const auto failed = rig.notices.waitFor(CompanionEvent::InstallFailed);
+    REQUIRE(failed);
+    CHECK(failed->detail == "the phone still reports version 1 after 2 was installed");
+    const auto commands = rig.phone.commands();
+    CHECK(contains(commands, kInstall));
+    CHECK(std::ranges::count(commands, std::string(kListPackages)) == 2);
+    CHECK_FALSE(contains(commands, kStart));
+    CHECK_FALSE(contains(commands, kForward));
+    CHECK(rig.notices.events() == std::vector<CompanionEvent>{CompanionEvent::Updating, CompanionEvent::InstallFailed});
 }
 
 TEST_CASE("companion link: when the overlay cannot be granted over adb, the phone's settings page opens once")

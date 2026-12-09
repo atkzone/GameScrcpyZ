@@ -476,6 +476,8 @@ qt_add_qml_module(GameScrcpy
         ShortcutModel.h
         SpeechEngines.cpp
         SpeechEngines.h
+        StallWatch.cpp
+        StallWatch.h
         ThemeTokens.h
         ThumbnailView.cpp
         ThumbnailView.h

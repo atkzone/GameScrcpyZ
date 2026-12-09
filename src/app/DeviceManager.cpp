@@ -14,6 +14,7 @@
 #include "ComponentLibrary.h"
 #include "ControlChannel.h"
 #include "DemoFeed.h"
+#include "StallWatch.h"
 #include "DeviceIdentifier.h"
 #include "DevicePresentation.h"
 #include "ExtensionHost.h"
@@ -7542,6 +7543,12 @@ void DeviceManager::companionNotice(const QString& serial, quint64 ticket, const
                               QStringLiteral("smartphone"));
         }
         return;
+    case CompanionEvent::Updating:
+        if (mirror != nullptr) {
+            mirror->showToast(tr("Updating GameScrcpy Companion on the phone to the version this build carries"),
+                              QStringLiteral("smartphone"));
+        }
+        return;
     case CompanionEvent::PermissionNeeded:
         row.companionOverlay = false;
         if (mirror != nullptr) {
@@ -7630,7 +7637,12 @@ void DeviceManager::companionNotice(const QString& serial, quint64 ticket, const
     case CompanionEvent::Failed:
         row.companionHeld = true;
         if (mirror != nullptr) {
-            mirror->showToast(tr("GameScrcpy Companion could not be started on the phone"),
+            // The detail names what the phone answered; without it "could not be started" leaves the
+            // person with nothing to act on.
+            const QString detail = QString::fromStdString(notice.detail).trimmed();
+            mirror->showToast(detail.isEmpty()
+                                  ? tr("GameScrcpy Companion could not be started on the phone")
+                                  : tr("GameScrcpy Companion could not be started on the phone: %1").arg(detail),
                               QStringLiteral("triangle-alert"));
         }
         break;
@@ -8893,14 +8905,35 @@ void DeviceManager::dropOnMirror(const QString& serial, const QList<QUrl>& urls,
     const QString folder = dropFolderOf(phone);
     // The folder is made first: a drop into a fresh folder is the common case, and a push into a
     // folder that does not exist yet fails with a message about the phone's storage instead of
-    // quietly creating it the way a person expects from "drag it over there".
+    // quietly creating it the way a person expects from "drag it over there". The round trip runs
+    // off the interface thread, or a phone that answers slowly freezes the window for as long as adb
+    // takes to give up.
     const std::string wanted = folder.toStdString();
-    if (const adb::AdbResult<void> made = m_adb.makeFolders(phone.toStdString(), {&wanted, 1}); !made) {
-        showDropNotice(serial, DropNotice{.toast = tr("Could not make %1 on the phone: %2")
-                                                     .arg(folder, QString::fromStdString(made.error().message)),
-                                          .icon = QStringLiteral("triangle-alert")});
-        return;
-    }
+    QThreadPool::globalInstance()->start([this, serial, phone, folder, wanted, toCopy] {
+        adb::AdbResult<void> made;
+        {
+            [[maybe_unused]] const Activity making("drop on the mirror: making the folder");
+            made = m_adb.makeFolders(phone.toStdString(), {&wanted, 1});
+        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, serial, phone, folder, toCopy, made = std::move(made)] {
+                if (!made) {
+                    showDropNotice(serial, DropNotice{.toast = tr("Could not make %1 on the phone: %2")
+                                                                 .arg(folder, QString::fromStdString(
+                                                                                  made.error().message)),
+                                                      .icon = QStringLiteral("triangle-alert")});
+                    return;
+                }
+                dropFolderMade(serial, phone, folder, toCopy);
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void DeviceManager::dropFolderMade(const QString& serial, const QString& phone, const QString& folder,
+                                   const QStringList& toCopy)
+{
     QList<qint64> ids;
     QStringList names;
     for (const QString& path : toCopy) {

@@ -52,6 +52,7 @@ struct CompanionApk {
 enum class CompanionEvent : std::uint8_t {
     InstallNeeded,
     Installing,
+    Updating,
     PermissionNeeded,
     Connected,
     OverlayChanged,
@@ -146,6 +147,8 @@ private:
     [[nodiscard]] bool awaitInstall();
     [[nodiscard]] std::optional<CompanionNotice> install();
     [[nodiscard]] adb::AdbResult<adb::ShellResult> runLong(std::string_view command);
+    [[nodiscard]] adb::AdbResult<adb::ShellResult> installedQuery();
+    [[nodiscard]] std::optional<CompanionNotice> stillOlder(std::optional<std::int64_t> bundled);
     void grantOverlay();
     void openPermissionPage();
     [[nodiscard]] Expected<std::unique_ptr<CompanionChannel>, CompanionNotice> launch();

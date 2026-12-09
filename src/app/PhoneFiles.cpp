@@ -1,3 +1,4 @@
+#include "StallWatch.h"
 #include "PhoneFiles.h"
 
 #include "ClipboardFiles.h"
@@ -852,7 +853,12 @@ void PhoneFiles::forgetClipboard()
 
 bool PhoneFiles::paste()
 {
-    if (!online() || m_clipboard.isEmpty()) {
+    return pasteInto(m_folder);
+}
+
+bool PhoneFiles::pasteInto(const QString& folder)
+{
+    if (!online() || m_clipboard.isEmpty() || folder.isEmpty()) {
         return false;
     }
     if (m_clipboardSerial != m_serial) {
@@ -861,7 +867,7 @@ bool PhoneFiles::paste()
     }
     // Only a paste that moved something empties the clipboard, and only once it worked.
     m_dropClipboardOnSuccess = m_clipboardCut;
-    if (!carry(m_clipboard, m_folder, m_clipboardCut)) {
+    if (!carry(m_clipboard, folder, m_clipboardCut)) {
         m_dropClipboardOnSuccess = false;
         return false;
     }
@@ -1173,8 +1179,11 @@ void PhoneFiles::list(bool force)
     const QString serial = m_serial;
     const QString folder = m_folder;
     post([this, generation, serial, folder] {
-        adb::AdbResult<std::vector<adb::RemoteEntry>> result = m_backend.list(serial.toStdString(),
-                                                                             folder.toStdString());
+        const auto read = [&] {
+            [[maybe_unused]] const Activity reading("phone files: reading a folder");
+            return m_backend.list(serial.toStdString(), folder.toStdString());
+        };
+        adb::AdbResult<std::vector<adb::RemoteEntry>> result = read();
         QMetaObject::invokeMethod(
             this, [this, generation, result = std::move(result)]() mutable { listed(generation, std::move(result)); },
             Qt::QueuedConnection);

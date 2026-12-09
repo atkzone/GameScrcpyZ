@@ -5,6 +5,10 @@ The date is the day the build is made and NN restarts at 01 every day, so a vers
 glance how old the build is and how many were made that day. The upstream version comes from
 CMakeLists.txt, the daily counter from the version already stamped there.
 
+The same stamp becomes the Android `versionCode`, because the desktop client decides whether the
+companion app on the phone is out of date by comparing version codes alone: a build that kept the
+old code would never be installed over the one already there.
+
 Usage:
     python tools/bump_version.py           # stamp today's next version everywhere
     python tools/bump_version.py --show    # print the version without changing anything
@@ -27,6 +31,7 @@ UPSTREAM = re.compile(r"project\(GameScrcpy\s*\n\s*VERSION\s+([0-9]+(?:\.[0-9]+)
 STAMPED = re.compile(r"([0-9]+(?:\.[0-9]+)*)\.Modify([0-9]{6})([0-9]{2})")
 CMAKE_VALUE = re.compile(r'(set\(GS_PRODUCT_VERSION ")([^"]*)(")')
 GRADLE_VALUE = re.compile(r'(versionName = ")([^"]*)(")')
+GRADLE_CODE = re.compile(r"(versionCode = )([0-9]+)")
 JAVA_VALUE = re.compile(r'(SERVER_VERSION = ")([^"]*)(")')
 
 
@@ -59,6 +64,12 @@ def next_version(today: datetime.date) -> str:
     return f"{upstream}.Modify{stamp}{number:02d}"
 
 
+def version_code(version: str) -> str:
+    # YYMMDDNN fits in the 2,100,000,000 Android allows, and it only ever grows, so a phone that
+    # still holds an older companion accepts the new one and one that holds a newer one refuses.
+    return str(int(version.rsplit("Modify", 1)[1]))
+
+
 def stamp(version: str) -> list[str]:
     changed: list[str] = []
     text = read(CMAKE)
@@ -66,9 +77,11 @@ def stamp(version: str) -> list[str]:
     if updated != text:
         write(CMAKE, updated)
         changed.append(str(CMAKE.relative_to(ROOT)))
+    code = version_code(version)
     for path in GRADLES:
         text = read(path)
         updated = GRADLE_VALUE.sub(lambda m: f"{m.group(1)}{version}{m.group(3)}", text, count=1)
+        updated = GRADLE_CODE.sub(lambda m: f"{m.group(1)}{code}", updated, count=1)
         if updated != text:
             write(path, updated)
             changed.append(str(path.relative_to(ROOT)))

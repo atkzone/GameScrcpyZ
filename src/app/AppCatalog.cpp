@@ -1,3 +1,4 @@
+#include "StallWatch.h"
 #include "AppCatalog.h"
 
 #include <QClipboard>
@@ -1276,7 +1277,11 @@ void AppCatalog::pumpIcons()
         m_iconPool.start([this, serial, package] {
             // Resolving an icon pulls the app's apk and unpacks it on this computer; it must not
             // run on the UI thread. The result comes back through the event loop.
-            const QByteArray png = m_source.resolveIcon(serial, package);
+            const auto resolve = [&] {
+                [[maybe_unused]] const Activity pulling("app list: unpacking an icon from an apk");
+                return m_source.resolveIcon(serial, package);
+            };
+            const QByteArray png = resolve();
             QMetaObject::invokeMethod(
                 this,
                 [this, package, png] {

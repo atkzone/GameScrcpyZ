@@ -789,6 +789,8 @@ private:
     void recordingExported(const QString& serial, bool ok, const QString& text, const QString& shown);
     [[nodiscard]] bool filesOnline(const Row& row) const;
     void showDropNotice(const QString& serial, const DropNotice& notice);
+    void dropFolderMade(const QString& serial, const QString& phone, const QString& folder,
+                        const QStringList& toCopy);
     void dropTransferUpdated(const QVariantMap& job);
     void dropInstallUpdated(const QVariantMap& job);
     void captureDevicesChanged();

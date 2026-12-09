@@ -315,6 +315,9 @@ public:
     Q_INVOKABLE bool removeSelected();
     Q_INVOKABLE void copySelection(bool cut);
     Q_INVOKABLE bool paste();
+    // The same paste, into a row the person right-clicked instead of into the open folder. The row
+    // menu offers it only for a folder, so the target is a folder by the time it arrives.
+    Q_INVOKABLE bool pasteInto(const QString& folder);
     // The selected rows as paths on this phone. The split view carries them from one pane to the
     // other, where going through the clipboard would lose whatever the user copied earlier.
     [[nodiscard]] Q_INVOKABLE QStringList selectedPaths() const;

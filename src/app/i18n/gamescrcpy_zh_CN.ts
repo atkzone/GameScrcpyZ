@@ -7956,6 +7956,10 @@
         <translation>打开</translation>
     </message>
     <message>
+        <source>Paste into this folder</source>
+        <translation>粘贴到此文件夹</translation>
+    </message>
+    <message>
         <source>Quick move to…</source>
         <translation>快速移动到…</translation>
     </message>
@@ -23924,6 +23928,10 @@
         <translation>正在手机上安装 GameScrcpy 伴侣；手机上弹出询问时请允许</translation>
     </message>
     <message>
+        <source>Updating GameScrcpy Companion on the phone to the version this build carries</source>
+        <translation>正在把手机上的 GameScrcpy 伴侣更新成本版本所带的版本</translation>
+    </message>
+    <message>
         <source>On the phone, allow GameScrcpy Companion to display over other apps</source>
         <translation>请在手机上允许 GameScrcpy 伴侣显示在其他应用的上层（悬浮窗）</translation>
     </message>
@@ -23950,6 +23958,10 @@
     <message>
         <source>GameScrcpy Companion could not be started on the phone</source>
         <translation>无法在手机上启动 GameScrcpy 伴侣</translation>
+    </message>
+    <message>
+        <source>GameScrcpy Companion could not be started on the phone: %1</source>
+        <translation>没能在手机上启动 GameScrcpy 伴侣：%1</translation>
     </message>
     <message>
         <source>GameScrcpy Companion was stopped from the phone</source>

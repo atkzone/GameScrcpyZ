@@ -51,6 +51,7 @@
 #include "SettingsCatalog.h"
 #include "ShortcutDispatcher.h"
 #include "SpeechEngines.h"
+#include "StallWatch.h"
 #include "VisionEngines.h"
 #include "WirelessController.h"
 
@@ -81,6 +82,7 @@
 #include <QSGRendererInterface>
 #include <QScopeGuard>
 #include <QScreen>
+#include <QTimer>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QtQml/qqmlextensionplugin.h>
@@ -416,6 +418,13 @@ int main(int argc, char* argv[])
         qWarning("crash reports are off: %s cannot hold them",
                  qUtf8Printable(QString::fromStdWString((data / "crashes").wstring())));
     }
+    // The interface thread beats from a timer; when the beats stop, the log says what was marked as
+    // running, and a long enough stop leaves a dump of every thread to look at.
+    gs::app::StallWatch stallWatch(data / "hangs", logFile.path());
+    QTimer stallBeats;
+    stallBeats.setInterval(200);
+    QObject::connect(&stallBeats, &QTimer::timeout, &stallBeats, [&stallWatch] { stallWatch.beat(); });
+    stallBeats.start();
     std::optional<SmokeWatch> smokeWatch;
     if (parser.isSet(smokeTest)) {
         smokeWatch.emplace();

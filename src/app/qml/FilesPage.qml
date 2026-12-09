@@ -1837,6 +1837,31 @@ Item {
             enabled: page.files.online
             onTriggered: page.files.copySelection(false)
         }
+        // Copy and Cut sit on the row that was clicked, so Paste belongs there too: the list fills
+        // the page, and someone who has just copied a file right-clicks the next row, not the gap.
+        MenuItem {
+            objectName: "fileMenuPaste"
+            iconName: "clipboard-paste"
+            text: page.files.clipboardCount > 1
+                  ? qsTr("Paste %1 items").arg(page.files.clipboardCount)
+                  : qsTr("Paste")
+            shortcut: Commands.shortcutText("files.paste")
+            description: page.files.clipboardCount > 0 ? page.files.clipboardText : ""
+            enabled: page.files.online && page.files.clipboardCount > 0
+            onTriggered: page.files.paste()
+        }
+        // The clipboard goes into the folder that was clicked, which is what the row means: the
+        // open folder stays where it is.
+        MenuItem {
+            objectName: "fileMenuPasteInto"
+            visible: page.lastRow >= 0 && page.files.rowIsFolder(page.lastRow)
+            height: visible ? implicitHeight : 0
+            iconName: "clipboard-paste"
+            text: qsTr("Paste into this folder")
+            description: page.files.clipboardCount > 0 ? page.files.clipboardText : ""
+            enabled: page.files.online && page.files.clipboardCount > 0
+            onTriggered: page.files.pasteInto(page.files.rowPath(page.lastRow))
+        }
         // Offered whenever there are two panes, refused with the reason while there is nothing to
         // carry or nowhere to put it: an entry that disappears leaves the user guessing whether the
         // second pane can be used at all.

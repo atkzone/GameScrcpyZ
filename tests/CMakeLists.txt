@@ -501,6 +501,7 @@ if(GS_BUILD_APP)
             unit/app/SettingsTests.cpp
             unit/app/SettingVariantTests.cpp
             unit/app/SpeechEnginesTests.cpp
+            unit/app/StallWatchTests.cpp
             unit/app/StatusProblemTests.cpp
             unit/app/SyncGroupsTests.cpp
             unit/app/SystemPanelServiceTests.cpp
@@ -793,6 +794,8 @@ if(GS_BUILD_APP)
             "${PROJECT_SOURCE_DIR}/src/app/ShortcutModel.h"
             "${PROJECT_SOURCE_DIR}/src/app/SpeechEngines.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/SpeechEngines.h"
+            "${PROJECT_SOURCE_DIR}/src/app/StallWatch.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/StallWatch.h"
             "${PROJECT_SOURCE_DIR}/src/app/SyncGroups.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/SyncGroups.h"
             "${PROJECT_SOURCE_DIR}/src/app/SystemPanelService.cpp"
