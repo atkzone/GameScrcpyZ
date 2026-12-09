@@ -342,6 +342,11 @@ public:
     Q_INVOKABLE bool carryInto(const QStringList& paths, const QString& folder, bool cut);
     bool carryInto(const QStringList& paths, const QString& folder, bool cut,
                    std::function<void(bool)> done);
+    // Copies those paths next to themselves in the folder this pane shows, naming each copy so the
+    // original survives: a drop inside one pane with Ctrl held is a copy, and the paste rules give
+    // everything the same name, which here means the phone would overwrite the file being copied.
+    // Only a folder the listing already holds can be named; anything else is copied as it is.
+    bool duplicateInto(const QStringList& paths, std::function<void(bool)> done);
     Q_INVOKABLE void forgetClipboard();
     Q_INVOKABLE int upload(const QList<QUrl>& urls);
     // Ctrl+V on the phone files page: pushes whatever was copied on Windows (files, folders or a

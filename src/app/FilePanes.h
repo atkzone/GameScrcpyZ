@@ -116,6 +116,14 @@ class FilePanes final : public QObject
     // The pane a drag started on, or -1. The list asks this so a folder row can be a drop target
     // only while something is actually being carried.
     Q_PROPERTY(int dragPane READ dragPane NOTIFY dragPaneChanged FINAL)
+    // The modifier keys held when the drag was picked up. A drop event carries none of them, so the
+    // press that started it records them here: one place for both panes, because the pane a drag
+    // lands on is not always the pane it started from.
+    Q_PROPERTY(int dragModifiers READ dragModifiers NOTIFY dragModifiersChanged FINAL)
+    // Bumped whenever either pane's clipboard changes, so a menu in one pane follows a copy made in
+    // the other. Reading `pasteCount` alone would not: a value read inside an invokable is not
+    // tracked.
+    Q_PROPERTY(int clipboardRevision READ clipboardRevision NOTIFY clipboardChanged FINAL)
 
 public:
     explicit FilePanes(FileBookmarks& memory, QObject* parent = nullptr);
@@ -142,6 +150,8 @@ public:
     [[nodiscard]] bool sortDescending() const noexcept { return m_state.sort.descending; }
     [[nodiscard]] int focus() const noexcept { return m_state.focus; }
     [[nodiscard]] int dragPane() const noexcept { return m_dragPane; }
+    [[nodiscard]] int dragModifiers() const noexcept { return m_dragModifiers; }
+    [[nodiscard]] int clipboardRevision() const noexcept { return m_clipboardRevision; }
     [[nodiscard]] PhoneFiles* firstPane() const noexcept { return m_first; }
     [[nodiscard]] PhoneFiles* secondPane() const noexcept { return m_second; }
     void setPanes(PhoneFiles* first, PhoneFiles* second);
@@ -181,6 +191,16 @@ public:
     // for dragging out being uploaded again -- which, dropped back where the files came from, used
     // to rewrite them and move their timestamps.
     Q_INVOKABLE void beginCarry(int pane);
+    // Records the modifier keys under which the drag was picked up. Called by the pane the drag
+    // starts from, read by the pane it lands on.
+    Q_INVOKABLE void setDragModifiers(int bits);
+    // The clipboard lives in one pane's back end, but copying in one pane and pasting in the other
+    // is what two panes are for. These read whichever pane holds something, so the menu in the
+    // other pane is not greyed out; `pasteIn` then pastes from there into the folder it names.
+    [[nodiscard]] Q_INVOKABLE int pasteCount(int pane) const;
+    [[nodiscard]] Q_INVOKABLE QString pasteText(int pane) const;
+    [[nodiscard]] Q_INVOKABLE bool canPaste(int pane) const;
+    Q_INVOKABLE bool pasteIn(int pane, const QString& folder);
     // A drag of rows, which never goes near this computer: the paths travel with it, so a drop on a
     // folder row or on the other pane can act at once instead of waiting for copies to be made for
     // dragging out. beginCarry() above is the same drag once those copies exist.
@@ -190,8 +210,9 @@ public:
     Q_INVOKABLE bool dropCarry(int pane);
     // The same drop, with the destination named: an empty folder means "the folder `pane` is
     // showing", and a path is the folder row the drop landed on. A row can be inside the pane the
-    // drag started from, which is how a file is moved into a subfolder by dragging it there.
-    [[nodiscard]] Q_INVOKABLE bool canDropCarryIn(int pane, const QString& folder) const;
+    // drag started from, which is how a file is moved into a subfolder by dragging it there. With
+    // `copy` set, dropping a row back into its own folder is allowed and lands as a renamed copy.
+    [[nodiscard]] Q_INVOKABLE bool canDropCarryIn(int pane, const QString& folder, bool copy = false) const;
     Q_INVOKABLE bool dropCarryIn(int pane, bool cut, const QString& folder);
     // Why what this pane has selected cannot go to the other pane; empty when it can. The file menu
     // asks this before it offers the two entries and prints the answer as the reason, and
@@ -218,9 +239,14 @@ public:
 signals:
     void changed();
     void dragPaneChanged();
+    void dragModifiersChanged();
+    void clipboardChanged();
 
 private:
     [[nodiscard]] bool usablePane(int pane) const;
+    // The pane whose clipboard has something to paste, preferring the one asked about; nullptr when
+    // neither does.
+    [[nodiscard]] PhoneFiles* pasteSource(int pane) const;
     // What is being carried: the paths the drag started from when the page said so, otherwise the
     // ones the prepared copies stand for.
     [[nodiscard]] QStringList carryPaths(const PhoneFiles* source) const;
@@ -243,6 +269,8 @@ private:
     PhoneFiles* m_second = nullptr;
     // The pane a drag started on, or -1 when nothing is being dragged.
     int m_dragPane = -1;
+    int m_dragModifiers = 0;
+    int m_clipboardRevision = 0;
     // The phone paths a row drag carries, empty when the drag went through the copies instead.
     QStringList m_dragPaths;
 };

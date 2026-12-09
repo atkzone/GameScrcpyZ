@@ -315,10 +315,79 @@ void FilePanes::setPanes(PhoneFiles* first, PhoneFiles* second)
     if (m_first == first && m_second == second) {
         return;
     }
+    for (PhoneFiles* pane : {m_first, m_second}) {
+        if (pane != nullptr) {
+            disconnect(pane, nullptr, this, nullptr);
+        }
+    }
     m_first = first;
     m_second = second;
+    // A copy made in one pane has to reach the menu in the other, and the panes are told apart only
+    // by which back end holds it. One revision counter serves both.
+    for (PhoneFiles* pane : {m_first, m_second}) {
+        if (pane != nullptr) {
+            connect(pane, &PhoneFiles::clipboardChanged, this, [this] {
+                ++m_clipboardRevision;
+                emit clipboardChanged();
+            });
+        }
+    }
     applySort();
     emit changed();
+}
+
+PhoneFiles* FilePanes::pasteSource(int pane) const
+{
+    PhoneFiles* const own = paneFiles(pane);
+    PhoneFiles* const other = paneFiles(pane == 0 ? 1 : 0);
+    if (own != nullptr && own->clipboardCount() > 0) {
+        return own;
+    }
+    if (other != nullptr && other->clipboardCount() > 0) {
+        return other;
+    }
+    return nullptr;
+}
+
+int FilePanes::pasteCount(int pane) const
+{
+    const PhoneFiles* const source = pasteSource(pane);
+    return source != nullptr ? source->clipboardCount() : 0;
+}
+
+QString FilePanes::pasteText(int pane) const
+{
+    const PhoneFiles* const source = pasteSource(pane);
+    return source != nullptr ? source->clipboardText() : QString();
+}
+
+bool FilePanes::canPaste(int pane) const
+{
+    const PhoneFiles* const target = paneFiles(pane);
+    return target != nullptr && target->online() && pasteSource(pane) != nullptr;
+}
+
+bool FilePanes::pasteIn(int pane, const QString& folder)
+{
+    if (!canPaste(pane)) {
+        return false;
+    }
+    PhoneFiles* const target = paneFiles(pane);
+    PhoneFiles* const source = pasteSource(pane);
+    const QString where = folder.isEmpty() ? target->folder() : folder;
+    if (where.isEmpty()) {
+        return false;
+    }
+    return source->pasteInto(where);
+}
+
+void FilePanes::setDragModifiers(int bits)
+{
+    if (m_dragModifiers == bits) {
+        return;
+    }
+    m_dragModifiers = bits;
+    emit dragModifiersChanged();
 }
 
 QString FilePanes::activePath(const QString& serial) const
@@ -698,19 +767,18 @@ QStringList FilePanes::carryPaths(const PhoneFiles* source) const
     return source != nullptr ? source->dragPaths() : QStringList();
 }
 
-bool FilePanes::canDropCarryIn(int pane, const QString& folder) const
+bool FilePanes::canDropCarryIn(int pane, const QString& folder, bool copy) const
 {
     const PhoneFiles* const source = paneFiles(m_dragPane);
     const PhoneFiles* const target = paneFiles(pane);
     if (source == nullptr || target == nullptr) {
         return false;
     }
-    if (source == target) {
-        // Dropped on a row of the pane it came from: the row is the destination, so dropping onto
-        // the folder the pane already shows would only ask the phone to rewrite what it has.
-        if (folder.isEmpty() || folder == source->folder()) {
-            return false;
-        }
+    if (source == target && (folder.isEmpty() || folder == source->folder())) {
+        // Dropped on the folder the pane already shows: for a move that would only ask the phone to
+        // rewrite what it has, so it is refused; a copy is allowed and lands renamed beside the
+        // original instead of overwriting it.
+        return copy;
     }
     const QStringList paths = carryPaths(source);
     if (paths.isEmpty()) {
@@ -747,7 +815,14 @@ bool FilePanes::dropCarryIn(int pane, bool cut, const QString& folder)
     }
     m_dragPaths.clear();
     m_dragPane = -1;
+    m_dragModifiers = 0;
     emit dragPaneChanged();
+    emit dragModifiersChanged();
+    // A copy that lands in the folder the rows came from would paste onto itself, so it is a
+    // duplicate under another name instead.
+    if (!cut && target == source && where == source->folder()) {
+        return target->duplicateInto(paths, {});
+    }
     // Every path is already on this phone, so the move costs a rename instead of a download and an
     // upload. The target refuses the one case that would be wrong -- dropping something back into
     // the folder it came from -- and says so.

@@ -1435,3 +1435,99 @@ TEST_CASE("a write refused in an ordinary folder is not blamed on scoped storage
     // No banner: a permission error outside Android/data is not evidence of scoped storage.
     CHECK(files.alert().isEmpty());
 }
+
+TEST_CASE("phone files: a copy is named beside the original, never over it")
+{
+    using gs::app::duplicateName;
+
+    CHECK(duplicateName(QStringLiteral("report.pdf"), false, QStringLiteral("copy"))
+          == QStringLiteral("report - copy.pdf"));
+    CHECK(duplicateName(QStringLiteral("photos"), true, QStringLiteral("copy"))
+          == QStringLiteral("photos - copy"));
+    CHECK(duplicateName(QStringLiteral("notes.txt"), false, QStringLiteral("copy"), 2)
+          == QStringLiteral("notes - copy (2).txt"));
+    // No dot at all, and a dot that only starts the name, both keep the whole name as the stem.
+    CHECK(duplicateName(QStringLiteral("Makefile"), false, QStringLiteral("copy"))
+          == QStringLiteral("Makefile - copy"));
+    CHECK(duplicateName(QStringLiteral(".bashrc"), false, QStringLiteral("copy"))
+          == QStringLiteral(".bashrc - copy"));
+    // The extension is what follows the last dot, so only that moves to the end.
+    CHECK(duplicateName(QStringLiteral("a.b.c"), false, QStringLiteral("copy"))
+          == QStringLiteral("a.b - copy.c"));
+}
+
+TEST_CASE("phone files: a copy dropped on its own folder keeps the original and writes a named copy")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFolder("/sdcard/DCIM");
+    storage.addFile("/sdcard/DCIM/a.jpg", "aaa");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    const bool online = true;
+    PhoneFiles files(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag");
+
+    files.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !files.loading(); }));
+    files.openFolder(QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(waitUntil([&] { return !files.loading(); }));
+    files.select(rowOf(files.model(), QStringLiteral("a.jpg")), Qt::NoModifier);
+    const QStringList paths = files.selectedPaths();
+    REQUIRE(paths.size() == 1);
+
+    bool done = false;
+    bool ok = false;
+    REQUIRE(files.duplicateInto(paths, [&](bool landed) {
+        ok = landed;
+        done = true;
+    }));
+    REQUIRE(waitUntil([&] { return done; }));
+    CHECK(ok);
+    CHECK(storage.node("/sdcard/DCIM/a.jpg").has_value());
+    // No translator is loaded here, so the word in the name is the English source one.
+    CHECK(storage.node("/sdcard/DCIM/a - copy.jpg").has_value());
+}
+
+TEST_CASE("phone files: what one pane copies, the other pane can paste")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFolder("/sdcard/DCIM");
+    storage.addFile("/sdcard/DCIM/a.jpg", "aaa");
+    storage.addFile("/sdcard/notes.txt", "hello");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    const bool online = true;
+    PhoneFiles first(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag1");
+    PhoneFiles second(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag2");
+    for (PhoneFiles* pane : {&first, &second}) {
+        pane->open(QStringLiteral("emulator-5556"));
+        REQUIRE(waitUntil([&] { return !pane->loading(); }));
+    }
+    first.openFolder(QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(waitUntil([&] { return !first.loading(); }));
+    first.select(rowOf(first.model(), QStringLiteral("a.jpg")), Qt::NoModifier);
+    first.copySelection(false);
+    CHECK(first.clipboardCount() == 1);
+    CHECK(second.clipboardCount() == 0);
+
+    QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    const std::filesystem::path memory = folder.filePath(QStringLiteral("files.json")).toStdWString();
+    FileBookmarks bookmarks(memory);
+    bookmarks.openDevice(QStringLiteral("emulator-5556"));
+    FilePanes panes(bookmarks);
+    panes.openDevice(QStringLiteral("emulator-5556"));
+    panes.setSplit(true);
+    panes.setPanes(&first, &second);
+
+    // The clipboard belongs to the first pane's back end, and the second pane still sees it.
+    CHECK(panes.pasteCount(1) == 1);
+    CHECK(panes.canPaste(1));
+    CHECK(panes.pasteIn(1, QString()));
+    REQUIRE(waitUntil([&] { return storage.node("/sdcard/a.jpg").has_value(); }));
+    CHECK(storage.node("/sdcard/DCIM/a.jpg").has_value());
+}

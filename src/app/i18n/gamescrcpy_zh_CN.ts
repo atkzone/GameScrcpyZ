@@ -24859,6 +24859,14 @@
         <source>Nothing is selected</source>
         <translation>没有选中任何内容</translation>
     </message>
+    <message>
+        <source>copy</source>
+        <translation>副本</translation>
+    </message>
+    <message>
+        <source>Could not copy: %1</source>
+        <translation>复制失败：%1</translation>
+    </message>
     <message numerus="yes">
         <source>Deleted %n item(s)</source>
         <translation>

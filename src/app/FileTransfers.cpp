@@ -157,6 +157,15 @@ QString numberedName(const QString& name, int number, bool directory)
     return QStringLiteral("%1 (%2)%3").arg(name.left(dot), QString::number(number), name.mid(dot));
 }
 
+QString duplicateName(const QString& name, bool directory, const QString& word, int number)
+{
+    const qsizetype dot = directory ? -1 : name.lastIndexOf(u'.');
+    const QString stem = dot <= 0 ? name : name.left(dot);
+    const QString suffix = dot <= 0 ? QString() : name.mid(dot);
+    const QString ordinal = number > 1 ? QStringLiteral(" (%1)").arg(number) : QString();
+    return QStringLiteral("%1 - %2%3%4").arg(stem, word, ordinal, suffix);
+}
+
 QString windowsName(const QString& name)
 {
     static constexpr QStringView kForbidden = u"<>:\"/\\|?*";

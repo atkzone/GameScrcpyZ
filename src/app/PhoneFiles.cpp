@@ -964,6 +964,46 @@ bool PhoneFiles::carryInto(const QStringList& paths, const QString& folder, bool
     return carry(paths, folder, cut, std::move(done));
 }
 
+bool PhoneFiles::duplicateInto(const QStringList& paths, std::function<void(bool)> done)
+{
+    if (!online() || paths.isEmpty()) {
+        return false;
+    }
+    QStringList taken = m_model.names();
+    std::vector<std::string> sources;
+    std::vector<std::string> targets;
+    sources.reserve(static_cast<std::size_t>(paths.size()));
+    targets.reserve(static_cast<std::size_t>(paths.size()));
+    for (const QString& path : paths) {
+        const QString name = remoteName(path);
+        bool directory = false;
+        for (const PhoneEntry& entry : m_model.entries()) {
+            if (entry.name == name) {
+                directory = entry.directory;
+                break;
+            }
+        }
+        QString unique;
+        for (int number = 1;; ++number) {
+            unique = duplicateName(name, directory, tr("copy"), number);
+            if (!taken.contains(unique)) {
+                break;
+            }
+        }
+        taken.append(unique);
+        sources.push_back(path.toStdString());
+        targets.push_back(remoteChild(m_folder, unique).toStdString());
+    }
+    const auto count = static_cast<int>(sources.size());
+    operate(
+        [sources, targets](const AdbFileBackend& backend, const std::string& phone) {
+            return backend.copy(phone, sources, targets);
+        },
+        tr("Copied %n item(s)", "", count), [](const QString& detail) { return tr("Could not copy: %1").arg(detail); },
+        std::move(done));
+    return true;
+}
+
 bool PhoneFiles::removeSelected()
 {
     const QStringList names = m_model.selectedNames();

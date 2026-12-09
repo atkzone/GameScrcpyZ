@@ -58,6 +58,11 @@ struct TransferJob {
 // Pure so the paste rules can be tested without a phone.
 [[nodiscard]] QStringList pasteTargets(const QStringList& sources, const QString& folder);
 [[nodiscard]] QString numberedName(const QString& name, int number, bool directory);
+// The name a copy takes when it lands beside the original: "report.pdf" becomes "report - WORD.pdf"
+// and "photos" becomes "photos - WORD", with the ordinal after the word once that name is taken too
+// ("report - WORD (2).pdf"). The word is handed in rather than looked up here so the rule is pure.
+[[nodiscard]] QString duplicateName(const QString& name, bool directory, const QString& word,
+                                    int number = 1);
 [[nodiscard]] QString windowsName(const QString& name);
 
 class FileTransfers final : public QObject

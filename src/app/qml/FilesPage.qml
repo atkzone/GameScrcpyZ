@@ -125,13 +125,32 @@ Item {
     readonly property bool compactActions: pathBar.width < page.pathLeftWidth
         + Theme.size.crumbMinWidth + Theme.space.md + page.actionsFullWidth
     // A drag cannot be read for its modifier keys -- the drop event Qt hands over has none -- so the
-    // press that started it records them here and the drop reads this.
-    property int dragModifiers: Qt.NoModifier
+    // press that started it records them, in FilePanes, where the pane it lands on can read them
+    // too.
     // The row a drag is currently over and would go into, -1 when it is not over one. The list
     // highlights it, so the drop says where it will land before it lands.
     property int dropRow: -1
-    readonly property bool dragForceCopy: (page.dragModifiers & Qt.ControlModifier) !== 0
-    readonly property bool dragForceMove: (page.dragModifiers & Qt.ShiftModifier) !== 0
+    readonly property bool dragForceCopy: (FilePanes.dragModifiers & Qt.ControlModifier) !== 0
+    readonly property bool dragForceMove: (FilePanes.dragModifiers & Qt.ShiftModifier) !== 0
+
+    // What a paste in this pane would put down, copied in either pane. The revision is read first
+    // because a value taken from an invokable is not tracked on its own: without it the menu of the
+    // pane that did not do the copying would stay greyed out.
+    readonly property int pasteItems: {
+        FilePanes.clipboardRevision
+        FilePanes.split
+        return FilePanes.pasteCount(page.pane)
+    }
+    readonly property string pasteSummary: {
+        FilePanes.clipboardRevision
+        FilePanes.split
+        return FilePanes.pasteText(page.pane)
+    }
+    readonly property bool pasteAllowed: {
+        FilePanes.clipboardRevision
+        FilePanes.split
+        return page.files.online && FilePanes.canPaste(page.pane)
+    }
 
     // Whether a drag that ends on `targetPane` moves or copies. Dragging inside one pane is tidying
     // up, so it moves; dragging to the other pane is carrying a second copy there. Ctrl asks for a
@@ -264,13 +283,13 @@ Item {
 
         x: Theme.size.panelPaddingH - Theme.space.md
         y: Theme.size.panelPaddingV - Theme.space.sm
-        visible: !page.compact
         spacing: Theme.space.xs
 
         Button {
             objectName: "filesBack"
             anchors.verticalCenter: parent.verticalCenter
             small: true
+            visible: !page.compact
             tone: "ghost"
             iconName: "arrow-left"
             text: qsTr("Devices")
@@ -315,7 +334,6 @@ Item {
         x: Theme.size.panelPaddingH
         anchors.top: crumbs.bottom
         anchors.topMargin: Theme.space.sm
-        visible: !page.compact
         spacing: Theme.space.lg
 
         Text {
@@ -349,13 +367,12 @@ Item {
 
         anchors.right: parent.right
         anchors.rightMargin: Theme.size.panelPaddingH
-        anchors.verticalCenter: page.compact ? tabBar.verticalCenter : header.verticalCenter
+        anchors.verticalCenter: header.verticalCenter
         spacing: Theme.space.sm
 
         Button {
             objectName: "filesNewFolder"
             anchors.verticalCenter: parent.verticalCenter
-            visible: !page.compact
             iconName: "plus"
             text: qsTr("New folder")
             enabled: page.canChange
@@ -364,7 +381,6 @@ Item {
 
         Row {
             anchors.verticalCenter: parent.verticalCenter
-            visible: !page.compact
             spacing: Theme.size.stroke
 
             Button {
@@ -511,25 +527,6 @@ Item {
                     onTriggered: FileBookmarks.rememberLast = !FileBookmarks.rememberLast
                 }
                 MenuSeparator {
-                    visible: page.compact
-                }
-                MenuItem {
-                    objectName: "filesUploadHere"
-                    iconName: "share"
-                    text: qsTr("Upload files…")
-                    visible: page.compact
-                    enabled: page.files.online
-                    onTriggered: uploadPicker.open()
-                }
-                MenuItem {
-                    objectName: "filesNewFolderHere"
-                    iconName: "plus"
-                    text: qsTr("New folder")
-                    visible: page.compact
-                    enabled: page.canChange
-                    onTriggered: page.askFolder()
-                }
-                MenuSeparator {
                 }
                 MenuItem {
                     objectName: "filesSplit"
@@ -558,8 +555,8 @@ Item {
         objectName: "filesTabBar"
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: page.compact ? parent.top : header.bottom
-        anchors.topMargin: page.compact ? Theme.size.panelPaddingV : Theme.space.sm
+        anchors.top: header.bottom
+        anchors.topMargin: Theme.space.sm
         anchors.leftMargin: Theme.size.panelPaddingH
         anchors.rightMargin: Theme.size.panelPaddingH
                                  + (page.compact ? Theme.size.control + Theme.space.sm : 0)
@@ -736,8 +733,8 @@ Item {
             case "files.paste":
                 // What was copied on this computer goes up, unless something was copied inside the
                 // phone from this very page: then that is what the user means to put down.
-                if (page.files.clipboardCount > 0) {
-                    page.files.paste()
+                if (page.pasteAllowed) {
+                    FilePanes.pasteIn(page.pane, "")
                 } else if (page.files.pasteFromSystemClipboard() > 0) {
                     page.transfersOpen = true
                 }
@@ -1248,7 +1245,7 @@ Item {
             Drag.onDragFinished: dropAction => {
                 const wasCarrying = row.carrying
                 row.carrying = false
-                page.dragModifiers = Qt.NoModifier
+                FilePanes.setDragModifiers(Qt.NoModifier)
                 if (!wasCarrying)
                     return
                 FilePanes.endCarry()
@@ -1355,7 +1352,7 @@ Item {
                             < Application.styleHints.startDragDistance)
                         return
                     rowMouse.dragging = true
-                    page.dragModifiers = mouse.modifiers
+                    FilePanes.setDragModifiers(mouse.modifiers)
                     page.lastRow = row.index
                     // Dragging a row that was not part of the selection drags that row alone, the
                     // way a file manager does; a drag that starts on a selected row takes the
@@ -1425,15 +1422,19 @@ Item {
             fileDrop.fromPane = FilePanes.dragPane >= 0
             page.dropRow = -1
             if (fileDrop.fromPane) {
+                // Ctrl and Shift are read on every move, not on arrival: the keys can be pressed
+                // after the drag has started, and a row dropped back into its own folder is a copy
+                // only while Ctrl is down.
+                const copy = !page.dragCutFor(page.pane)
                 const at = fileDrop.mapToItem(list.contentItem, drag.x, drag.y)
                 const row = list.indexAt(at.x, at.y)
                 if (row >= 0 && page.files.rowIsFolder(row)
-                        && FilePanes.canDropCarryIn(page.pane, page.files.rowPath(row))) {
+                        && FilePanes.canDropCarryIn(page.pane, page.files.rowPath(row), copy)) {
                     page.dropRow = row
                     fileDrop.mode = "row"
                     return
                 }
-                fileDrop.mode = FilePanes.canDropCarry(page.pane) ? "carry" : ""
+                fileDrop.mode = FilePanes.canDropCarryIn(page.pane, "", copy) ? "carry" : ""
                 return
             }
             let local = false
@@ -1557,7 +1558,7 @@ Item {
                 FilePanes.beginCarry(page.pane)
             } else {
                 FilePanes.endCarry()
-                page.dragModifiers = Qt.NoModifier
+                FilePanes.setDragModifiers(Qt.NoModifier)
             }
         }
 
@@ -1570,8 +1571,8 @@ Item {
             cursorShape: Qt.OpenHandCursor
             // The drop cannot be asked which modifiers are held, so they are read here, where the
             // mouse still reports them, and kept for the drop to consult.
-            onPressed: page.dragModifiers = Qt.NoModifier
-            onPositionChanged: mouse => page.dragModifiers = mouse.modifiers
+            onPressed: FilePanes.setDragModifiers(Qt.NoModifier)
+            onPositionChanged: mouse => FilePanes.setDragModifiers(mouse.modifiers)
         }
 
         Row {
@@ -1842,13 +1843,11 @@ Item {
         MenuItem {
             objectName: "fileMenuPaste"
             iconName: "clipboard-paste"
-            text: page.files.clipboardCount > 1
-                  ? qsTr("Paste %1 items").arg(page.files.clipboardCount)
-                  : qsTr("Paste")
+            text: page.pasteItems > 1 ? qsTr("Paste %1 items").arg(page.pasteItems) : qsTr("Paste")
             shortcut: Commands.shortcutText("files.paste")
-            description: page.files.clipboardCount > 0 ? page.files.clipboardText : ""
-            enabled: page.files.online && page.files.clipboardCount > 0
-            onTriggered: page.files.paste()
+            description: page.pasteSummary
+            enabled: page.pasteAllowed
+            onTriggered: FilePanes.pasteIn(page.pane, "")
         }
         // The clipboard goes into the folder that was clicked, which is what the row means: the
         // open folder stays where it is.
@@ -1858,9 +1857,9 @@ Item {
             height: visible ? implicitHeight : 0
             iconName: "clipboard-paste"
             text: qsTr("Paste into this folder")
-            description: page.files.clipboardCount > 0 ? page.files.clipboardText : ""
-            enabled: page.files.online && page.files.clipboardCount > 0
-            onTriggered: page.files.pasteInto(page.files.rowPath(page.lastRow))
+            description: page.pasteSummary
+            enabled: page.pasteAllowed
+            onTriggered: FilePanes.pasteIn(page.pane, page.files.rowPath(page.lastRow))
         }
         // Offered whenever there are two panes, refused with the reason while there is nothing to
         // carry or nowhere to put it: an entry that disappears leaves the user guessing whether the
@@ -1958,12 +1957,12 @@ Item {
         MenuItem {
             objectName: "folderMenuPaste"
             iconName: "clipboard-paste"
-            text: page.files.clipboardCount > 1 ? qsTr("Paste %1 items").arg(page.files.clipboardCount)
-                                                : qsTr("Paste")
+            text: page.pasteItems > 1 ? qsTr("Paste %1 items").arg(page.pasteItems)
+                                      : qsTr("Paste")
             shortcut: Commands.shortcutText("files.paste")
-            description: page.files.clipboardCount > 0 ? page.files.clipboardText : ""
-            enabled: page.files.online && page.files.clipboardCount > 0
-            onTriggered: page.files.paste()
+            description: page.pasteSummary
+            enabled: page.pasteAllowed
+            onTriggered: FilePanes.pasteIn(page.pane, "")
         }
         MenuSeparator {
         }
