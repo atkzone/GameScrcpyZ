@@ -39,6 +39,10 @@ struct CompanionApk {
 
 [[nodiscard]] std::optional<std::int64_t> bundledVersionCode(std::string_view metadata);
 [[nodiscard]] std::optional<std::int64_t> installedVersionCode(std::string_view packages);
+// What `pm install` answered, with the phone's error code read out in front of it: the code alone
+// ("INSTALL_FAILED_USER_RESTRICTED") tells a user nothing, and the sentence it stands for says what
+// to do on the phone. An answer with no known code is passed through untouched.
+[[nodiscard]] std::string companionInstallHint(std::string_view output);
 [[nodiscard]] bool overlayAllowed(std::string_view appops) noexcept;
 [[nodiscard]] std::optional<int> broadcastResult(std::string_view output) noexcept;
 [[nodiscard]] protocol::CursorState phoneCursorOf(std::optional<input::Vec2> position, bool pressed, bool inFront,

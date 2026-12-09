@@ -650,6 +650,27 @@ TEST_CASE("companion link: the installed and the bundled version, the overlay ch
     CHECK_FALSE(broadcastResult("Error: Activity not started").has_value());
 }
 
+TEST_CASE("companion link: a refused install says what the phone's error code means and keeps the phone's answer")
+{
+    using gs::app::companionInstallHint;
+
+    const std::string restricted =
+        companionInstallHint("Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]\n");
+    CHECK(restricted.starts_with("the phone refuses installs over USB"));
+    CHECK(restricted.ends_with("(Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user])"));
+
+    CHECK(companionInstallHint("Failure [INSTALL_FAILED_VERSION_DOWNGRADE]")
+              .starts_with("the phone holds a newer GameScrcpy Companion"));
+    CHECK(companionInstallHint("Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]")
+              .starts_with("a copy signed with another key is on the phone"));
+    CHECK(companionInstallHint("Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]")
+              .starts_with("the phone is out of space"));
+    CHECK(companionInstallHint("Failure [INSTALL_FAILED_OLDER_SDK]").starts_with("the phone's Android version is"));
+    CHECK(companionInstallHint("Failure [INSTALL_FAILED_INVALID_APK]").starts_with("the phone rejected the app"));
+    CHECK(companionInstallHint("Failure [INSTALL_FAILED_DEXOPT]") == "Failure [INSTALL_FAILED_DEXOPT]");
+    CHECK(companionInstallHint("  something else entirely \r\n") == "something else entirely");
+}
+
 TEST_CASE("companion link: the cursor shows only over the picture of a mirror window in front with the view free")
 {
     using gs::app::phoneCursorOf;
@@ -841,7 +862,8 @@ TEST_CASE("companion link: a refused installation and a missing package are repo
         link->allowInstall();
         const auto failed = rig.notices.waitFor(CompanionEvent::InstallFailed);
         REQUIRE(failed);
-        CHECK(failed->detail == "Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]");
+        CHECK(failed->detail.starts_with("the phone refuses installs over USB"));
+        CHECK(failed->detail.find("INSTALL_FAILED_USER_RESTRICTED") != std::string::npos);
         const auto commands = rig.phone.commands();
         CHECK(commands.back() == kRemove);
         CHECK_FALSE(contains(commands, kStart));

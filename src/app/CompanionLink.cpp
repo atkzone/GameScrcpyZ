@@ -262,6 +262,42 @@ std::optional<std::int64_t> installedVersionCode(std::string_view packages)
     return std::nullopt;
 }
 
+namespace {
+
+struct InstallFailure {
+    std::string_view code;
+    std::string_view meaning;
+};
+
+// `pm install` answers with an error code of its own. Every code here is one a phone has been seen
+// to answer with, and the sentence next to it is what the user has to do about it.
+constexpr std::array kKnownInstallFailures{
+    InstallFailure{"INSTALL_FAILED_VERSION_DOWNGRADE",
+                   "the phone holds a newer GameScrcpy Companion; uninstall it on the phone first"},
+    InstallFailure{"INSTALL_FAILED_UPDATE_INCOMPATIBLE",
+                   "a copy signed with another key is on the phone; uninstall it there first"},
+    InstallFailure{"INSTALL_FAILED_SHARED_USER_INCOMPATIBLE",
+                   "a copy signed with another key is on the phone; uninstall it there first"},
+    InstallFailure{"INSTALL_FAILED_INSUFFICIENT_STORAGE", "the phone is out of space"},
+    InstallFailure{"INSTALL_FAILED_USER_RESTRICTED",
+                   "the phone refuses installs over USB; allow them in its developer options"},
+    InstallFailure{"INSTALL_FAILED_OLDER_SDK", "the phone's Android version is too old for this build"},
+    InstallFailure{"INSTALL_FAILED_INVALID_APK", "the phone rejected the app as damaged"},
+};
+
+} // namespace
+
+std::string companionInstallHint(std::string_view output)
+{
+    const std::string_view answer = trimmed(output);
+    for (const InstallFailure& known : kKnownInstallFailures) {
+        if (answer.find(known.code) != std::string_view::npos) {
+            return std::format("{} ({})", known.meaning, answer);
+        }
+    }
+    return std::string(answer);
+}
+
 bool overlayAllowed(std::string_view appops) noexcept
 {
     return appops.find("SYSTEM_ALERT_WINDOW: allow") != std::string_view::npos;
@@ -641,7 +677,7 @@ std::optional<CompanionNotice> CompanionLink::install()
     }
     const std::string output = outputOf(*result);
     if (output.find("Success") == std::string::npos) {
-        return noticeOf(CompanionEvent::InstallFailed, output);
+        return noticeOf(CompanionEvent::InstallFailed, companionInstallHint(output));
     }
     log::info(kLog, "[{}] the companion app is installed", m_serial);
     return std::nullopt;
