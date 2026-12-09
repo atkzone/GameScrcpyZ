@@ -4,6 +4,8 @@
 #include "PhoneFiles.h"
 #include "QuickTargets.h"
 
+#include <QCoreApplication>
+#include <QGuiApplication>
 #include <QJSEngine>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -322,24 +324,17 @@ void FilePanes::setPanes(PhoneFiles* first, PhoneFiles* second)
     }
     m_first = first;
     m_second = second;
-    // A copy made in one pane has to reach the menu in the other, and the panes are told apart only
-    // by which back end holds it. One revision counter serves both.
-    for (PhoneFiles* pane : {m_first, m_second}) {
-        if (pane != nullptr) {
-            connect(pane, &PhoneFiles::clipboardChanged, this, [this] {
-                ++m_clipboardRevision;
-                emit clipboardChanged();
-            });
-        }
-    }
     applySort();
     emit changed();
 }
 
 PhoneFiles* FilePanes::pasteSource(int pane) const
 {
-    PhoneFiles* const own = paneFiles(pane);
-    PhoneFiles* const other = paneFiles(pane == 0 ? 1 : 0);
+    // Both panes are asked, split or not: turning the split off must not lose a clipboard that is
+    // still there, and the pane being asked always wins so a copy made on this side is what gets
+    // pasted on this side.
+    PhoneFiles* const own = pane == 0 ? m_first : pane == 1 ? m_second : nullptr;
+    PhoneFiles* const other = pane == 0 ? m_second : m_first;
     if (own != nullptr && own->clipboardCount() > 0) {
         return own;
     }
@@ -378,7 +373,33 @@ bool FilePanes::pasteIn(int pane, const QString& folder)
     if (where.isEmpty()) {
         return false;
     }
-    return source->pasteInto(where);
+    // The pane the files land in runs the paste, so the question about a name that is already there
+    // is asked by the list the person is looking at, not by the pane they copied from.
+    return target->pasteFrom(*source, where);
+}
+
+int FilePanes::modifiersNow() const
+{
+    // The keyboard itself, not the last event: a drag hands out no key events, so the keys held now
+    // are the only thing that says what a drop would do. Tests run without a GUI and fall back to
+    // what the press recorded.
+    if (QCoreApplication::instance() != nullptr &&
+        qobject_cast<QGuiApplication*>(QCoreApplication::instance()) != nullptr) {
+        return static_cast<int>(QGuiApplication::queryKeyboardModifiers());
+    }
+    return m_dragModifiers;
+}
+
+bool FilePanes::dragCopies(int targetPane) const
+{
+    const int bits = modifiersNow();
+    if ((bits & Qt::ControlModifier) != 0) {
+        return true;
+    }
+    if ((bits & Qt::ShiftModifier) != 0) {
+        return false;
+    }
+    return m_dragPane >= 0 && targetPane != m_dragPane;
 }
 
 void FilePanes::setDragModifiers(int bits)

@@ -218,6 +218,12 @@ class PhoneFiles final : public QObject
     Q_PROPERTY(int clipboardCount READ clipboardCount NOTIFY clipboardChanged FINAL)
     Q_PROPERTY(bool clipboardIsCut READ clipboardIsCut NOTIFY clipboardChanged FINAL)
     Q_PROPERTY(QString clipboardText READ clipboardText NOTIFY clipboardChanged FINAL)
+    // The names a paste or a drop found already in the folder it was going into. Non-empty while the
+    // question "replace, keep both or cancel" is open; conflictAsked is what opens it and the answer
+    // goes back through answerConflict.
+    Q_PROPERTY(int conflictCount READ conflictCount NOTIFY conflictAsked FINAL)
+    Q_PROPERTY(QString conflictNames READ conflictNames NOTIFY conflictAsked FINAL)
+    Q_PROPERTY(bool conflictIsCut READ conflictIsCut NOTIFY conflictAsked FINAL)
     // The whole path of the one selected folder, empty for anything else.
     Q_PROPERTY(QString selectedFolder READ selectedFolder NOTIFY selectionChanged FINAL)
     Q_PROPERTY(int activeTransfers READ activeTransfers NOTIFY transfersChanged FINAL)
@@ -318,6 +324,19 @@ public:
     // The same paste, into a row the person right-clicked instead of into the open folder. The row
     // menu offers it only for a folder, so the target is a folder by the time it arrives.
     Q_INVOKABLE bool pasteInto(const QString& folder);
+    // What `source` holds on its clipboard, put down in `folder` on this pane's phone. The clipboard
+    // lives on the pane the copy was made in, but the question about a name that is already there
+    // has to be asked by the pane the files land in, so the paste runs here and reads the other
+    // pane's list of paths.
+    bool pasteFrom(PhoneFiles& source, const QString& folder);
+    [[nodiscard]] const QStringList& clipboardPaths() const noexcept { return m_clipboard; }
+    [[nodiscard]] const QString& clipboardSerial() const noexcept { return m_clipboardSerial; }
+    // 0 cancels, 1 replaces what is already there, 2 keeps both by naming the copy beside it. The
+    // one place the answer to conflictAsked is read, so the dialog and the work cannot disagree.
+    Q_INVOKABLE void answerConflict(int choice);
+    [[nodiscard]] int conflictCount() const noexcept { return static_cast<int>(m_conflict.names.size()); }
+    [[nodiscard]] QString conflictNames() const;
+    [[nodiscard]] bool conflictIsCut() const noexcept { return m_conflict.cut; }
     // The selected rows as paths on this phone. The split view carries them from one pane to the
     // other, where going through the clipboard would lose whatever the user copied earlier.
     [[nodiscard]] Q_INVOKABLE QStringList selectedPaths() const;
@@ -373,6 +392,9 @@ signals:
     void selectionChanged();
     void filterChanged();
     void clipboardChanged();
+    // Something asked for is about to land on a name that is already in the folder. The names are
+    // readable while it is open; answerConflict closes it.
+    void conflictAsked();
     void transfersChanged();
     void dragChanged();
     void notice(const QString& text, const QString& tone);
@@ -400,6 +422,32 @@ private:
     // from the menu and a carry between panes all end up here.
     bool carry(const QStringList& paths, const QString& folder, bool cut,
                std::function<void(bool)> done = {});
+    // What to do about a name that is already in the target folder. Ask is what the page does: the
+    // question goes up as conflictAsked and the answer comes back through answerConflict.
+    enum class Conflict : std::uint8_t { Ask, Replace, KeepBoth };
+    bool carry(const QStringList& paths, const QString& folder, bool cut, std::function<void(bool)> done,
+               Conflict conflict);
+    // Reads the target folder before anything is written: one listing, then the copy is either
+    // started at once or held until the question is answered. On the worker thread.
+    void checkCarry(QStringList paths, const QString& folder, bool cut, std::function<void(bool)> done,
+                    Conflict conflict);
+    // The listing is back: names that are free are copied as they are, the others are replaced or
+    // given a name of their own. Runs on this side.
+    void carryChecked(QStringList paths, const QString& folder, bool cut, std::function<void(bool)> done,
+                      Conflict conflict, bool listed, const QStringList& taken);
+    // The copy itself: one shell round trip, with the names a replace has to clear first.
+    void startCarry(const QStringList& paths, const QStringList& targets, bool cut,
+                    const QStringList& replace, std::function<void(bool)> done);
+    // A carry held while the person decides. Its paths are the ones that clashed, so the dialog can
+    // say which names are in the way.
+    struct PendingCarry {
+        QStringList paths;
+        QStringList names;
+        QString folder;
+        bool cut = false;
+        std::function<void(bool)> done;
+    };
+    PendingCarry m_conflict;
 
     const AdbFileBackend m_backend;
     FileTransfers& m_transfers;
@@ -425,9 +473,6 @@ private:
     QStringList m_clipboard;
     QString m_clipboardSerial;
     bool m_clipboardCut = false;
-    // A cut is only over once the move worked; until then the paths stay on the clipboard so a
-    // failure leaves something to retry.
-    bool m_dropClipboardOnSuccess = false;
     int m_busy = 0;
     int m_dragPhase = kDragIdle;
     quint64 m_dragNumber = 0;

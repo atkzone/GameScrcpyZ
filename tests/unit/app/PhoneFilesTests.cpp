@@ -1531,3 +1531,155 @@ TEST_CASE("phone files: what one pane copies, the other pane can paste")
     REQUIRE(waitUntil([&] { return storage.node("/sdcard/a.jpg").has_value(); }));
     CHECK(storage.node("/sdcard/DCIM/a.jpg").has_value());
 }
+
+TEST_CASE("a paste onto a name that is already there asks, then replaces or keeps both")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFolder("/sdcard/DCIM");
+    storage.addFile("/sdcard/DCIM/a.jpg", "new");
+    storage.addFile("/sdcard/DCIM/b.jpg", "fresh");
+    storage.addFolder("/sdcard/backup");
+    storage.addFile("/sdcard/backup/a.jpg", "old");
+    storage.addFile("/sdcard/backup/b.jpg", "stale");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    const bool online = true;
+    PhoneFiles files(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag");
+    int asked = 0;
+    QObject::connect(&files, &PhoneFiles::conflictAsked, [&asked] { ++asked; });
+    const auto settled = [&] { return !files.busy() && !files.loading(); };
+    files.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !files.loading(); }));
+    files.enter(rowOf(files.model(), QStringLiteral("DCIM")));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/DCIM") && !files.loading(); }));
+
+    files.select(rowOf(files.model(), QStringLiteral("a.jpg")), 0);
+    files.copySelection(false);
+    files.openFolder(QStringLiteral("/sdcard/backup"));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/backup") && !files.loading(); }));
+
+    // The name is taken, so the paste is held and the page says which name is in the way. Nothing is
+    // written before the answer, or a cancel would have replaced half the folder.
+    REQUIRE(files.paste());
+    REQUIRE(waitUntil([&] { return asked == 1; }));
+    CHECK(files.conflictCount() == 1);
+    CHECK(files.conflictNames().contains(QStringLiteral("a.jpg")));
+    CHECK_FALSE(files.conflictIsCut());
+    CHECK(storage.node("/sdcard/backup/a.jpg")->content == "old");
+
+    files.answerConflict(2);
+    REQUIRE(waitUntil(settled));
+    CHECK(asked == 1);
+    CHECK(files.conflictCount() == 0);
+    CHECK(storage.node("/sdcard/backup/a.jpg")->content == "old");
+    REQUIRE(storage.node("/sdcard/backup/a - copy.jpg").has_value());
+    CHECK(storage.node("/sdcard/backup/a - copy.jpg")->content == "new");
+
+    // The other answer: what is there goes, and the copy takes its place.
+    files.openFolder(QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/DCIM") && !files.loading(); }));
+    files.select(rowOf(files.model(), QStringLiteral("b.jpg")), 0);
+    files.copySelection(false);
+    files.openFolder(QStringLiteral("/sdcard/backup"));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/backup") && !files.loading(); }));
+    REQUIRE(files.paste());
+    REQUIRE(waitUntil([&] { return asked == 2; }));
+    files.answerConflict(1);
+    REQUIRE(waitUntil(settled));
+    CHECK(storage.node("/sdcard/backup/b.jpg")->content == "fresh");
+
+    // Cancelling writes nothing, and the clipboard is left alone so the paste can be tried again.
+    files.openFolder(QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/DCIM") && !files.loading(); }));
+    files.select(rowOf(files.model(), QStringLiteral("a.jpg")), 0);
+    files.copySelection(false);
+    files.openFolder(QStringLiteral("/sdcard/backup"));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/backup") && !files.loading(); }));
+    REQUIRE(files.paste());
+    REQUIRE(waitUntil([&] { return asked == 3; }));
+    files.answerConflict(0);
+    REQUIRE(waitUntil(settled));
+    CHECK(files.conflictCount() == 0);
+    CHECK(storage.node("/sdcard/backup/a.jpg")->content == "old");
+    CHECK(files.clipboardCount() == 1);
+}
+
+TEST_CASE("a clipboard made in the other pane survives the split being closed")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFolder("/sdcard/DCIM");
+    storage.addFile("/sdcard/DCIM/a.jpg", "aaa");
+    storage.addFolder("/sdcard/backup");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    const bool online = true;
+    PhoneFiles first(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag1");
+    PhoneFiles second(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag2");
+    for (PhoneFiles* pane : {&first, &second}) {
+        pane->open(QStringLiteral("emulator-5556"));
+        REQUIRE(waitUntil([&] { return !pane->loading(); }));
+    }
+    QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    FileBookmarks bookmarks(folder.filePath(QStringLiteral("files.json")).toStdWString());
+    bookmarks.openDevice(QStringLiteral("emulator-5556"));
+    FilePanes panes(bookmarks);
+    panes.openDevice(QStringLiteral("emulator-5556"));
+    // No setSplit: only the first pane is on screen, and it still has to paste what the second one
+    // copied -- turning the split off must not look like losing the clipboard.
+    panes.setPanes(&first, &second);
+    second.openFolder(QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(waitUntil([&] { return second.folder() == QStringLiteral("/sdcard/DCIM") && !second.loading(); }));
+    second.select(rowOf(second.model(), QStringLiteral("a.jpg")), 0);
+    second.copySelection(false);
+    CHECK_FALSE(panes.split());
+    CHECK(panes.canPaste(0));
+    CHECK(panes.pasteCount(0) == 1);
+    REQUIRE(panes.pasteIn(0, QString()));
+    REQUIRE(waitUntil([&] { return storage.node("/sdcard/a.jpg").has_value(); }));
+}
+
+TEST_CASE("the keys held during a drag decide between copying and moving")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFolder("/sdcard/DCIM");
+    storage.addFile("/sdcard/DCIM/a.jpg", "aaa");
+    storage.addFolder("/sdcard/backup");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    const bool online = true;
+    PhoneFiles first(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag1");
+    PhoneFiles second(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag2");
+    for (PhoneFiles* pane : {&first, &second}) {
+        pane->open(QStringLiteral("emulator-5556"));
+        REQUIRE(waitUntil([&] { return !pane->loading(); }));
+    }
+    QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    FileBookmarks bookmarks(folder.filePath(QStringLiteral("files.json")).toStdWString());
+    bookmarks.openDevice(QStringLiteral("emulator-5556"));
+    FilePanes panes(bookmarks);
+    panes.openDevice(QStringLiteral("emulator-5556"));
+    panes.setSplit(true);
+    panes.setPanes(&first, &second);
+    panes.beginCarryPaths(0, QStringList{QStringLiteral("/sdcard/DCIM/a.jpg")});
+
+    // No key: the pane it started from tidies up, the other one carries a copy there.
+    panes.setDragModifiers(Qt::NoModifier);
+    CHECK_FALSE(panes.dragCopies(0));
+    CHECK(panes.dragCopies(1));
+    // Ctrl asks for a copy wherever it lands; Shift for a move, even across the split.
+    panes.setDragModifiers(Qt::ControlModifier);
+    CHECK(panes.dragCopies(0));
+    CHECK(panes.dragCopies(1));
+    panes.setDragModifiers(Qt::ShiftModifier);
+    CHECK_FALSE(panes.dragCopies(0));
+    CHECK_FALSE(panes.dragCopies(1));
+    panes.endCarry();
+}

@@ -125,43 +125,32 @@ Item {
     readonly property bool compactActions: pathBar.width < page.pathLeftWidth
         + Theme.size.crumbMinWidth + Theme.space.md + page.actionsFullWidth
     // A drag cannot be read for its modifier keys -- the drop event Qt hands over has none -- so the
-    // press that started it records them, in FilePanes, where the pane it lands on can read them
-    // too.
+    // keys are asked of the keyboard while the drop is being decided, in FilePanes, which both panes
+    // read. That way Ctrl or Shift pressed halfway through a drag still counts.
     // The row a drag is currently over and would go into, -1 when it is not over one. The list
     // highlights it, so the drop says where it will land before it lands.
     property int dropRow: -1
-    readonly property bool dragForceCopy: (FilePanes.dragModifiers & Qt.ControlModifier) !== 0
-    readonly property bool dragForceMove: (FilePanes.dragModifiers & Qt.ShiftModifier) !== 0
 
-    // What a paste in this pane would put down, copied in either pane. The revision is read first
-    // because a value taken from an invokable is not tracked on its own: without it the menu of the
-    // pane that did not do the copying would stay greyed out.
-    readonly property int pasteItems: {
-        FilePanes.clipboardRevision
-        FilePanes.split
-        return FilePanes.pasteCount(page.pane)
+    // What the clipboard holds, and where: the pane that copied is the one that has it, and both
+    // panes read the same two lists. Every input here is a property with a notify signal -- a value
+    // taken from an invokable is not tracked, which is how a menu would stay grey after a copy.
+    readonly property var pasteSource: {
+        if (page.files.clipboardCount > 0)
+            return page.files
+        if (page.otherFiles !== null && page.otherFiles.clipboardCount > 0)
+            return page.otherFiles
+        return null
     }
-    readonly property string pasteSummary: {
-        FilePanes.clipboardRevision
-        FilePanes.split
-        return FilePanes.pasteText(page.pane)
-    }
-    readonly property bool pasteAllowed: {
-        FilePanes.clipboardRevision
-        FilePanes.split
-        return page.files.online && FilePanes.canPaste(page.pane)
-    }
+    readonly property int pasteItems: page.pasteSource !== null ? page.pasteSource.clipboardCount : 0
+    readonly property string pasteSummary: page.pasteSource !== null ? page.pasteSource.clipboardText : ""
+    readonly property bool pasteAllowed: page.pasteSource !== null && page.files.online
 
     // Whether a drag that ends on `targetPane` moves or copies. Dragging inside one pane is tidying
     // up, so it moves; dragging to the other pane is carrying a second copy there. Ctrl asks for a
     // copy and Shift for a move, and Ctrl wins when both are held because a copy cannot lose
-    // anything.
+    // anything. FilePanes holds the one verdict, so the cursor and the drop cannot disagree.
     function dragCutFor(targetPane: int): bool {
-        if (page.dragForceCopy)
-            return false
-        if (page.dragForceMove)
-            return true
-        return FilePanes.dragPane === targetPane
+        return !FilePanes.dragCopies(targetPane)
     }
 
     // Applies whatever the path field holds when the person confirms it -- Enter, or clicking away
@@ -874,13 +863,14 @@ Item {
                     color: Theme.colors.textPrimary
                     font.pixelSize: Theme.type.caption.size
                     font.weight: Font.Medium
-                }
 
-                MouseArea {
-                    anchors.fill: hereLabel
-                    visible: crumb.last
-                    cursorShape: Qt.IBeamCursor
-                    onClicked: page.addressEditing = true
+                    // Inside the label rather than beside it: a Row places its children itself, so a
+                    // sibling filled to this one would break the row's layout.
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.IBeamCursor
+                        onClicked: page.addressEditing = true
+                    }
                 }
             }
         }
@@ -1235,7 +1225,10 @@ Item {
             // The copies for dragging out are only prepared when the drag ends outside the window.
             property bool carrying: false
 
-            Drag.active: row.carrying
+            // Assigned rather than bound: Drag.active is written by the drag itself as well, and a
+            // binding on it makes the two chase each other ("binding loop detected for property
+            // active") the moment a drag starts.
+            onCarryingChanged: Drag.active = carrying
             Drag.dragType: Drag.Automatic
             // Both, so a drop that tidies up inside one pane can show the move cursor while a drop
             // on the other pane shows the copy one.
@@ -1827,7 +1820,9 @@ Item {
             iconName: "scissors"
             text: qsTr("Cut")
             shortcut: Commands.shortcutText("files.cut")
-            enabled: page.files.online
+            // Nothing selected is nothing to cut: an entry that is offered and then does nothing is
+            // how "copied, but paste is grey" starts.
+            enabled: page.files.online && page.files.selectedCount > 0
             onTriggered: page.files.copySelection(true)
         }
         MenuItem {
@@ -1835,7 +1830,7 @@ Item {
             iconName: "copy"
             text: qsTr("Copy")
             shortcut: Commands.shortcutText("files.copy")
-            enabled: page.files.online
+            enabled: page.files.online && page.files.selectedCount > 0
             onTriggered: page.files.copySelection(false)
         }
         // Copy and Cut sit on the row that was clicked, so Paste belongs there too: the list fills
@@ -2214,6 +2209,42 @@ Item {
         }
 
         onAccepted: page.files.removeSelected()
+    }
+
+    // A paste or a drop that lands on a name the folder already holds. The two answers a file
+    // manager offers are replace and keep both, and nothing is written until one is picked.
+    Dialog {
+        id: conflictDialog
+
+        objectName: "conflictDialog"
+        title: page.files.conflictCount === 1 ? qsTr("That name is already here")
+                                              : qsTr("%1 items already exist here").arg(page.files.conflictCount)
+        acceptText: qsTr("Replace")
+        alternativeText: qsTr("Keep both")
+        rejectText: qsTr("Cancel")
+        danger: true
+
+        Text {
+            width: conflictDialog.availableWidth
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            text: qsTr("%1. Replace what is there, or keep both by naming the copies after it.")
+                      .arg(page.files.conflictNames)
+            color: Theme.colors.textSecondary
+            font.pixelSize: Theme.type.body.size
+        }
+
+        onAccepted: page.files.answerConflict(1)
+        onAlternativeChosen: page.files.answerConflict(2)
+        onRejected: page.files.answerConflict(0)
+    }
+
+    Connections {
+        target: page.files
+
+        function onConflictAsked() {
+            conflictDialog.open()
+        }
     }
 
     FileDialog {

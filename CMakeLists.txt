@@ -16,7 +16,7 @@ project(GameScrcpy
 # FORCE, because this line is the one place the version comes from: without it a build folder that
 # was configured once keeps its old value in CMakeCache.txt, and the programs still answer with the
 # previous day's version no matter how often the file is edited.
-set(GS_PRODUCT_VERSION "2.2.0.Modify26120902" CACHE STRING "Product version shown to the user" FORCE)
+set(GS_PRODUCT_VERSION "2.2.0.Modify26120903" CACHE STRING "Product version shown to the user" FORCE)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
     message(FATAL_ERROR "GameScrcpy v2 targets Windows 10/11 only for now (ADR-0010).")

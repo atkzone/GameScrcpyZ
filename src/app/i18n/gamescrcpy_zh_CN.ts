@@ -8022,6 +8022,26 @@
         <translation>它们将从手机上删除，文件夹连同其中的所有内容一起删除，无法恢复。</translation>
     </message>
     <message>
+        <source>That name is already here</source>
+        <translation>这个名字已存在</translation>
+    </message>
+    <message>
+        <source>%1 items already exist here</source>
+        <translation>已有 %1 个项目同名</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>替换</translation>
+    </message>
+    <message>
+        <source>Keep both</source>
+        <translation>都保留</translation>
+    </message>
+    <message>
+        <source>%1. Replace what is there, or keep both by naming the copies after it.</source>
+        <translation>%1。可以替换已有的，也可以都保留、把复制来的一份换个名字。</translation>
+    </message>
+    <message>
         <source>Upload files to the phone</source>
         <translation>上传文件到手机</translation>
     </message>
@@ -24862,6 +24882,14 @@
     <message>
         <source>copy</source>
         <translation>副本</translation>
+    </message>
+    <message>
+        <source>Nothing was pasted</source>
+        <translation>没有粘贴任何内容</translation>
+    </message>
+    <message>
+        <source>%1 and %2 more</source>
+        <translation>%1 等 %2 项</translation>
     </message>
     <message>
         <source>Could not copy: %1</source>

@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QMetaObject>
+#include <QPointer>
 #include <QStandardPaths>
 
 #include <algorithm>
@@ -829,7 +830,6 @@ void PhoneFiles::copySelection(bool cut)
     m_clipboard.clear();
     m_clipboardSerial = m_serial;
     m_clipboardCut = cut;
-    m_dropClipboardOnSuccess = false;
     for (const PhoneEntry& entry : chosen) {
         m_clipboard.append(remoteChild(m_folder, entry.name));
     }
@@ -847,7 +847,6 @@ void PhoneFiles::forgetClipboard()
     m_clipboard.clear();
     m_clipboardSerial.clear();
     m_clipboardCut = false;
-    m_dropClipboardOnSuccess = false;
     emit clipboardChanged();
 }
 
@@ -858,24 +857,42 @@ bool PhoneFiles::paste()
 
 bool PhoneFiles::pasteInto(const QString& folder)
 {
-    if (!online() || m_clipboard.isEmpty() || folder.isEmpty()) {
+    return pasteFrom(*this, folder);
+}
+
+bool PhoneFiles::pasteFrom(PhoneFiles& source, const QString& folder)
+{
+    if (!online() || source.m_clipboard.isEmpty() || folder.isEmpty()) {
         return false;
     }
-    if (m_clipboardSerial != m_serial) {
+    if (source.m_clipboardSerial != m_serial) {
         emit notice(tr("Those files were copied on another phone"), QStringLiteral("warn"));
         return false;
     }
-    // Only a paste that moved something empties the clipboard, and only once it worked.
-    m_dropClipboardOnSuccess = m_clipboardCut;
-    if (!carry(m_clipboard, folder, m_clipboardCut)) {
-        m_dropClipboardOnSuccess = false;
-        return false;
-    }
-    return true;
+    // A cut is only over once the move worked; until then the paths stay on the clipboard so a
+    // failure leaves something to retry. The clipboard belongs to the pane the copy was made in.
+    const bool cut = source.m_clipboardCut;
+    const QPointer<PhoneFiles> from(&source);
+    auto done = [from, cut](bool ok) {
+        if (!ok || !cut || from == nullptr) {
+            return;
+        }
+        if (from->clipboardCount() > 0) {
+            from->forgetClipboard();
+        }
+    };
+    return carry(source.m_clipboard, folder, cut, std::move(done));
 }
+
 
 bool PhoneFiles::carry(const QStringList& paths, const QString& folder, bool cut,
                        std::function<void(bool)> done)
+{
+    return carry(paths, folder, cut, std::move(done), Conflict::Ask);
+}
+
+bool PhoneFiles::carry(const QStringList& paths, const QString& folder, bool cut,
+                       std::function<void(bool)> done, Conflict conflict)
 {
     if (!online() || paths.isEmpty()) {
         return false;
@@ -892,25 +909,171 @@ bool PhoneFiles::carry(const QStringList& paths, const QString& folder, bool cut
             return false;
         }
     }
+    // What the folder already holds decides whether the copy can start at once, so it is read first
+    // rather than after the phone has refused: a refusal would leave half the items copied and one
+    // unexplained "already exists".
+    checkCarry(paths, folder, cut, std::move(done), conflict);
+    return true;
+}
+
+void PhoneFiles::checkCarry(QStringList paths, const QString& folder, bool cut,
+                            std::function<void(bool)> done, Conflict conflict)
+{
+    // Counted from here to the last byte: the folder has to be read before anything is written, and
+    // a page that went idle in between would show the paste as finished while it had not started.
+    ++m_busy;
+    emit stateChanged();
+    // A question that was never answered -- the dialog was dismissed with Escape -- belongs to work
+    // this call replaces, so it is let go rather than waiting over the next paste.
+    if (!m_conflict.paths.isEmpty()) {
+        const std::function<void(bool)> earlier = std::move(m_conflict.done);
+        m_conflict = PendingCarry{};
+        if (earlier) {
+            earlier(false);
+        }
+    }
+    const QString serial = m_serial;
+    post([this, paths = std::move(paths), folder, cut, done = std::move(done), conflict, serial]() mutable {
+        [[maybe_unused]] const Activity looking("phone files: reading the folder a paste would land in");
+        const adb::AdbResult<std::vector<adb::RemoteEntry>> listing =
+            m_backend.list(serial.toStdString(), folder.toStdString());
+        QStringList taken;
+        if (listing) {
+            taken.reserve(static_cast<qsizetype>(listing->size()));
+            for (const adb::RemoteEntry& entry : *listing) {
+                taken.append(QString::fromStdString(entry.name));
+            }
+        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, paths = std::move(paths), folder, cut, done = std::move(done), conflict,
+             listed = listing.has_value(), taken = std::move(taken)]() mutable {
+                carryChecked(std::move(paths), folder, cut, std::move(done), conflict, listed, taken);
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void PhoneFiles::carryChecked(QStringList paths, const QString& folder, bool cut,
+                              std::function<void(bool)> done, Conflict conflict, bool listed,
+                              const QStringList& taken)
+{
+    QStringList targets;
+    QStringList replace;
+    QStringList names;
+    QStringList assigned;
+    targets.reserve(paths.size());
+    for (const QString& path : paths) {
+        const QString name = remoteName(path);
+        QString target = remoteChild(folder, name);
+        if (listed && taken.contains(name)) {
+            names.append(name);
+            if (conflict == Conflict::KeepBoth) {
+                // A name of its own, worded the way a duplicate inside one folder is worded, so
+                // "keep both" reads the same wherever it is asked for. A name with a dot keeps what
+                // follows it as an extension; nothing else is worth a second round trip to find out.
+                const bool directory = !name.contains(u'.');
+                for (int number = 1;; ++number) {
+                    const QString candidate = duplicateName(name, directory, tr("copy"), number);
+                    if (taken.contains(candidate) || assigned.contains(candidate)) {
+                        continue;
+                    }
+                    target = remoteChild(folder, candidate);
+                    assigned.append(candidate);
+                    break;
+                }
+            } else if (conflict == Conflict::Replace) {
+                replace.append(target);
+            }
+        }
+        targets.append(target);
+    }
+    if (!names.isEmpty() && conflict == Conflict::Ask) {
+        // Held rather than lost: the dialog names what is in the way, and the answer carries on from
+        // here with the same paths. Nothing is in flight, so the page stops looking busy while the
+        // question stands.
+        m_busy = std::max(0, m_busy - 1);
+        emit stateChanged();
+        m_conflict = PendingCarry{.paths = std::move(paths),
+                                  .names = names,
+                                  .folder = folder,
+                                  .cut = cut,
+                                  .done = std::move(done)};
+        emit conflictAsked();
+        return;
+    }
+    // The check is over; the copy counts itself from here.
+    m_busy = std::max(0, m_busy - 1);
+    emit stateChanged();
+    startCarry(paths, targets, cut, replace, std::move(done));
+}
+
+void PhoneFiles::startCarry(const QStringList& paths, const QStringList& targets, bool cut,
+                            const QStringList& replace, std::function<void(bool)> done)
+{
     std::vector<std::string> sources;
-    std::vector<std::string> targets;
+    std::vector<std::string> dests;
+    std::vector<std::string> clears;
     sources.reserve(static_cast<std::size_t>(paths.size()));
+    dests.reserve(static_cast<std::size_t>(targets.size()));
+    clears.reserve(static_cast<std::size_t>(replace.size()));
     for (const QString& path : paths) {
         sources.push_back(path.toStdString());
     }
-    for (const QString& target : pasteTargets(paths, folder)) {
-        targets.push_back(target.toStdString());
+    for (const QString& target : targets) {
+        dests.push_back(target.toStdString());
+    }
+    for (const QString& target : replace) {
+        clears.push_back(target.toStdString());
     }
     const auto count = static_cast<int>(sources.size());
     operate(
-        [sources, targets, cut](const AdbFileBackend& backend, const std::string& phone) {
-            return cut ? backend.move(phone, sources, targets) : backend.copy(phone, sources, targets);
+        [sources, dests, clears, cut](const AdbFileBackend& backend, const std::string& phone) {
+            // Replacing means the name goes first: `cp -a` into a folder that still holds it would
+            // copy the source inside instead of over it.
+            if (!clears.empty()) {
+                adb::AdbResult<void> removed = backend.remove(phone, clears);
+                if (!removed) {
+                    return removed;
+                }
+            }
+            return cut ? backend.move(phone, sources, dests) : backend.copy(phone, sources, dests);
         },
         cut ? tr("Moved %n item(s)", "", count) : tr("Pasted %n item(s)", "", count),
-        [](const QString& detail) { return tr("Could not paste: %1").arg(detail); },
-        std::move(done));
-    return true;
+        [](const QString& detail) { return tr("Could not paste: %1").arg(detail); }, std::move(done));
 }
+
+void PhoneFiles::answerConflict(int choice)
+{
+    if (m_conflict.names.isEmpty()) {
+        return;
+    }
+    const PendingCarry held = std::move(m_conflict);
+    m_conflict = PendingCarry{};
+    if (choice != 1 && choice != 2) {
+        emit notice(tr("Nothing was pasted"), QStringLiteral("warn"));
+        if (held.done) {
+            held.done(false);
+        }
+        return;
+    }
+    // The folder is read again: it may have changed while the question was on screen, and the answer
+    // is about what is there now.
+    checkCarry(held.paths, held.folder, held.cut, held.done,
+               choice == 1 ? Conflict::Replace : Conflict::KeepBoth);
+}
+
+QString PhoneFiles::conflictNames() const
+{
+    constexpr int kShown = 4;
+    if (m_conflict.names.size() <= kShown) {
+        return m_conflict.names.join(QStringLiteral(", "));
+    }
+    const QString head = m_conflict.names.mid(0, kShown).join(QStringLiteral(", "));
+    return tr("%1 and %2 more")
+        .arg(head, QString::number(m_conflict.names.size() - kShown));
+}
+
 
 QStringList PhoneFiles::selectedPaths() const
 {
@@ -1318,9 +1481,6 @@ void PhoneFiles::operated(const QString& serial, bool ok, const QString& text, b
                           const std::function<void(bool)>& done)
 {
     m_busy = std::max(0, m_busy - 1);
-    if (std::exchange(m_dropClipboardOnSuccess, false) && ok) {
-        forgetClipboard();
-    }
     if (serial == m_serial && !m_serial.isEmpty()) {
         emit notice(text, ok ? QStringLiteral("ok") : QStringLiteral("bad"));
         if (refused) {
