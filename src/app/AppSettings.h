@@ -12,9 +12,11 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <string>
 
 class QJSEngine;
 class QQmlEngine;
@@ -22,6 +24,21 @@ class QQmlEngine;
 namespace gs::app {
 
 [[nodiscard]] std::filesystem::path dataDirectory();
+
+// Where a window's remembered place is stored. Mirror windows and an app's own window are both
+// "another window of a phone", so they share one map; the hub and the assistant keep fields of
+// their own, so an old settings file keeps meaning the same thing.
+enum class PlacementSlot : std::uint8_t { Hub, Assistant, Remembered };
+
+struct PlacementTarget {
+    PlacementSlot slot = PlacementSlot::Hub;
+    std::string key;
+};
+
+[[nodiscard]] PlacementTarget placementTargetOf(QStringView which);
+// The place of one app's own window: the same app on the same phone comes back where it was left,
+// and two phones, or the phone-sized and the tablet-sized display of one app, keep their own.
+[[nodiscard]] QString appPlacementKey(const QString& serial, const QString& package, bool tablet);
 
 class AppSettings : public QObject
 {

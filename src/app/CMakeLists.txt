@@ -416,6 +416,8 @@ qt_add_qml_module(GameScrcpy
         PhoneVendors.h
         PictureTouch.cpp
         PictureTouch.h
+        PictureDrag.cpp
+        PictureDrag.h
         PictureZoom.cpp
         PictureZoom.h
         PointerMerge.cpp

@@ -3213,9 +3213,14 @@ void DeviceManager::openMirror(Row& row)
         row.mirror->showToast(std::exchange(row.pictureNotice, {}), QStringLiteral("info"));
     }
     if (!placeInGrid(row)) {
-        // Where this phone's window was last time comes first; a phone that has never been mirrored
-        // steps aside from the windows already open instead.
-        const QString placeKey = QStringLiteral("mirror:") + serial;
+        // Where this window was last time comes first. A phone's mirror is remembered per phone; an
+        // app's own window per phone and app, so the app comes back where it was left instead of
+        // wherever its phone's mirror happens to sit. A window that has never been opened steps
+        // aside from the windows already there instead.
+        const QString placeKey = row.host.isEmpty() || row.appPackage.isEmpty()
+                                     ? QStringLiteral("mirror:") + serial
+                                     : appPlacementKey(row.host, row.appPackage, row.appTablet);
+        row.mirror->setPlacementKey(placeKey);
         const bool remembered = m_settings.rememberedWindow(placeKey);
         const bool maximized = m_settings.placeWindow(row.mirror, placeKey);
         // Told once the saved geometry is on the window: the first picture then only records its
@@ -4454,6 +4459,13 @@ void DeviceManager::foregroundApp(const QString& serial, const QString& package,
     row.foregroundApp = package;
     row.foregroundGame = game;
     qInfo("foreground app on %s: %s%s", qUtf8Printable(row.name()), qUtf8Printable(package), game ? " (game)" : "");
+    // The window was opened for one app, so anything else on that display means the launch did not
+    // land there: the app was already running on the phone's own screen, or it stopped on the way.
+    // Saying so is the difference between "the mirror is broken" and a report that names the cause.
+    if (!row.appPackage.isEmpty() && !package.isEmpty() && package != row.appPackage) {
+        qWarning("app display %s shows %s instead of %s", qUtf8Printable(row.name()), qUtf8Printable(package),
+                 qUtf8Printable(row.appPackage));
+    }
     if (row.mirror != nullptr) {
         row.mirror->setForegroundApp(package);
     }

@@ -6,6 +6,7 @@
 #include "Commands.h"
 #include "DiagnosticsOverlay.h"
 #include "KeyHintModel.h"
+#include "PictureDrag.h"
 #include "PictureZoom.h"
 #include "ProfileEditor.h"
 #include "ScriptWorkbench.h"
@@ -18,6 +19,8 @@
 
 #include <QCoreApplication>
 #include <QCursor>
+#include <QDateTime>
+#include <QDir>
 #include <QKeyEvent>
 #include <QMetaObject>
 #include <QMouseEvent>
@@ -25,7 +28,9 @@
 #include <QQmlEngine>
 #include <QResizeEvent>
 #include <QScreen>
+#include <QStandardPaths>
 #include <QSurfaceFormat>
+#include <QUrl>
 #include <QVariant>
 #include <QVariantMap>
 
@@ -115,9 +120,11 @@ MirrorWindow::MirrorWindow(const render::GraphicsDevice& graphics, std::shared_p
 MirrorWindow::~MirrorWindow()
 {
     // Every way a mirror window goes away passes through here, including the ones that never reach a
-    // close event. The place is written while the window still has one.
-    if (AppSettings* settings = AppSettings::instance(); settings != nullptr && !m_serial.isEmpty()) {
-        settings->rememberNow(QStringLiteral("mirror:") + m_serial);
+    // close event. The place is written while the window still has one, under the same key the place
+    // was read from, so an app's window comes back where it was left instead of at the phone's place.
+    if (AppSettings* settings = AppSettings::instance();
+        settings != nullptr && (!m_serial.isEmpty() || !m_placeKey.isEmpty())) {
+        settings->rememberNow(m_placeKey.isEmpty() ? QStringLiteral("mirror:") + m_serial : m_placeKey);
     }
     QCoreApplication::instance()->removeNativeEventFilter(this);
     if (m_clipped) {
@@ -253,6 +260,7 @@ void MirrorWindow::attachOverlay(QQmlEngine& engine)
     connect(overlay, SIGNAL(pinnedBarHeightChanged()), this, SLOT(followPinnedBar()));
     connect(overlay, SIGNAL(pictureFocusWanted()), this, SLOT(focusPicture()));
     connect(overlay, SIGNAL(companionHintLookChanged()), this, SLOT(followPhoneHints()));
+    connect(overlay, SIGNAL(grabDragWanted()), this, SLOT(beginPictureDrag()));
     followPinnedBar();
     setProfile(m_profile, m_lockKey, m_profileId, m_profileName);
     followPhoneHints();
@@ -686,6 +694,43 @@ void MirrorWindow::forceHints(const QString& source, const QVariantMap& change)
         }
         m_overlay->setProperty("hintsRevealed", !m_hintReveals.empty());
     }
+}
+
+void MirrorWindow::beginPictureDrag()
+{
+    if (m_overlay == nullptr || m_video == nullptr) {
+        return;
+    }
+    // The grab is the whole window, so the title bar and the toolbar are taken off again: what the
+    // user drags out is the phone's picture, not this program's chrome around it.
+    const QImage grab = grabWindow();
+    const QImage picture = pictureOf(grab, pictureInWindow(), grab.devicePixelRatio());
+    if (picture.isNull()) {
+        qWarning("nothing to drag out of %s: the picture is empty", qUtf8Printable(m_serial));
+        m_overlay->setProperty("dragPicture", QString());
+        return;
+    }
+    const QString folder =
+        QStandardPaths::writableLocation(QStandardPaths::TempLocation) + QStringLiteral("/gamescrcpy-drag");
+    if (!QDir().mkpath(folder)) {
+        qWarning("cannot keep a picture for dragging: %s is not writable", qUtf8Printable(folder));
+        m_overlay->setProperty("dragPicture", QString());
+        return;
+    }
+    // Whoever the picture was dropped on owns it now, so the one this drag makes is swept by a later
+    // drag instead of being deleted the moment the mouse comes up.
+    constexpr qint64 kKeepPictureMs = 60 * 60 * 1000;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    sweepDrags(folder, now, kKeepPictureMs);
+    const QString path = folder + QLatin1Char('/') + dragFileName(m_serial, now);
+    if (!picture.save(path, "PNG")) {
+        qWarning("cannot write %s for dragging", qUtf8Printable(path));
+        m_overlay->setProperty("dragPicture", QString());
+        return;
+    }
+    qInfo("dragging the picture of %s out as %s (%dx%d)", qUtf8Printable(m_serial), qUtf8Printable(path),
+          picture.width(), picture.height());
+    m_overlay->setProperty("dragPicture", QUrl::fromLocalFile(path).toString());
 }
 
 QRectF MirrorWindow::pictureInWindow() const

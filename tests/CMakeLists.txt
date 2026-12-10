@@ -484,6 +484,7 @@ if(GS_BUILD_APP)
             unit/app/PhoneFilesTests.cpp
             unit/app/PhoneFileBackendTests.cpp
             unit/app/PhoneStatusTests.cpp
+            unit/app/PictureDragTests.cpp
             unit/app/ProfileEditorTests.cpp
             unit/app/ProfileFormTests.cpp
             unit/app/ProfileLibraryTests.cpp
@@ -753,6 +754,8 @@ if(GS_BUILD_APP)
             "${PROJECT_SOURCE_DIR}/src/app/PhoneStatus.h"
             "${PROJECT_SOURCE_DIR}/src/app/PhoneVendors.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/PhoneVendors.h"
+            "${PROJECT_SOURCE_DIR}/src/app/PictureDrag.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/PictureDrag.h"
             "${PROJECT_SOURCE_DIR}/src/app/PictureZoom.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/PictureZoom.h"
             "${PROJECT_SOURCE_DIR}/src/app/ProfileEditor.cpp"

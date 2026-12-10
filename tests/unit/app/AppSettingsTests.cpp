@@ -574,3 +574,50 @@ TEST_CASE("ADR-0110: tours keep quiet while the setup guide or a dialog is open,
         CHECK_FALSE(settings.toursQuiet());
     }
 }
+
+TEST_CASE("an app's window keeps its place apart from the hub and from the phone's mirror")
+{
+    // The hub and the assistant have fields of their own. Anything else falling through to the hub
+    // would make an app window write the hub's place, which is the way this went wrong before.
+    CHECK(gs::app::placementTargetOf(QStringLiteral("hub")).slot == gs::app::PlacementSlot::Hub);
+    CHECK(gs::app::placementTargetOf(QStringLiteral("anything else")).slot == gs::app::PlacementSlot::Hub);
+    CHECK(gs::app::placementTargetOf(QStringLiteral("assistant")).slot == gs::app::PlacementSlot::Assistant);
+
+    const gs::app::PlacementTarget mirror = gs::app::placementTargetOf(QStringLiteral("mirror:adb-1"));
+    CHECK(mirror.slot == gs::app::PlacementSlot::Remembered);
+    CHECK(mirror.key == "adb-1");
+
+    const gs::app::PlacementTarget app =
+        gs::app::placementTargetOf(gs::app::appPlacementKey(QStringLiteral("adb-1"), QStringLiteral("com.x"), false));
+    CHECK(app.slot == gs::app::PlacementSlot::Remembered);
+    CHECK(app.key != mirror.key);
+    CHECK(app.key == "app:adb-1:com.x");
+}
+
+TEST_CASE("two phones, two apps and the tablet-sized display each keep their own place")
+{
+    const QString phone = gs::app::appPlacementKey(QStringLiteral("adb-1"), QStringLiteral("com.x"), false);
+    const QString other = gs::app::appPlacementKey(QStringLiteral("adb-2"), QStringLiteral("com.x"), false);
+    const QString app = gs::app::appPlacementKey(QStringLiteral("adb-1"), QStringLiteral("com.y"), false);
+    const QString tablet = gs::app::appPlacementKey(QStringLiteral("adb-1"), QStringLiteral("com.x"), true);
+    CHECK(phone != other);
+    CHECK(phone != app);
+    CHECK(phone != tablet);
+    CHECK(phone == gs::app::appPlacementKey(QStringLiteral("adb-1"), QStringLiteral("com.x"), false));
+    CHECK(tablet == QStringLiteral("app:adb-1:com.x:tablet"));
+}
+
+TEST_CASE("an app's place and the phone's mirror place sit in one file without taking each other's")
+{
+    const QString key = gs::app::appPlacementKey(QStringLiteral("adb-1"), QStringLiteral("com.x"), false);
+    Settings settings;
+    settings.hubWindow = {0, 0, 1280, 720, false};
+    settings.mirrorWindows["adb-1"] = {40, 60, 1000, 700, false};
+    settings.mirrorWindows[key.toStdString()] = {200, 100, 800, 600, false};
+    const Loaded<Settings> loaded = load<Settings>(save(settings));
+    REQUIRE(loaded.usable);
+    REQUIRE(loaded.document.mirrorWindows.size() == 2);
+    CHECK(loaded.document.mirrorWindows.at("app:adb-1:com.x").width == 800);
+    CHECK(loaded.document.mirrorWindows.at("adb-1").width == 1000);
+    CHECK(loaded.document.hubWindow == settings.hubWindow);
+}

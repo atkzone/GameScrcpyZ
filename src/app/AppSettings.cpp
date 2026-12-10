@@ -30,39 +30,58 @@
 
 namespace gs::app {
 
+// Mirror windows are remembered per phone: "mirror:<serial>". An app's own window adds a second
+// dimension, "app:<serial>:<package>[:tablet]", so the same app on another phone, or the same app
+// opened tablet-sized, keeps its own place instead of taking the phone's. Both live in one map
+// because both answer the same question, and the hub and the assistant keep fields of their own so
+// an old settings file keeps meaning the same thing.
+constexpr auto kMirrorPrefix = "mirror:";
+constexpr auto kAppPrefix = "app:";
+
+PlacementTarget placementTargetOf(QStringView which)
+{
+    if (which.startsWith(QLatin1String(kMirrorPrefix))) {
+        return {PlacementSlot::Remembered,
+                which.sliced(std::char_traits<char>::length(kMirrorPrefix)).toString().toStdString()};
+    }
+    if (which.startsWith(QLatin1String(kAppPrefix))) {
+        // The whole "app:…" string is the key, so an app can never take the place a mirror of the
+        // same phone keeps under its bare serial.
+        return {PlacementSlot::Remembered, which.toString().toStdString()};
+    }
+    return {which == u"assistant" ? PlacementSlot::Assistant : PlacementSlot::Hub, {}};
+}
+
+QString appPlacementKey(const QString& serial, const QString& package, bool tablet)
+{
+    QString key = QStringLiteral("app:") + serial + QLatin1Char(':') + package;
+    if (tablet) {
+        key += QLatin1String(":tablet");
+    }
+    return key;
+}
+
 namespace {
 
 constexpr std::chrono::milliseconds kSettle{300};
 
-// Mirror windows are remembered per phone: "mirror:<serial>". The hub and the assistant keep their
-// own fields, kept apart so an old settings file keeps meaning the same thing.
-constexpr auto kMirrorPrefix = "mirror:";
-
-bool mirrorKey(QStringView which)
-{
-    return which.startsWith(QLatin1String(kMirrorPrefix));
-}
-
-std::string mirrorSerial(QStringView which)
-{
-    return which.sliced(std::char_traits<char>::length(kMirrorPrefix)).toString().toStdString();
-}
-
 settings::WindowPlacement& windowSlot(settings::Settings& settings, QStringView which)
 {
-    if (mirrorKey(which)) {
-        return settings.mirrorWindows[mirrorSerial(which)];
+    const PlacementTarget target = placementTargetOf(which);
+    if (target.slot == PlacementSlot::Remembered) {
+        return settings.mirrorWindows[target.key];
     }
-    return which == u"assistant" ? settings.assistantWindow : settings.hubWindow;
+    return target.slot == PlacementSlot::Assistant ? settings.assistantWindow : settings.hubWindow;
 }
 
 settings::WindowPlacement windowSlot(const settings::Settings& settings, QStringView which)
 {
-    if (mirrorKey(which)) {
-        const auto found = settings.mirrorWindows.find(mirrorSerial(which));
+    const PlacementTarget target = placementTargetOf(which);
+    if (target.slot == PlacementSlot::Remembered) {
+        const auto found = settings.mirrorWindows.find(target.key);
         return found == settings.mirrorWindows.end() ? settings::WindowPlacement{} : found->second;
     }
-    return which == u"assistant" ? settings.assistantWindow : settings.hubWindow;
+    return target.slot == PlacementSlot::Assistant ? settings.assistantWindow : settings.hubWindow;
 }
 
 template <typename E, std::size_t N>

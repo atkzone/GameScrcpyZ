@@ -125,6 +125,10 @@ public:
     // records its aspect instead of resizing to fit, because fitting would throw that place away and
     // the next visit would remember the fitted size rather than the chosen one.
     void setPlacementRestored(bool restored) noexcept { m_placementRestored = restored; }
+    // Where this window's place is written down. A phone's mirror is "mirror:<serial>"; an app's own
+    // window passes its own key so the same app comes back where it was left instead of at the place
+    // the phone's mirror happens to have.
+    void setPlacementKey(const QString& which) { m_placeKey = which; }
     void setTypingFollowsPhone(bool on);
     void setCompanionQr(const QVariantMap& qr);
     void setExtensionNotice(const QString& notice);
@@ -159,6 +163,9 @@ public slots:
 private slots:
     void followPinnedBar();
     void followPhoneHints();
+    // Writes the picture the user is looking at into a temporary file and hands it to the overlay,
+    // which then drags it out to another program as one more file in Explorer.
+    void beginPictureDrag();
 
 protected:
     bool event(QEvent* event) override;
@@ -199,6 +206,7 @@ private:
     void updateCrosshair();
 
     QString m_serial;
+    QString m_placeKey;
     render::VideoItem* m_video;
     DiagnosticsOverlay* m_diagnostics;
     MirrorInputItem* m_pointer;

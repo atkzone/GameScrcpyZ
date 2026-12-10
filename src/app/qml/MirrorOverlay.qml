@@ -81,6 +81,9 @@ Item {
     readonly property int logicHeight: editingTop + Theme.size.tab + Math.round(Theme.size.workbenchCode * 5 / 8)
                                        + Theme.size.workbenchBottom
     property rect pictureRect
+    // The file a drag is carrying, written by the window when the gesture starts and emptied when
+    // the drag ends: a drag must never carry the picture of the last one.
+    property string dragPicture: ""
     property bool firstRun: !AppSettings.mirrorToolbarHintShown
     readonly property string capsuleMode: AppSettings.values["display.statusCapsule"] ?? "auto"
     readonly property bool capsuleShown: capsuleMode === "always"
@@ -116,6 +119,7 @@ Item {
     readonly property var frameTaps: MediaFrames.taps.filter(entry => entry.device === overlay.serial)
 
     signal pictureFocusWanted()
+    signal grabDragWanted()
 
     function openStart() {
         internal.startOpened = true
@@ -376,6 +380,43 @@ Item {
         maximizeButton: maximizeButton
         closeButton: closeButton
         darkMode: Theme.dark
+    }
+
+    // Alt and a drag takes the picture out of this window as a file, so a photo the phone is showing
+    // can be dropped into Explorer or a chat. The gesture belongs to the picture, but the file is
+    // written on the window's side of the fence, so the press asks for it and this item only carries
+    // the answer. Without Alt the press is passed on, and the phone sees the touch as before.
+    Item {
+        id: pictureDragAnchor
+    }
+
+    MouseArea {
+        id: pictureGrab
+
+        objectName: "pictureGrab"
+        x: overlay.pictureRect.x
+        y: overlay.pictureRect.y
+        width: overlay.pictureRect.width
+        height: overlay.pictureRect.height
+        visible: width > 0 && height > 0 && !overlay.editing && !overlay.mini && !overlay.textInput
+        acceptedButtons: Qt.LeftButton
+        drag.target: pictureDragAnchor
+        drag.threshold: Application.styleHints.startDragDistance
+        Drag.active: drag.active
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.CopyAction
+        Drag.mimeData: overlay.dragPicture !== "" ? ({ "text/uri-list": [overlay.dragPicture] }) : ({})
+        Drag.onDragFinished: overlay.dragPicture = ""
+        onPressed: mouse => {
+            if (!(mouse.modifiers & Qt.AltModifier)) {
+                mouse.accepted = false
+                return
+            }
+            overlay.dragPicture = ""
+            overlay.grabDragWanted()
+            if (overlay.dragPicture === "")
+                mouse.accepted = false
+        }
     }
 
     Binding {

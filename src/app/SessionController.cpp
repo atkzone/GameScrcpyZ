@@ -229,6 +229,13 @@ public:
                 (capabilities & protocol::Welcome::kClipboard) != 0 && !controller->showsAppDisplay();
             controller->m_clipboardAsked = false;
             controller->m_launchPending = controller->m_launchPending || (controller->showsAppDisplay() && !resumed);
+            // A resumed session is the phone coming back to a display it already made, and the app on
+            // it may well be gone by now: the record says which of the two paths a window took, so an
+            // empty desktop can be told apart from a picture that never arrived.
+            qInfo("session of %s resumed: %s, app display: %s, launch: %s", qUtf8Printable(controller->m_serial),
+                  resumed ? "yes" : "no",
+                  controller->showsAppDisplay() ? qUtf8Printable(controller->m_appPackage) : "no",
+                  controller->m_launchPending ? "pending" : "not sent");
             emit controller->welcomed(manufacturer, model);
             emit controller->codecsDescribed(codecs);
             if (audio != protocol::AudioStatus::Available) {

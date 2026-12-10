@@ -1,6 +1,7 @@
 package com.gamescrcpy.server.wrappers;
 
 import android.annotation.SuppressLint;
+import android.app.ActivityManager;
 import android.app.ActivityOptions;
 import android.content.Context;
 import android.content.Intent;
@@ -11,6 +12,7 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.IInterface;
@@ -19,6 +21,7 @@ import com.gamescrcpy.server.Log;
 import com.gamescrcpy.server.device.AppService;
 import com.gamescrcpy.server.device.ForegroundTracker;
 import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -161,6 +164,44 @@ public final class Apps implements AppService.Platform {
         if (result < 0) {
             throw new AppService.Failure(ErrorCode.INTERNAL_ERROR, "the system refused to start " + packageName
                     + " (result " + result + ")");
+        }
+        logLanding(packageName, displayId);
+    }
+
+    // Which display the launch really landed on. The system accepting a start only means it took the
+    // request: an app already running on the phone's own screen is usually brought to the front
+    // there, and the display this client made stays on its desktop. Naming which of the two happened
+    // is what turns "an empty desktop" into a cause worth fixing.
+    @SuppressWarnings("deprecation")
+    private void logLanding(String packageName, int displayId) {
+        final Context context = ProcessEnvironment.context();
+        if (context == null) {
+            return;
+        }
+        try {
+            final ActivityManager manager = context.getSystemService(ActivityManager.class);
+            final List<ActivityManager.RunningTaskInfo> tasks = manager == null ? null : manager.getRunningTasks(32);
+            if (tasks == null) {
+                return;
+            }
+            final Field where = Build.VERSION.SDK_INT >= 29
+                    ? Class.forName("android.app.TaskInfo").getField("displayId") : null;
+            String top = "nothing";
+            for (ActivityManager.RunningTaskInfo task : tasks) {
+                if ((where == null ? 0 : where.getInt(task)) != displayId) {
+                    continue;
+                }
+                final String shown = task.topActivity == null ? "" : task.topActivity.getPackageName();
+                if (packageName.equals(shown)) {
+                    Log.i("launch of " + packageName + " landed on display " + displayId);
+                    return;
+                }
+                top = shown.isEmpty() ? "an empty task" : shown;
+                break;
+            }
+            Log.w("launch of " + packageName + " landed elsewhere: display " + displayId + " shows " + top);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.d("cannot tell where " + packageName + " landed: " + e);
         }
     }
 
