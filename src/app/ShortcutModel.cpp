@@ -35,9 +35,9 @@ QVariant ShortcutModel::data(const QModelIndex& index, int role) const
     case KeysRole:
         return row.caps;
     case DefaultTextRole:
-        return Commands::keyText(row.defaults);
+        return bindingText(row.defaultChord);
     case DefaultPortableRole:
-        return Commands::portableKeys(row.defaults);
+        return portableBinding(row.defaultChord);
     case CustomRole:
         return row.custom;
     case ConflictedRole:

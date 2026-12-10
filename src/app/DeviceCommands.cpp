@@ -14,6 +14,13 @@ constexpr int kKeyBack = 4;
 constexpr int kKeyAppSwitch = 187;
 constexpr double kVolumeStep = 0.1;
 
+// A mouse button on its own, pressed and let go: the gesture a phone's own navigation buttons
+// have on a mouse. Kept here so the three defaults read the same way.
+constexpr Binding mouseClick(Qt::MouseButton button)
+{
+    return Binding{.kind = BindingKind::Mouse, .button = button, .modifiers = Qt::NoModifier};
+}
+
 using Predicate = std::function<bool(const DeviceFacts&)>;
 using Action = std::function<void(const DeviceFacts&)>;
 
@@ -27,6 +34,7 @@ struct DeviceCommand {
     const char* groupTitle = nullptr;
     CommandScope scope = CommandScope::Global;
     QKeyCombination shortcut;
+    Binding chord{};
     Predicate enabled;
     Predicate checked;
     Action run;
@@ -45,6 +53,7 @@ void add(CommandTable& table, DeviceCommandHost& host, const DeviceCommand& spec
     command.scope = spec.scope;
     command.target = CommandTarget::Device;
     command.shortcut = spec.shortcut;
+    command.defaultChord = spec.chord;
     command.enabled = [&host, enabled = spec.enabled](const QString& serial) {
         const auto facts = host.device(serial);
         return facts && enabled(*facts);
@@ -218,6 +227,8 @@ void addDeviceCommands(CommandTable& table, DeviceCommandHost& host, const UiReq
          .title = GS_TRANSLATE_NOOP("Commands", "Back"),
          .keywords = GS_TRANSLATE_NOOP("Commands", "android key return"),
          .icon = "arrow-left",
+         .scope = CommandScope::Mirror,
+         .chord = mouseClick(Qt::BackButton),
          .enabled = connected,
          .run = [&host](const DeviceFacts& facts) { host.pressKey(facts.serial, kKeyBack); }});
     add(table, host,
@@ -225,6 +236,8 @@ void addDeviceCommands(CommandTable& table, DeviceCommandHost& host, const UiReq
          .title = GS_TRANSLATE_NOOP("Commands", "Home"),
          .keywords = GS_TRANSLATE_NOOP("Commands", "android key launcher"),
          .icon = "house",
+         .scope = CommandScope::Mirror,
+         .chord = mouseClick(Qt::MiddleButton),
          .enabled = connected,
          .run = [&host](const DeviceFacts& facts) { host.pressKey(facts.serial, kKeyHome); }});
     add(table, host,
@@ -232,6 +245,8 @@ void addDeviceCommands(CommandTable& table, DeviceCommandHost& host, const UiReq
          .title = GS_TRANSLATE_NOOP("Commands", "Recent apps"),
          .keywords = GS_TRANSLATE_NOOP("Commands", "android key overview multitasking"),
          .icon = "square",
+         .scope = CommandScope::Mirror,
+         .chord = mouseClick(Qt::ForwardButton),
          .enabled = connected,
          .run = [&host](const DeviceFacts& facts) { host.pressKey(facts.serial, kKeyAppSwitch); }});
     const auto panels = [](const DeviceFacts& facts) { return facts.systemPanel; };
@@ -495,6 +510,12 @@ void addHubCommands(CommandTable& table, DeviceCommandHost& host, const UiReques
 {
     addUi(table, request, "hub.devices", GS_TRANSLATE_NOOP("Commands", "Go to devices"),
           GS_TRANSLATE_NOOP("Commands", "phones list page"), "smartphone");
+    addUi(table, request, "hub.apps", GS_TRANSLATE_NOOP("Commands", "Go to apps"),
+          GS_TRANSLATE_NOOP("Commands", "installed apps list packages launch run page"), "layout-grid",
+          CommandScope::Global, QKeyCombination(Qt::AltModifier, Qt::Key_P));
+    addUi(table, request, "hub.files", GS_TRANSLATE_NOOP("Commands", "Go to files"),
+          GS_TRANSLATE_NOOP("Commands", "file manager folders phone storage browser page"),
+          "folder-open", CommandScope::Global, QKeyCombination(Qt::AltModifier, Qt::Key_F));
     addUi(table, request, "hub.profiles", GS_TRANSLATE_NOOP("Commands", "Go to profiles"),
           GS_TRANSLATE_NOOP("Commands", "key mapping page"), "keyboard");
     addUi(table, request, "hub.tasks", GS_TRANSLATE_NOOP("Commands", "Go to tasks"),

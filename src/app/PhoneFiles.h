@@ -233,6 +233,9 @@ class PhoneFiles final : public QObject
     Q_PROPERTY(double dragTotal READ dragTotal NOTIFY dragChanged FINAL)
     Q_PROPERTY(int dragCount READ dragCount NOTIFY dragChanged FINAL)
     Q_PROPERTY(QStringList dragUrls READ dragUrls NOTIFY dragChanged FINAL)
+    // The folders the copies were made from, in the order dragUrls is in: a drag asks whether the
+    // selection still is the one the copies belong to before handing them to another window.
+    Q_PROPERTY(QStringList dragPaths READ dragPaths NOTIFY dragChanged FINAL)
     Q_PROPERTY(QUrl downloadsFolder READ downloadsFolder CONSTANT FINAL)
 
 public:

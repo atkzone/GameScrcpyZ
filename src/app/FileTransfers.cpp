@@ -2,7 +2,9 @@
 #include "FileTransfers.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QMetaObject>
 #include <QStringView>
@@ -42,6 +44,24 @@ QString withoutTrailingSlash(QString path)
         path.chop(1);
     }
     return path;
+}
+
+// A file brought over keeps the moment it was written on the phone: without this every download
+// would read as "just now", which loses the one piece of information a photo or a note still has.
+// The birth time is set as well, best effort -- Windows keeps one for a file and the copy should
+// not look newly made.
+void stampTime(const std::filesystem::path& path, qint64 seconds)
+{
+    if (seconds <= 0) {
+        return;
+    }
+    QFile file(QString::fromStdWString(path.wstring()));
+    if (!file.open(QIODevice::ReadWrite)) {
+        return;
+    }
+    const QDateTime when = QDateTime::fromSecsSinceEpoch(seconds);
+    static_cast<void>(file.setFileTime(when, QFileDevice::FileModificationTime));
+    static_cast<void>(file.setFileTime(when, QFileDevice::FileBirthTime));
 }
 
 QString failureText(const adb::AdbError& error)
@@ -514,12 +534,17 @@ FileTransfers::Outcome FileTransfers::pullItem(const Pending& pending, TransferJ
     job.local = fromPath(*target);
     if (!folder) {
         const adb::AdbResult<void> pulled = m_adb.pullFile(serial, source, *target, progress, stop);
-        return pulled ? Outcome{} : Outcome{TransferState::Failed, failureText(pulled.error())};
+        if (!pulled) {
+            return {TransferState::Failed, failureText(pulled.error())};
+        }
+        stampTime(*target, static_cast<qint64>((*info)->mtime));
+        return {};
     }
     struct Item {
         std::string remote;
         std::filesystem::path local;
         std::uint64_t size = 0;
+        qint64 modified = 0;
     };
     std::vector<Item> files;
     std::vector<std::filesystem::path> folders{*target};
@@ -543,7 +568,7 @@ FileTransfers::Outcome FileTransfers::pullItem(const Pending& pending, TransferJ
                 folders.push_back(childLocal);
                 waiting.emplace_back(childRemote, childLocal);
             } else {
-                files.push_back(Item{childRemote, childLocal, entry.size});
+                files.push_back(Item{childRemote, childLocal, entry.size, entry.modifiedSeconds});
                 total += entry.size;
             }
         }
@@ -567,6 +592,7 @@ FileTransfers::Outcome FileTransfers::pullItem(const Pending& pending, TransferJ
             return {TransferState::Failed, tr("%1: %2").arg(remoteName(QString::fromStdString(item.remote)),
                                                             failureText(pulled.error()))};
         }
+        stampTime(item.local, item.modified);
         offset += item.size;
     }
     return {};

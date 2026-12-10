@@ -819,7 +819,8 @@ TEST_CASE("a changed shortcut replaces the default, an emptied one removes it, a
                                  {"device.back", "nonsense"}});
     CHECK(commands.shortcutText(QStringLiteral("device.mute")) == QStringLiteral("Ctrl M"));
     CHECK(commands.shortcutText(QStringLiteral("settings.search")).isEmpty());
-    CHECK(commands.shortcutText(QStringLiteral("device.home")).isEmpty());
+    // Unreadable, so it is kept aside and the default -- the mouse button -- still answers.
+    CHECK(commands.shortcutText(QStringLiteral("device.home")) == QStringLiteral("Mouse 2"));
     CHECK(stored == ShortcutMap{{"untouched", "yes"}});
 
     CHECK(commands.setShortcut(QStringLiteral("device.back"), QStringLiteral("Alt+B")));
@@ -835,13 +836,18 @@ TEST_CASE("a changed shortcut replaces the default, an emptied one removes it, a
 
     CHECK(commands.setShortcut(QStringLiteral("settings.search"), QStringLiteral("Ctrl+F")));
     CHECK_FALSE(stored.contains("settings.search"));
+    // Emptied means no chord at all: the default would come back on Reset, not here.
     CHECK(commands.setShortcut(QStringLiteral("device.back"), QString()));
-    CHECK_FALSE(stored.contains("device.back"));
+    CHECK(stored.contains("device.back"));
+    CHECK(stored.at("device.back").empty());
+    CHECK(commands.shortcutText(QStringLiteral("device.back")).isEmpty());
     commands.resetShortcut(QStringLiteral("device.mute"));
     CHECK(commands.shortcutText(QStringLiteral("device.mute")).isEmpty());
     CHECK(commands.setShortcut(QStringLiteral("settings.search"), QString()));
-    CHECK(stored ==
-          ShortcutMap{{"device.home", "Ctrl+X, Ctrl+C"}, {"device.missing", "F1"}, {"settings.search", ""}});
+    CHECK(stored == ShortcutMap{{"device.back", ""},
+                                {"device.home", "Ctrl+X, Ctrl+C"},
+                                {"device.missing", "F1"},
+                                {"settings.search", ""}});
     commands.resetAllShortcuts();
     CHECK(stored == ShortcutMap{{"device.missing", "F1"}});
     CHECK(commands.shortcutText(QStringLiteral("settings.search")) == QStringLiteral("Ctrl F"));
@@ -1132,4 +1138,56 @@ TEST_CASE("the palette syncs a phone's folder pairs, and only when there is one 
 
     CHECK(commands.trigger(sync, QStringLiteral("A")));
     CHECK(host.calls == QStringList{QStringLiteral("sync A")});
+}
+
+TEST_CASE("the phone's navigation keys sit on the mouse buttons beside them")
+{
+    FakeHost host;
+    host.add(QStringLiteral("A")).connected = true;
+    Commands commands(host);
+    const QString serial = QStringLiteral("A");
+
+    // Back, home and the task switcher answer to the fourth, middle and fifth buttons: the ones a
+    // mouse has where a phone has those three keys.
+    CHECK(commands.shortcutBinding(QStringLiteral("device.back")) ==
+          gs::app::Binding{.kind = gs::app::BindingKind::Mouse, .button = Qt::BackButton});
+    CHECK(commands.shortcutBinding(QStringLiteral("device.home")) ==
+          gs::app::Binding{.kind = gs::app::BindingKind::Mouse, .button = Qt::MiddleButton});
+    CHECK(commands.shortcutBinding(QStringLiteral("device.appSwitch")) ==
+          gs::app::Binding{.kind = gs::app::BindingKind::Mouse, .button = Qt::ForwardButton});
+
+    CHECK(commands.matchMouse(Qt::BackButton, Qt::NoModifier, false, CommandScope::Mirror) ==
+          QStringLiteral("device.back"));
+    CHECK(commands.matchMouse(Qt::MiddleButton, Qt::NoModifier, false, CommandScope::Mirror) ==
+          QStringLiteral("device.home"));
+    CHECK(commands.matchMouse(Qt::ForwardButton, Qt::NoModifier, false, CommandScope::Mirror) ==
+          QStringLiteral("device.appSwitch"));
+    // A click, not a hold, and not with a modifier.
+    CHECK(commands.matchMouse(Qt::BackButton, Qt::NoModifier, true, CommandScope::Mirror).isEmpty());
+    CHECK(commands.matchMouse(Qt::BackButton, Qt::ControlModifier, false, CommandScope::Mirror).isEmpty());
+    // Only while mirroring: the wheel click closes a tab in the file list, and the file list keeps it.
+    CHECK(commands.matchMouse(Qt::MiddleButton, Qt::NoModifier, false, CommandScope::Files).isEmpty());
+    CHECK(commands.matchMouse(Qt::BackButton, Qt::NoModifier, false, CommandScope::Hub).isEmpty());
+
+    // The buttons are the defaults, so nothing has been stored for them.
+    CHECK_FALSE(commands.customized());
+
+    CHECK(commands.trigger(QStringLiteral("device.back"), serial));
+    CHECK(host.calls == QStringList{QStringLiteral("key A 4")});
+}
+
+TEST_CASE("apps and files have a page of their own with a key each")
+{
+    FakeHost host;
+    host.add(QStringLiteral("A")).connected = true;
+    Commands commands(host);
+
+    CHECK(commands.table().find(QStringLiteral("hub.apps")) != nullptr);
+    CHECK(commands.table().find(QStringLiteral("hub.files")) != nullptr);
+    CHECK(commands.match(QKeyCombination(Qt::AltModifier, Qt::Key_P), CommandScope::Hub) ==
+          QStringLiteral("hub.apps"));
+    CHECK(commands.match(QKeyCombination(Qt::AltModifier, Qt::Key_F), CommandScope::Hub) ==
+          QStringLiteral("hub.files"));
+    CHECK(commands.shortcutText(QStringLiteral("hub.apps")) == QStringLiteral("Alt P"));
+    CHECK(commands.shortcutText(QStringLiteral("hub.files")) == QStringLiteral("Alt F"));
 }

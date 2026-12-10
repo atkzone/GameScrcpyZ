@@ -1,5 +1,7 @@
 #pragma once
 
+#include "KeyBinding.h"
+
 #include <QKeyCombination>
 #include <QString>
 #include <QStringView>
@@ -35,6 +37,10 @@ struct Command {
     CommandScope scope = CommandScope::Global;
     CommandTarget target = CommandTarget::None;
     QKeyCombination shortcut;
+    // A default that is not a keyboard chord: the back and forward buttons and the wheel click are
+    // what a phone's own navigation keys sit next to on a mouse. When it is unbound the keyboard
+    // shortcut above is the default, so a command only ever names one of the two.
+    Binding defaultChord{};
     std::function<bool(const QString& target)> enabled;
     std::function<bool(const QString& target)> checked;
     std::function<void(const QString& target)> run;

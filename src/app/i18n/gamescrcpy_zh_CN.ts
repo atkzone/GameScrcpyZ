@@ -5428,6 +5428,22 @@
         <translation>手机 列表 页面</translation>
     </message>
     <message>
+        <source>Go to apps</source>
+        <translation>转到应用</translation>
+    </message>
+    <message>
+        <source>installed apps list packages launch run page</source>
+        <translation>应用 列表 安装 包 启动 运行 页面</translation>
+    </message>
+    <message>
+        <source>Go to files</source>
+        <translation>转到文件</translation>
+    </message>
+    <message>
+        <source>file manager folders phone storage browser page</source>
+        <translation>文件 管理 文件夹 手机 存储 浏览 页面</translation>
+    </message>
+    <message>
         <source>Go to profiles</source>
         <translation>转到方案</translation>
     </message>
@@ -7675,6 +7691,17 @@
     </message>
 </context>
 <context>
+    <name>FileBookmarks</name>
+    <message>
+        <source>Album</source>
+        <translation>相册</translation>
+    </message>
+    <message>
+        <source>WeChat files</source>
+        <translation>微信文件</translation>
+    </message>
+</context>
+<context>
     <name>FilePrompts</name>
     <message>
         <source>Your logic wants to save a file</source>
@@ -8060,6 +8087,10 @@
     <message>
         <source>Keep it in step with a folder on this computer</source>
         <translation>和电脑上的一个文件夹保持一致</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>打开文件夹</translation>
     </message>
     <message>
         <source>Folder pair added</source>

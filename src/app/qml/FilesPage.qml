@@ -79,6 +79,9 @@ Item {
     property bool compact: false
     property bool transfersOpen: false
     property int lastRow: -1
+    // Set when a drag left the window: the copies made for it are ready and the chip that carries
+    // them out is worth showing. An Alt press only prepares them, so it leaves this false.
+    property bool dragOutWanted: false
     // Clicking the current folder in the path bar turns it into a field the person can type a path
     // into. Enter jumps there; Escape goes back to the breadcrumbs; clicking away from the field
     // (losing focus) jumps there too, but only when the path was actually changed.
@@ -190,11 +193,28 @@ Item {
     function dragOut(row: int) {
         if (!page.files.isSelected(row))
             page.files.select(row, Qt.NoModifier)
-        const problem = page.files.prepareDrag()
-        if (problem === "")
+        // The Alt press may already have made the copies; preparing them again would throw away the
+        // ones the drag was about to carry.
+        if (page.files.dragPhase === 0) {
+            const problem = page.files.prepareDrag()
+            if (problem !== "") {
+                dragNotice.actionText = page.files.selectedCount > 0 && page.files.online
+                        ? qsTr("Download to…") : ""
+                dragNotice.show(problem, "warn")
+                return
+            }
+        }
+        page.dragOutWanted = true
+    }
+
+    // The Alt chord: copy what is selected to a temporary folder so the drag that follows can carry
+    // real files out to Explorer. Nothing is said when it works -- the drag is the answer, and the
+    // chip only comes up when the copies are wanted after a drag that left the window anyway.
+    function armDragOut() {
+        if (!page.files.online || page.files.dragPhase !== 0 || page.files.selectedCount === 0)
             return
-        dragNotice.actionText = page.files.selectedCount > 0 && page.files.online ? qsTr("Download to…") : ""
-        dragNotice.show(problem, "warn")
+        page.dragOutWanted = false
+        page.files.prepareDrag()
     }
 
     function moveSelection(step: int, modifiers: int) {
@@ -258,6 +278,10 @@ Item {
         target: page.files
 
         function onNotice(text: string, tone: string) {
+            // A toast is shared by everything on this page, so the action a download put on it must
+            // not be left behind for the next message.
+            notice.actionText = ""
+            notice.pendingFolder = ""
             notice.show(text, tone)
         }
 
@@ -1234,7 +1258,21 @@ Item {
             // on the other pane shows the copy one.
             Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
             Drag.hotSpot: Qt.point(rowMouse.origin.x, rowMouse.origin.y)
-            Drag.mimeData: ({ "application/x-gamescrcpy-paths": page.files.selectedPaths().join("\n") })
+            // Two formats, because two kinds of window read this drag. The paths are what another
+            // pane of this window acts on, without a download. The other copies are what Explorer
+            // takes, and they are only there once the copies made for dragging out are ready: an
+            // Alt press asks for them before the drag starts, so usually they already are.
+            Drag.mimeData: {
+                const selected = page.files.selectedPaths()
+                const data = { "application/x-gamescrcpy-paths": selected.join("\n") }
+                // The copies must be of exactly this selection: one that changed after they were
+                // made would hand Explorer the files the user asked for last time.
+                const paths = page.files.dragPaths
+                const same = selected.length === paths.length && selected.every((p, i) => p === paths[i])
+                if (page.files.dragUrls.length > 0 && same)
+                    data["text/uri-list"] = page.files.dragUrls
+                return data
+            }
             Drag.onDragFinished: dropAction => {
                 const wasCarrying = row.carrying
                 row.carrying = false
@@ -1337,6 +1375,11 @@ Item {
                     rowMouse.origin = Qt.point(mouse.x, mouse.y)
                     rowMouse.dragging = false
                     list.forceActiveFocus()
+                    // Alt is the drag-out chord: asking for the local copies here, the moment the
+                    // button goes down, is what leaves Explorer with something to take by the time
+                    // the drag actually starts.
+                    if (mouse.modifiers & Qt.AltModifier)
+                        page.armDragOut()
                 }
                 onPositionChanged: mouse => {
                     if (!(rowMouse.pressedButtons & Qt.LeftButton) || rowMouse.dragging)
@@ -1522,7 +1565,7 @@ Item {
         anchors.horizontalCenter: list.horizontalCenter
         anchors.bottom: list.bottom
         anchors.bottomMargin: Theme.space.md
-        visible: page.files.dragPhase !== 0
+        visible: page.dragOutWanted && page.files.dragPhase !== 0
         width: chipRow.implicitWidth + Theme.space.md + Theme.space.xs
         height: Theme.size.control + Theme.space.xs
         radius: height / 2
@@ -1543,6 +1586,7 @@ Item {
                 // resets the drag, so cancelDrag would have nothing left to do.
                 page.files.discardDragCopies()
             }
+            page.dragOutWanted = false
         }
         // What a drop inside this window reads. The mime data cannot carry it: only the local copies
         // are in there, and a drop on another pane must not go through them.
@@ -2274,8 +2318,14 @@ Item {
         title: qsTr("Download to")
         currentFolder: page.files.downloadsFolder
         onAccepted: {
-            if (page.files.downloadSelected(downloadPicker.selectedFolder) > 0)
-                page.transfersOpen = true
+            const folder = downloadPicker.selectedFolder
+            if (page.files.downloadSelected(folder) <= 0)
+                return
+            page.transfersOpen = true
+            // The notice that says where the files went carries the button that opens that folder,
+            // so the place is one click away instead of a trip through Explorer.
+            notice.actionText = qsTr("Open folder")
+            notice.pendingFolder = folder.toString()
         }
     }
 
@@ -2315,6 +2365,14 @@ Item {
 
     Toast {
         id: notice
+
+        property string pendingFolder: ""
+
+        onActionTriggered: {
+            if (pendingFolder !== "")
+                Qt.openUrlExternally(pendingFolder)
+            pendingFolder = ""
+        }
     }
 
     Toast {

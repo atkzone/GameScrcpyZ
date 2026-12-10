@@ -2,6 +2,7 @@
 
 #include "PhoneFiles.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QJSEngine>
 #include <QJsonArray>
@@ -19,7 +20,9 @@ namespace gs::app {
 namespace {
 
 constexpr auto kFormat = "gamescrcpy.files";
-constexpr int kVersion = 1;
+// 2 gives every phone the three starting favorites; the bump is what makes that happen once rather
+// than on every start, so a folder the user removed does not come back.
+constexpr int kVersion = 2;
 constexpr qsizetype kMostFilesBytes = 1024 * 1024;
 constexpr qsizetype kMostDeviceId = 256;
 
@@ -31,10 +34,29 @@ QString cleanPath(const QString& path)
     return folder.value_or(QString());
 }
 
+void giveDefaults(FilePlace& place)
+{
+    // Pinned as well: the starting folders are only worth having if the strip that shows them is
+    // up, which is what "Show favorites at the top" turns on.
+    place.pinned = true;
+    for (const QString& path : defaultFavorites()) {
+        addFavorite(place, path);
+    }
 }
 
-FileMemory parseFileMemory(const QByteArray& json, QString* problem)
+}
+
+QStringList defaultFavorites()
 {
+    return {QStringLiteral("/sdcard/Download/gamescrcpy"), QStringLiteral("/sdcard/DCIM/Camera"),
+            QStringLiteral("/sdcard/Download/WeiXin")};
+}
+
+FileMemory parseFileMemory(const QByteArray& json, QString* problem, bool* migrated)
+{
+    if (migrated != nullptr) {
+        *migrated = false;
+    }
     const auto fail = [problem](const QString& why) {
         if (problem != nullptr) {
             *problem = why;
@@ -59,6 +81,10 @@ FileMemory parseFileMemory(const QByteArray& json, QString* problem)
     if (root.value(QStringLiteral("version")).toInt() > kVersion) {
         return fail(QStringLiteral("written by a newer GameScrcpy"));
     }
+    const bool seeding = root.value(QStringLiteral("version")).toInt() < kVersion;
+    if (seeding && migrated != nullptr) {
+        *migrated = true;
+    }
     FileMemory memory;
     const QJsonObject devices = root.value(QStringLiteral("devices")).toObject();
     for (auto it = devices.begin(); it != devices.end(); ++it) {
@@ -77,6 +103,9 @@ FileMemory parseFileMemory(const QByteArray& json, QString* problem)
             if (!path.isEmpty()) {
                 addFavorite(place, path);
             }
+        }
+        if (seeding) {
+            giveDefaults(place);
         }
         if (!(place == kNoPlace)) {
             memory.devices.emplace(it.key(), std::move(place));
@@ -133,6 +162,14 @@ bool removeFavorite(FilePlace& place, const QString& path)
 
 QString favoriteTitle(const QString& path)
 {
+    // The two starting folders whose own names say nothing to most people: the camera album the
+    // phone's gallery shows, and where WeChat puts what it saves.
+    if (path == QStringLiteral("/sdcard/DCIM/Camera")) {
+        return QCoreApplication::translate("FileBookmarks", "Album");
+    }
+    if (path == QStringLiteral("/sdcard/Download/WeiXin")) {
+        return QCoreApplication::translate("FileBookmarks", "WeChat files");
+    }
     return tabTitle(path, filesRoot());
 }
 
@@ -174,11 +211,17 @@ void FileBookmarks::load()
         return;
     }
     QString problem;
-    m_memory = parseFileMemory(file.readAll(), &problem);
+    bool migrated = false;
+    m_memory = parseFileMemory(file.readAll(), &problem, &migrated);
     if (!problem.isEmpty()) {
         qWarning("files %s: %s; starting with no favorites", qUtf8Printable(QString::fromStdWString(
                                                                    m_file.wstring())),
                  qUtf8Printable(problem));
+    }
+    if (migrated) {
+        // The entries the older file did not have are now in memory; writing once keeps the version
+        // number from going backwards on the next start and seeding them again.
+        save();
     }
 }
 
@@ -207,6 +250,14 @@ void FileBookmarks::openDevice(const QString& serial)
         return;
     }
     m_serial = serial;
+    if (!serial.isEmpty() && !m_memory.devices.contains(serial)) {
+        // A phone seen for the first time opens the file page with its three usual folders already
+        // there, rather than an empty strip the user has to fill in by hand.
+        FilePlace place;
+        giveDefaults(place);
+        m_memory.devices.emplace(serial, std::move(place));
+        save();
+    }
     emit changed();
 }
 

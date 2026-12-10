@@ -29,6 +29,9 @@ bool overlaps(CommandScope a, CommandScope b)
 
 Binding defaultBinding(const Command& command)
 {
+    if (boundChord(command.defaultChord)) {
+        return command.defaultChord;
+    }
     return Binding{.kind = boundKey(command.shortcut) ? BindingKind::Key : BindingKind::None,
                    .keys = command.shortcut};
 }
@@ -395,6 +398,7 @@ std::vector<ShortcutInfo> Commands::shortcutList() const
                         .editable = commandEditable(command.scope),
                         .keys = assigned.chord.kind == BindingKind::Key ? assigned.chord.keys : QKeyCombination(),
                         .defaults = command.shortcut,
+                        .defaultChord = defaultBinding(command),
                         .custom = assigned.user,
                         .conflicted = boundChord(assigned.chord) && !assigned.active,
                         .binding = assigned.chord,

@@ -35,6 +35,9 @@ struct ShortcutInfo {
     bool editable = true;
     QKeyCombination keys;
     QKeyCombination defaults;
+    // The default in the form the page shows it: a chord can be a mouse button as well, which the
+    // keyboard combination above cannot carry.
+    Binding defaultChord;
     bool custom = false;
     bool conflicted = false;
     Binding binding;

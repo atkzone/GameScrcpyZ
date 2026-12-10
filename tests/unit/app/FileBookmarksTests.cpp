@@ -79,12 +79,41 @@ TEST_CASE("favorites are cleaned, deduplicated and capped on reading")
 
 TEST_CASE("a place that remembers nothing is not stored")
 {
-    const QByteArray json = R"({"format":"gamescrcpy.files","version":1,"devices":{
+    const QByteArray json = R"({"format":"gamescrcpy.files","version":2,"devices":{
         "Empty":{},
         "Kept":{"lastFolder":"/sdcard/Music"}}})";
     const FileMemory memory = gs::app::parseFileMemory(json);
     CHECK(!memory.devices.contains(QStringLiteral("Empty")));
     CHECK(memory.devices.at(QStringLiteral("Kept")).lastFolder == QStringLiteral("/sdcard/Music"));
+}
+
+TEST_CASE("an older files file gains the starting favorites once")
+{
+    const QByteArray legacy = R"({"format":"gamescrcpy.files","version":1,"devices":{
+        "Phone":{"favorites":["/sdcard/Music"],"pinned":false}}})";
+    bool migrated = false;
+    const FileMemory memory = gs::app::parseFileMemory(legacy, nullptr, &migrated);
+    CHECK(migrated);
+    REQUIRE(memory.devices.contains(QStringLiteral("Phone")));
+    const FilePlace& place = memory.devices.at(QStringLiteral("Phone"));
+    CHECK(place.pinned);
+    CHECK(place.favorites.contains(QStringLiteral("/sdcard/Music")));
+    for (const QString& path : gs::app::defaultFavorites()) {
+        CHECK(place.favorites.contains(path));
+    }
+
+    // Written back at the current version, so the next start does not seed them again.
+    bool again = false;
+    const FileMemory reread = gs::app::parseFileMemory(gs::app::writeFileMemory(memory), nullptr, &again);
+    CHECK(!again);
+
+    // A starting favorite the user removes stays removed.
+    FileMemory trimmed = reread;
+    removeFavorite(trimmed.devices.at(QStringLiteral("Phone")), QStringLiteral("/sdcard/DCIM/Camera"));
+    bool third = false;
+    const FileMemory after = gs::app::parseFileMemory(gs::app::writeFileMemory(trimmed), nullptr, &third);
+    CHECK(!third);
+    CHECK(!after.devices.at(QStringLiteral("Phone")).favorites.contains(QStringLiteral("/sdcard/DCIM/Camera")));
 }
 
 TEST_CASE("a place survives a write and a read")
@@ -138,7 +167,10 @@ TEST_CASE("a favorite is titled by its last folder")
 {
     CHECK(gs::app::favoriteTitle(QStringLiteral("/sdcard")).isEmpty());
     CHECK(gs::app::favoriteTitle(QStringLiteral("/sdcard/")) .isEmpty());
-    CHECK(gs::app::favoriteTitle(QStringLiteral("/sdcard/DCIM/Camera")) == QStringLiteral("Camera"));
+    // The two starting folders whose own names say nothing get a name people know them by.
+    CHECK(gs::app::favoriteTitle(QStringLiteral("/sdcard/DCIM/Camera")) == QStringLiteral("Album"));
+    CHECK(gs::app::favoriteTitle(QStringLiteral("/sdcard/Download/WeiXin")) == QStringLiteral("WeChat files"));
+    CHECK(gs::app::favoriteTitle(QStringLiteral("/sdcard/DCIM")) == QStringLiteral("DCIM"));
     CHECK(gs::app::favoriteTitle(QStringLiteral("nonsense")).isEmpty());
 }
 
@@ -177,15 +209,17 @@ TEST_CASE("bookmarks keep their place between runs")
     {
         FileBookmarks bookmarks(file);
         bookmarks.openDevice(QStringLiteral("serial-1"));
-        CHECK(bookmarks.favorites().isEmpty());
+        // A phone seen for the first time opens with the usual three folders already there.
+        CHECK(bookmarks.favorites() == gs::app::defaultFavorites());
+        CHECK(bookmarks.pinned());
         CHECK(bookmarks.rememberLast());
 
-        bookmarks.add(QStringLiteral("/sdcard/DCIM"));
         bookmarks.add(QStringLiteral("/sdcard/Music"));
-        bookmarks.add(QStringLiteral("/sdcard/DCIM"));
-        CHECK(bookmarks.favorites().size() == 2);
-        CHECK(bookmarks.contains(QStringLiteral("/sdcard/DCIM")));
-        CHECK(bookmarks.title(QStringLiteral("/sdcard/DCIM")) == QStringLiteral("DCIM"));
+        bookmarks.add(QStringLiteral("/sdcard/Music"));
+        CHECK(bookmarks.favorites().size() == gs::app::defaultFavorites().size() + 1);
+        CHECK(bookmarks.contains(QStringLiteral("/sdcard/DCIM/Camera")));
+        CHECK(bookmarks.title(QStringLiteral("/sdcard/DCIM/Camera")) == QStringLiteral("Album"));
+        CHECK(bookmarks.title(QStringLiteral("/sdcard/Download/WeiXin")) == QStringLiteral("WeChat files"));
 
         bookmarks.toggle(QStringLiteral("/sdcard/Music"));
         CHECK(!bookmarks.contains(QStringLiteral("/sdcard/Music")));
@@ -203,13 +237,13 @@ TEST_CASE("bookmarks keep their place between runs")
     {
         FileBookmarks bookmarks(file);
         bookmarks.openDevice(QStringLiteral("serial-1"));
-        CHECK(bookmarks.favorites() == QStringList{QStringLiteral("/sdcard/DCIM")});
+        CHECK(bookmarks.favorites() == gs::app::defaultFavorites());
         CHECK(bookmarks.pinned());
         CHECK(!bookmarks.rememberLast());
-        // Another phone starts empty.
+        // Another phone opens the same way, not empty.
         bookmarks.openDevice(QStringLiteral("serial-2"));
-        CHECK(bookmarks.favorites().isEmpty());
-        CHECK(!bookmarks.pinned());
+        CHECK(bookmarks.favorites() == gs::app::defaultFavorites());
+        CHECK(bookmarks.pinned());
         CHECK(bookmarks.rememberLast());
     }
 }

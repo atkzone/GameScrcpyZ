@@ -69,8 +69,10 @@ files.selectAll
 files.splitSide
 files.splitToggle
 files.up
+hub.apps
 hub.devices
 hub.extensions
+hub.files
 hub.profiles
 hub.settings
 hub.sync

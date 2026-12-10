@@ -601,6 +601,20 @@ Window {
             case "hub.devices":
                 rail.currentIndex = 0
                 break
+            case "hub.apps": {
+                rail.currentIndex = 0
+                const appsSerial = target !== "" ? target : Commands.currentDevice
+                if (appsSerial !== "")
+                    devicesPage.showApps(appsSerial)
+                break
+            }
+            case "hub.files": {
+                rail.currentIndex = 0
+                const filesSerial = target !== "" ? target : Commands.currentDevice
+                if (filesSerial !== "")
+                    devicesPage.showFiles(filesSerial)
+                break
+            }
             case "hub.profiles":
                 rail.currentIndex = 1
                 break

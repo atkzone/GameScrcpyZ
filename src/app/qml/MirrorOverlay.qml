@@ -2151,6 +2151,13 @@ Item {
         anchors.fill: parent
         enabled: !overlay.editing && !overlay.mini
         onEntered: drag => {
+            // A drag that started in this window's own file list is on its way out to Explorer.
+            // Taking it here would copy the files back onto the phone instead, so it is let
+            // through untouched.
+            if (drag.formats.indexOf("application/x-gamescrcpy-paths") >= 0) {
+                drag.accepted = false
+                return
+            }
             let apkCount = 0
             let otherCount = 0
             for (let i = 0; i < drag.urls.length; ++i) {

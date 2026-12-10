@@ -39,8 +39,15 @@ struct FileMemory {
 inline constexpr std::size_t kMostFavorites = 64;
 inline constexpr qsizetype kMostFavoritePath = 4096;
 
-// Reading never fails: whatever cannot be used is dropped and described in problem.
-[[nodiscard]] FileMemory parseFileMemory(const QByteArray& json, QString* problem = nullptr);
+// The folders a phone starts with: the place a drop from this computer lands, the camera album the
+// phone's own gallery shows, and where WeChat keeps the files it saves. They are seeded once per
+// phone -- on first use, or by the migration that brought them in -- so removing one stays removed.
+[[nodiscard]] QStringList defaultFavorites();
+
+// Reading never fails: whatever cannot be used is dropped and described in problem. `migrated` is
+// set when the file came from an older version and has been given the entries it did not have.
+[[nodiscard]] FileMemory parseFileMemory(const QByteArray& json, QString* problem = nullptr,
+                                         bool* migrated = nullptr);
 [[nodiscard]] QByteArray writeFileMemory(const FileMemory& memory);
 
 // Adds the folder unless it is already there, the list is full, or the path is not under the phone's
