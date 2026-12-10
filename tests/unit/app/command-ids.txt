@@ -11,6 +11,7 @@ device.back
 device.cameraLock
 device.cancel
 device.collapsePanels
+device.copy
 device.diagnostics
 device.disconnect
 device.editKeymap
@@ -29,6 +30,7 @@ device.notifications
 device.orientation.follow
 device.orientation.landscape
 device.orientation.portrait
+device.paste
 device.profile.next
 device.profile.previous
 device.quickSettings

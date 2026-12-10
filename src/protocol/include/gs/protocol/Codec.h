@@ -34,7 +34,7 @@ using ToServerMessage = std::variant<
     CompanionHello, CursorState,
     CommitText, EditorAction, KeyHintLayout, KeyHintState,
     ScreenshotRequest,
-    CompanionSettings>;
+    CompanionSettings, ClipboardHistory>;
 
 using ToClientMessage = std::variant<
     ServerHello, Welcome, HandshakeError, ChannelAccepted,
@@ -44,7 +44,7 @@ using ToClientMessage = std::variant<
     CompanionWelcome, OverlayChanged,
     InputBoxChanged,
     ScreenshotChunk, ScreenshotFailed,
-    CompanionSettingChange>;
+    CompanionSettingChange, ClipboardFile, ClipboardHistoryChange>;
 
 struct FrameHeader {
     std::uint16_t type = 0;

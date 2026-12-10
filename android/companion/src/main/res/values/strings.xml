@@ -126,4 +126,19 @@
     <string name="scan_open_settings">Open settings</string>
     <string name="capture_title">Screenshot for GameScrcpy</string>
     <string name="capture_text">The computer wants a screenshot of this phone. Tap to allow the screen capture.</string>
+    <string name="action_close">Close</string>
+    <string name="action_save">Save</string>
+    <string name="clipboard_title">Clipboard</string>
+    <string name="clipboard_about">What was copied on the computer or on this phone lately, newest first. The computer keeps the list and this phone shows it.</string>
+    <string name="clipboard_keep">Entries kept</string>
+    <string name="clipboard_keep_value">%1$d</string>
+    <string name="clipboard_keep_note">The oldest entries beyond this number are dropped. Between 5 and 50.</string>
+    <string name="clipboard_empty">Nothing has been copied yet.</string>
+    <string name="clipboard_disconnected">The computer is not connected, so the list cannot be changed.</string>
+    <string name="clipboard_tap_to_paste">Tap an entry to paste it where you are typing.</string>
+    <string name="clipboard_note">The list is kept on the computer; changes made here go back to it.</string>
+    <string name="clipboard_edit">Edit</string>
+    <string name="clipboard_delete">Delete</string>
+    <string name="clipboard_clear">Clear</string>
+    <string name="clipboard_open">Clipboard</string>
 </resources>

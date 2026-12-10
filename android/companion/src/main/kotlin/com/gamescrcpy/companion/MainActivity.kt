@@ -17,6 +17,7 @@ class MainActivity : Activity(), Shell {
     override lateinit var ui: Ui
     override val sync: SettingsSync by lazy { SettingsSync.of(this) }
     override val options: PhoneOptions by lazy { PhoneOptions.of(this) }
+    private val clipboard: ClipboardList by lazy { ClipboardList.of() }
 
     private lateinit var host: FrameLayout
     private lateinit var nav: NavBar
@@ -28,6 +29,7 @@ class MainActivity : Activity(), Shell {
     private val stateListener = CompanionState.Listener { runOnUiThread { refresh() } }
     private val syncListener = SettingsSync.Listener { runOnUiThread { refresh() } }
     private val optionsListener = PhoneOptions.Listener { runOnUiThread { refresh() } }
+    private val clipboardListener = ClipboardList.Listener { runOnUiThread { refresh() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +42,7 @@ class MainActivity : Activity(), Shell {
         CompanionState.addListener(stateListener)
         sync.addListener(syncListener)
         options.addListener(optionsListener)
+        clipboard.addListener(clipboardListener)
         refresh()
     }
 
@@ -47,6 +50,7 @@ class MainActivity : Activity(), Shell {
         CompanionState.removeListener(stateListener)
         sync.removeListener(syncListener)
         options.removeListener(optionsListener)
+        clipboard.removeListener(clipboardListener)
         super.onPause()
     }
 

@@ -3,6 +3,7 @@ package com.gamescrcpy.companion
 import com.gamescrcpy.protocol.Codec
 import com.gamescrcpy.protocol.Constants
 import com.gamescrcpy.protocol.Direction
+import com.gamescrcpy.protocol.Enums.ClipboardAction
 import com.gamescrcpy.protocol.Enums.CompanionItem
 import com.gamescrcpy.protocol.Enums.ComputerLink
 import com.gamescrcpy.protocol.Enums.ErrorCode
@@ -22,6 +23,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -111,6 +113,46 @@ class CompanionServerTest {
     }
 
     @Test
+    fun theComputerSendsItsClipboardListAndThePhoneAsksBeforeItActs() {
+        val recorder = Recorder()
+        val listener = SocketListener()
+        val clipboard = ClipboardList()
+        CompanionServer(listener, recorder, recorder, timing, clipboard = clipboard).use { server ->
+            server.setToken(token)
+            server.start()
+            Client(listener.port).use { client ->
+                client.send(hello())
+                assertInstanceOf(Messages.CompanionWelcome::class.java, client.read())
+                assertTrue(clipboard.connected)
+
+                val history = Messages.ClipboardHistory()
+                history.change = 3
+                history.retention = 20
+                history.entries.add(Messages.ClipboardEntry().also {
+                    it.id = 9
+                    it.text = "copied there"
+                })
+                // The list is taken on the server's own thread, so the test waits for it rather than
+                // looking at the clock.
+                val arrived = CountDownLatch(1)
+                clipboard.addListener { if (clipboard.entries.isNotEmpty()) arrived.countDown() }
+                client.send(history)
+                assertTrue(arrived.await(5, TimeUnit.SECONDS))
+                assertEquals(ClipboardLine(9, "copied there"), clipboard.entries.single())
+                assertEquals(20, clipboard.retention)
+
+                // The phone's own action goes back over the same connection, numbered.
+                assertTrue(clipboard.pasted(9))
+                val change = assertInstanceOf(Messages.ClipboardHistoryChange::class.java, client.read())
+                assertEquals(ClipboardAction.PASTE, change.action)
+                assertEquals(9L, change.id)
+                assertTrue(change.change != 0L)
+            }
+        }
+        assertFalse(clipboard.connected)
+    }
+
+    @Test
     fun anotherVersionOrAnotherFirstMessageIsRefused() {
         val recorder = Recorder()
         val listener = SocketListener()
@@ -121,7 +163,7 @@ class CompanionServerTest {
                 client.send(hello(version = 0))
                 val goodbye = assertInstanceOf(Messages.ServerGoodbye::class.java, client.read())
                 assertEquals(ErrorCode.VERSION_MISMATCH, goodbye.reason)
-                assertTrue(goodbye.message.contains("0") && goodbye.message.contains("2"))
+                assertTrue(goodbye.message.contains("0") && goodbye.message.contains("3"))
             }
             Client(listener.port).use { client ->
                 client.send(Messages.Ping())

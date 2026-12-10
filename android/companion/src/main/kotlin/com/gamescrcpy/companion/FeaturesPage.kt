@@ -8,6 +8,24 @@ import com.gamescrcpy.protocol.Enums.CompanionItem
 import kotlin.math.roundToInt
 
 class FeaturesPage(shell: Shell) : Page(shell, R.string.features_title, R.string.features_subtitle) {
+    private val clipboard = ClipboardList.of()
+    private val clipboardPanel = ClipboardPanel(ui, clipboard, scrolling = false)
+    private val keepValue = ui.text(Look.LABEL, ui.palette.textSecondary)
+    private var keepDragging = false
+    private val keep: SeekBar = ui.slider(
+        ClipboardList.MIN_RETENTION,
+        ClipboardList.MAX_RETENTION,
+        clipboard.retention,
+        { value ->
+            keepDragging = true
+            showKeep(value)
+        },
+        { value ->
+            keepDragging = false
+            showKeep(value)
+            clipboard.keep(value)
+        },
+    )
     private val toggles = HashMap<Feature, ToggleView>()
     private val notes = HashMap<Feature, TextView>()
     private val opacityValue = ui.text(Look.LABEL, ui.palette.textSecondary)
@@ -37,6 +55,7 @@ class FeaturesPage(shell: Shell) : Page(shell, R.string.features_title, R.string
         body.addView(ui.text(Look.CAPTION, ui.palette.textTertiary, R.string.features_synced).apply {
             setPaddingRelative(ui.px(Look.SPACE_XXS), 0, ui.px(Look.SPACE_XXS), 0)
         })
+        body.addView(clipboardCard(), wide())
     }
 
     private fun card(feature: Feature): View {
@@ -89,6 +108,31 @@ class FeaturesPage(shell: Shell) : Page(shell, R.string.features_title, R.string
         return card
     }
 
+    private fun clipboardCard(): View {
+        val card = ui.card(gap = Look.SPACE_MD)
+        val head = ui.row(Look.SPACE_MD)
+        head.addView(ui.tile(R.drawable.ic_clipboard, Look.ROSE))
+        head.addView(ui.text(Look.HEADING, ui.palette.textPrimary, R.string.clipboard_title), weighted())
+        card.addView(head, wide())
+        card.addView(ui.text(Look.BODY, ui.palette.textSecondary, R.string.clipboard_about))
+        card.addView(ui.divider())
+        val line = ui.row(Look.SPACE_SM)
+        line.addView(keep, weighted())
+        keepValue.minWidth = ui.px(VALUE_WIDTH)
+        keepValue.textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+        line.addView(keepValue)
+        option(card, R.string.clipboard_keep, line)
+        card.addView(ui.text(Look.CAPTION, ui.palette.textTertiary, R.string.clipboard_keep_note))
+        card.addView(ui.divider())
+        card.addView(clipboardPanel.view, wide())
+        showKeep(clipboard.retention)
+        return card
+    }
+
+    private fun showKeep(value: Int) {
+        keepValue.text = context.getString(R.string.clipboard_keep_value, value)
+    }
+
     private fun option(card: LinearLayout, label: Int, control: View) {
         val block = ui.column(Look.SPACE_SM)
         block.addView(ui.text(Look.LABEL, ui.palette.textPrimary, label))
@@ -101,6 +145,12 @@ class FeaturesPage(shell: Shell) : Page(shell, R.string.features_title, R.string
     }
 
     override fun refresh() {
+        val kept = clipboard.retention
+        if (!keepDragging && keep.progress != kept) {
+            keep.progress = kept
+            showKeep(kept)
+        }
+        clipboardPanel.refresh()
         val values = shell.sync.values
         val unsent = shell.sync.pendingItems
         val delivering = shell.sync.connected != null

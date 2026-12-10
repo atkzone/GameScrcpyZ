@@ -1,6 +1,6 @@
 # GameScrcpy 协议规范 v1
 
-> 状态：**v1 已定稿**（2026-10-01 用户批准，ADR-0025）。同日在发布前修订（尚无任何已部署实现，不升版本号）：触控帧与安全区（ADR-0030）、会话续连 / 可丢弃帧 / 统一时钟（ADR-0035）、服务端就绪信号（ADR-0037 R1）。接收端反馈消息 `ReceiverReport` 于 2026-10-03 补充（ADR-0051，用户确认）；WiFi 直连传输（第 10 章）在 M5 补充。`ForegroundAppChanged` 末尾的 `flags`（位 0 = 游戏）于 2026-10-30 补充（ADR-0072 第 1 节，起点面板据此判断前台是不是游戏；仍在发布前、尚无已部署实现，不升版本号）。伴侣 App 连接（第 11 章：分区 `0x06`、帧上下文"伴侣连接"、基本类型 `blob8`）于 2026-11-02 补充（ADR-0086）：只新增类型与上下文，已有消息的字节布局不变，不升版本号。设备状态（`SubscribeStatus` 0x030B、`DeviceStatus` 0x8305、能力位 11）于 2026-11-06 补充（ADR-0098）：只新增消息与能力位，已有消息的字节布局不变，不升版本号。手柄直通（`UhidCreate` 末尾的 `bus`、`UhidFeature` 0x0113、`UhidStatus` 0x8111、能力位 12）于 2026-11-06 补充（ADR-0103）：仍在发布前、尚无已部署实现，客户端与服务端随程序一起发布，不升版本号。伴侣截图（`ScreenshotRequest` 0x0607、`ScreenshotChunk` 0x8604、`ScreenshotFailed` 0x8605，11.8 节）于 2026-11-06 补充（ADR-0105 第 5 节）：只新增伴侣分区的消息，已有消息的字节布局不变，不升版本号。伴侣连接的版本 2（`CompanionSettings` 0x0608、`CompanionSettingChange` 0x8606、11.2 节的版本协商与 11.9 节的设置同步）于 2026-11-11 补充（ADR-0112 第 5.2 节）：只新增伴侣分区的消息，已有消息的字节布局不变；升的是伴侣连接自己的版本（`CompanionHello.version`），主协议版本不变，电脑对只会版本 1 的伴侣照旧说版本 1。屏幕开关翻转（`ToggleScreen` 0x030C、能力位 3）于 2026-11-28 补充：只新增一条无负载消息，已有消息的字节布局不变，不升版本号。
+> 状态：**v1 已定稿**（2026-10-01 用户批准，ADR-0025）。同日在发布前修订（尚无任何已部署实现，不升版本号）：触控帧与安全区（ADR-0030）、会话续连 / 可丢弃帧 / 统一时钟（ADR-0035）、服务端就绪信号（ADR-0037 R1）。接收端反馈消息 `ReceiverReport` 于 2026-10-03 补充（ADR-0051，用户确认）；WiFi 直连传输（第 10 章）在 M5 补充。`ForegroundAppChanged` 末尾的 `flags`（位 0 = 游戏）于 2026-10-30 补充（ADR-0072 第 1 节，起点面板据此判断前台是不是游戏；仍在发布前、尚无已部署实现，不升版本号）。伴侣 App 连接（第 11 章：分区 `0x06`、帧上下文"伴侣连接"、基本类型 `blob8`）于 2026-11-02 补充（ADR-0086）：只新增类型与上下文，已有消息的字节布局不变，不升版本号。设备状态（`SubscribeStatus` 0x030B、`DeviceStatus` 0x8305、能力位 11）于 2026-11-06 补充（ADR-0098）：只新增消息与能力位，已有消息的字节布局不变，不升版本号。手柄直通（`UhidCreate` 末尾的 `bus`、`UhidFeature` 0x0113、`UhidStatus` 0x8111、能力位 12）于 2026-11-06 补充（ADR-0103）：仍在发布前、尚无已部署实现，客户端与服务端随程序一起发布，不升版本号。伴侣截图（`ScreenshotRequest` 0x0607、`ScreenshotChunk` 0x8604、`ScreenshotFailed` 0x8605，11.8 节）于 2026-11-06 补充（ADR-0105 第 5 节）：只新增伴侣分区的消息，已有消息的字节布局不变，不升版本号。伴侣连接的版本 2（`CompanionSettings` 0x0608、`CompanionSettingChange` 0x8606、11.2 节的版本协商与 11.9 节的设置同步）于 2026-11-11 补充（ADR-0112 第 5.2 节）：只新增伴侣分区的消息，已有消息的字节布局不变；升的是伴侣连接自己的版本（`CompanionHello.version`），主协议版本不变，电脑对只会版本 1 的伴侣照旧说版本 1。屏幕开关翻转（`ToggleScreen` 0x030C、能力位 3）于 2026-11-28 补充：只新增一条无负载消息，已有消息的字节布局不变，不升版本号。剪贴板里的文件（`ClipboardFile` 0x8306）与伴侣的剪贴板历史（`ClipboardHistory` 0x060A、`ClipboardHistoryAction` 0x8607，11.10 节）于 2026-12-10 补充：只新增消息，已有消息的字节布局不变，不升版本号；伴侣连接自己的版本升到 3（11.2 节），伴侣连接的单条消息上限由 16 KiB 提到 64 KiB（3.1 节），因为一次要带上一份历史。
 > 本文件是客户端（C++，`src/protocol`）、服务端与伴侣 App（Java，`android/protocol`）的唯一事实来源。
 > 改动流程：先改本文件 → 再改 `vectors/` → 两侧实现 → 两侧测试全绿，才可提交。任何字节布局变化都必须提升协议版本。
 
@@ -81,7 +81,7 @@ adb 隧道传输（v1）：服务端在抽象 socket 上监听，客户端经 `a
 | 2 | length | u32 | 负载字节数 |
 | 6 | payload | bytes[length] | |
 
-负载上限：握手阶段 16 KiB；control 通道 256 KiB；bulk 通道 64 MiB；伴侣连接 16 KiB。超限即 `FrameTooLarge`，关闭连接。
+负载上限：握手阶段 16 KiB；control 通道 256 KiB；bulk 通道 64 MiB；伴侣连接 64 KiB。超限即 `FrameTooLarge`，关闭连接。
 
 各上下文允许的消息类型：
 
@@ -247,6 +247,7 @@ adb 隧道传输（v1）：服务端在抽象 socket 上监听，客户端经 `a
 | 0x8111 | UhidStatus | `id u16` · `recognized bool` · `vibration bool`（建好设备后报一次，语义见第 7 章） |
 | 0x8301 | ClipboardChanged | `text str32（≤ 262000）` |
 | 0x8302 | ClipboardAck | `sequence u32` |
+| 0x8306 | ClipboardFile | `name str8（≤ 255）` · `mime str8（≤ 128）` · `path str16（≤ 2048）`（剪贴板里是文件而不是文字时，见第 7 章） |
 | 0x8303 | DisplayChanged | `display Display`（4.1 节结构） |
 | 0x8304 | ForegroundAppChanged | `package str8（≤ 255）` · `activity str8（≤ 255）` · `flags u8`（位 0 = `game` 游戏；其余保留） |
 | 0x8305 | DeviceStatus | `batteryPercent u8`（电量百分比 0–100，255 = 未知）· `charging bool`（正在充电）· `temperatureDeciC i16`（电池温度，单位 0.1 °C，-32768 = 未知）· `cpuPermille u16`（CPU 占用，千分之一 0–1000，65535 = 未知）（共 6 字节） |
@@ -281,7 +282,7 @@ adb 隧道传输（v1）：服务端在抽象 socket 上监听，客户端经 `a
   - `UhidStatus`：每次 `UhidCreate` 之后报一次。服务端建好设备后最多看 1.5 秒：手机的输入设备里新出现一台厂商号与产品号都相同的设备（建之前就在的不算）就立即回 `recognized` = 1，`vibration` 为它有没有震动器；1.5 秒内没有出现回 `recognized` = 0、`vibration` = 0。建设备失败（含超出 8 台）时立即回 `recognized` = 0。服务端读不到输入设备列表时按认出处理（`recognized` = 1、`vibration` = 0）。设备在报告之前已被销毁时不报。客户端据此在手机不认这类设备时改建别的（ADR-0103：改成通用手柄）。
   - control 连接断开时，服务端先给每台设备发一份全零的输入报告（全部松开）再销毁全部设备；顶层应用集合是游戏手柄或摇杆（Generic Desktop 的 Game Pad、Joystick）的设备全零不代表松开，只销毁，由手机在设备移除时自己松开。
   - 服务端能打开 `/dev/uhid` 时同时置能力位 2 与 12；客户端只对置位 12 的服务端发 `UhidFeature`。
-- **剪贴板**（能力位 0）：双方各记一份"已共享的文本"，只有内容与之不同时才发送，以免来回回声。服务端在剪贴板变化后发 `ClipboardChanged`；客户端经 `SetClipboard` 写入的内容、连接时剪贴板里已有的内容、文本注入临时借用剪贴板写入的内容都不回传。`SetClipboard` 写入后回 `ClipboardAck`（`sequence` 原样），`paste` = 1 时随后注入粘贴键；写入被拒绝时以 `Notice(ClipboardDenied)` 报告。`GetClipboard` 的 `copyKey` 为复制 / 剪切时先注入该键，结果经 `ClipboardChanged` 报告（与已共享的文本相同则不报告）；为 0 时总是回复，直接报告当前内容，剪贴板里没有文字时报告空文本。超过长度上限的文本在字符边界截断。
+- **剪贴板**（能力位 0）：双方各记一份"已共享的文本"，只有内容与之不同时才发送，以免来回回声。服务端在剪贴板变化后发 `ClipboardChanged`；客户端经 `SetClipboard` 写入的内容、连接时剪贴板里已有的内容、文本注入临时借用剪贴板写入的内容都不回传。`SetClipboard` 写入后回 `ClipboardAck`（`sequence` 原样），`paste` = 1 时随后注入粘贴键；写入被拒绝时以 `Notice(ClipboardDenied)` 报告。`GetClipboard` 的 `copyKey` 为复制 / 剪切时先注入该键，结果经 `ClipboardChanged` 报告（与已共享的文本相同则不报告）；为 0 时总是回复，直接报告当前内容，剪贴板里没有文字时报告空文本。超过长度上限的文本在字符边界截断。剪贴板里是文件而不是文字时（相册的“复制”放入的图片、文件管理器放入的文件），服务端把它的真实路径、文件名与 MIME 类型经 `ClipboardFile` 报一次；文件一直留在剪贴板上就不重复报，剪贴板换回文字时以 `ClipboardChanged` 覆盖它。客户端据此自己取文件（文件名与时间得以保留），不要把这段路径当文字写进本机剪贴板。
 - **滚轮**：`hScroll` / `vScroll` 正值表示向右 / 向上（与 Windows 滚轮和 Android `AXIS_HSCROLL` / `AXIS_VSCROLL` 一致）；`videoSession` 不是当前编码会话时丢弃。
 - **时钟**：`ptsUs`（视频与音频）与 `Pong.serverTimeUs` 均为手机单调时钟（`CLOCK_MONOTONIC`）的微秒值，`ptsUs` 取采集时刻；`clientTimeUs` 为客户端单调时钟，服务端原样回传。客户端据 `Ping` / `Pong` 估计时钟差，计算采集 → 上屏的端到端延迟。
 - **视频会话**：服务端在旋转、尺寸变化、`ConfigureVideo`、虚拟显示调整，以及极窄链路下降级或恢复分辨率与帧率（ADR-0054）时重建编码，并以新的会话号发送会话描述。
@@ -482,9 +483,9 @@ control（通道 0）与 bulk（通道 3）各是一条双向的可靠字节流�
 
 ### 11.2 连接与开局
 
-1. 服务在抽象命名空间 socket `gamescrcpy-companion` 上监听；客户端经 `adb forward tcp:0 localabstract:gamescrcpy-companion` 连接。帧格式同 3.1 节，上下文为"伴侣连接"（负载上限 16 KiB，允许的类型见 3.1 节的表）。没有 `ServerHello`。
+1. 服务在抽象命名空间 socket `gamescrcpy-companion` 上监听；客户端经 `adb forward tcp:0 localabstract:gamescrcpy-companion` 连接。帧格式同 3.1 节，上下文为"伴侣连接"（负载上限 64 KiB，允许的类型见 3.1 节的表）。没有 `ServerHello`。
 2. 客户端连上后先发 `CompanionHello`，`version` 是客户端会说的最高版本（当前为 2）。伴侣 5 秒内没收到它即关闭连接。
-3. `version` 不为 0 且令牌与当前令牌相同（常量时间比较）：伴侣回 `CompanionWelcome`，其中 `version` 取客户端的 `version` 与伴侣自己会说的最高版本（当前为 2）中较小的一个，这就是这条连接用的版本；连接进入工作状态。版本 1 的连接上不出现 0x0608、0x8606，收到即按 `UnexpectedMessage` 处理（伴侣照第 4 步回 `Goodbye`，电脑结束连接）。
+3. `version` 不为 0 且令牌与当前令牌相同（常量时间比较）：伴侣回 `CompanionWelcome`，其中 `version` 取客户端的 `version` 与伴侣自己会说的最高版本（当前为 3）中较小的一个，这就是这条连接用的版本；连接进入工作状态。版本 1 的连接上不出现 0x0608、0x8606（版本 2）与 0x060A、0x8607（版本 3），收到即按 `UnexpectedMessage` 处理（伴侣照第 4 步回 `Goodbye`，电脑结束连接）。
 4. 否则伴侣回 `Goodbye`（0x8402）：令牌不符为 `AuthenticationFailed`；`version` 为 0 时为 `VersionMismatch`，`message` 写明双方版本；开局前收到其他消息为 `UnexpectedMessage`；帧解码失败按第 7 章的对应错误码（`FrameTooLarge`、`UnknownType`、`WrongDirection`、`UnexpectedMessage`，其余为 `MalformedFrame`）。之后照第 7 章"结束"读到对端关闭（最多 5 秒）再关闭。工作状态下的解码失败同样处理。只会版本 1 的伴侣（2.0.0）对 `version` 不是 1 的 `CompanionHello` 也回 `VersionMismatch`。
 5. 伴侣同一时间只服务一条通过认证的连接：新连接认证通过后，伴侣直接关闭旧连接（客户端断线重连时旧连接可能还没被察觉）。
 6. 客户端以高于 1 的版本开局而伴侣回 `VersionMismatch` 时，伴侣只会版本 1：经 adb 的连接关掉这条，在新连接上用同一令牌以版本 1 重新开局；局域网上（11.7 节）电脑记住这台手机（握手里的 `phone`）只会版本 1，伴侣自己重连时以版本 1 开局，记到程序退出。`CompanionWelcome.version` 为 0 或大于客户端发出的版本时，客户端当作开局失败。
@@ -493,7 +494,7 @@ control（通道 0）与 bulk（通道 3）各是一条双向的可靠字节流�
 
 | 类型 | 名称 | 方向 | 负载 |
 |---|---|---|---|
-| 0x0601 | CompanionHello | 电脑 → 伴侣 | `version u16`（客户端会说的最高版本，当前为 2，见 11.2 节）· `token blob8（≤ 16）`（客户端总是发 16 字节；长度不对等同令牌不符） |
+| 0x0601 | CompanionHello | 电脑 → 伴侣 | `version u16`（客户端会说的最高版本，当前为 3，见 11.2 节）· `token blob8（≤ 16）`（客户端总是发 16 字节；长度不对等同令牌不符） |
 | 0x0602 | CursorState | 电脑 → 伴侣 | `x u16` · `y u16` · `flags u8`（位 0 = `visible` 显示；位 1 = `pressed` 按下；其余保留） |
 | 0x8601 | CompanionWelcome | 伴侣 → 电脑 | `version u16` · `overlay u8`（0 = `granted` 已授权，1 = `noPermission` 没有悬浮窗权限）· `width u16` · `height u16` · `rotation u8（0–3）` |
 | 0x8602 | OverlayChanged | 伴侣 → 电脑 | `overlay u8` · `width u16` · `height u16` · `rotation u8（0–3）` |
@@ -507,12 +508,15 @@ control（通道 0）与 bulk（通道 3）各是一条双向的可靠字节流�
 | 0x8605 | ScreenshotFailed | 伴侣 → 电脑 | `requestId u32` · `reason u8`（`ScreenshotProblem`，见下）· `message str16（≤ 1024）`（给日志看的英文说明，可为空） |
 | 0x0608 | CompanionSettings | 电脑 → 伴侣（版本 2） | `computer bytes[16]` · `name str8（≤ 64）` · `link u8`（`ComputerLink`，见下）· `accent u32`（`0x00RRGGBB`，高 8 位保留为 0）· `applied u32` · `cursor bool` · `hints bool` · `hintOpacity u8（10–100）` · `ime bool` · `autoConnect bool`（11.9 节） |
 | 0x8606 | CompanionSettingChange | 伴侣 → 电脑（版本 2） | `change u32`（不为 0）· `item u8`（`CompanionItem`，见下）· `value u8`（开关项为 0 或 1，`hintOpacity` 为 10–100）（11.9 节） |
+| 0x060A | ClipboardHistory | 电脑 → 伴侣（版本 3） | `change u32`（不为 0）· `retention u8（5–50）` · `count u8（0–50）` · `count × ClipboardEntry`；**ClipboardEntry** = `id u32` · `text str16（≤ 4096）`（11.10 节） |
+| 0x8607 | ClipboardHistoryAction | 伴侣 → 电脑（版本 3） | `change u32`（不为 0）· `action u8`（`ClipboardAction`，见下）· `id u32` · `retention u8`（`retention` 动作时为 5–50，其余为 0）· `text str16（≤ 4096）`（11.10 节） |
 
 伴侣连接里另外沿用 `Ping`（0x0401）、`Goodbye`（0x0402）、`Pong`（0x8401）与 `Goodbye`（0x8402）。
 
 - **`ImeAction`**（u8，与 Android `EditorInfo.IME_ACTION_*` 同值）：0 `unspecified`、1 `none`、2 `go`、3 `search`、4 `send`、5 `next`、6 `done`、7 `previous`。
 - **`ScreenshotProblem`**（u8）：0 `refused` 用户在手机上拒绝了录屏授权；1 `unsupported` 手机做不了截图（系统不让这个应用录屏、或没有可截的画面）；2 `busy` 上一张还没截完；3 `error` 其它错误（`message` 写明）。
 - **`KeyHintShape`**（u8，照投屏窗口键位提示的形状，ADR-0077、设计系统 KeyHint）：0 `tap` 圆标、1 `hold` 按住（外圈整圈）、2 `longPress` 长按（外圈进度弧）、3 `turbo` 连发（右上残影）、4 `camera` 视角（准星短线）、5 `aim` 技能施法（外圈虚线）、6 `freeLook` 自由视角（眼形）、7 `swipe` 滑动（向右的虚线箭头）、8 `key` 小方键帽（摇杆环上的方向键、环里的其余键）、9 `ring` 摇杆或方向轮盘的圆环（没有文字）、10 `unbound` 没填键（虚线圈，写组件名）。
+- **`ClipboardAction`**（u8）：0 `paste` 把这一条粘贴到手机上正打字的输入框；1 `edit` 改用 `text` 改写这一条；2 `delete` 删掉这一条；3 `clear` 清空历史；4 `retention` 以后只留 `retention` 条。
 - **`ComputerLink`**（u8）：0 `usb` 经 USB 调试的 adb；1 `wireless` 经无线调试的 adb；2 `lan` 局域网直连（11.7 节）。
 - **`CompanionItem`**（u8，括号里是电脑上这台手机的设置）：0 `cursor` 手机上的光标（`companion.cursor`）；1 `hints` 手机上的键位提示（`companion.hints`）；2 `hintOpacity` 手机上的键位提示淡化后的不透明度，10–100（`companion.hintOpacity`）；3 `ime` 用电脑键盘打字（`companion.ime`）；4 `autoConnect` 自动连接（`companion.autoConnect`）。
 
@@ -608,3 +612,13 @@ control（通道 0）与 bulk（通道 3）各是一条双向的可靠字节流�
 - **没连着时改**：伴侣把改动记下来（重启手机也在）并显示在开关上；连上一台说版本 2 的电脑、收到它的第一份快照后，把与快照不同的项逐项发出，相同的直接作废。发出后连接断了、没等到回执的，下次连上再发。只说版本 1 的电脑收不到这些改动，伴侣继续记着。
 - **伴侣记的**：每台电脑（按 `computer`）的名字、连接方式、强调色、最后一份快照与最后连上的时间。没连着时开关显示最近连过的那台电脑的值，再加上还没发出的改动。
 - **自动连接**（`autoConnect`）：关掉时伴侣不在后台重连局域网上配对过的电脑（11.7 节"重连"：断开后、网络变化时都不再自己去连），只在用户点"现在连接"或扫码时连一次；经 adb 的连接由电脑发起，不受影响。电脑只保存这一项。
+
+### 11.10 剪贴板历史（版本 3）
+
+电脑两侧的剪贴板它都看得见（第 7 章的 `ClipboardChanged` 与 Windows 自己的剪贴板），所以历史由电脑记：最近 `retention` 条文字，最新的在最前面，同样的一条再出现时移到最前面而不重复。默认 20 条，可在伴侣里改成 5～50。伴侣只显示电脑发来的这一份，自己不留。
+
+- **快照**（`ClipboardHistory`）：连接进入工作状态后电脑发一份；之后历史或 `retention` 变了再发完整的一份，与上次发出的完全相同则不发。`change` 在每条连接上从 1 起每条加 1，用来与动作对上。
+  - 每条最多 4096 字节；电脑上更长的那条只把前 4096 字节放进 `count`（在字符边界截断），`paste` 仍粘贴电脑上的完整一条。
+  - 电脑上的剪贴板里是文件（`ClipboardFile`）时不进历史：历史只记文字。
+- **手机上动**（`ClipboardHistoryAction`）：`paste` 要电脑把这一条写进手机的剪贴板并注入粘贴键（与 `SetClipboard` 的 `paste` 相同），`id` 为 0 时用 `text` 本身；`edit` 用 `text` 改写这一条；`delete` 删掉这一条；`clear` 清空；`retention` 改保留条数，同时按新的条数裁掉多余的。`change` 在每条连接上从 1 起每条加 1，电脑按到达顺序处理，处理后发一份新的快照。
+- **说版本 2 或 1 的伴侣**：不发 `ClipboardHistory`，也收不到它的动作；手机上就不显示剪贴板历史。

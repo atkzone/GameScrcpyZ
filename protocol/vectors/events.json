@@ -133,6 +133,30 @@
       "hex": "830200000004ffffffff"
     },
     {
+      "name": "clipboard-file-photo",
+      "message": "ClipboardFile",
+      "channel": "control",
+      "direction": "toClient",
+      "fields": {
+        "name": "IMG_20261210_182233.jpg",
+        "mime": "image/jpeg",
+        "path": "/storage/emulated/0/DCIM/Camera/IMG_20261210_182233.jpg"
+      },
+      "hex": "83060000005c17494d475f32303236313231305f3138323233332e6a70670a696d6167652f6a70656700372f73746f726167652f656d756c617465642f302f4443494d2f43616d6572612f494d475f32303236313231305f3138323233332e6a7067"
+    },
+    {
+      "name": "clipboard-file-cjk-empty-mime",
+      "message": "ClipboardFile",
+      "channel": "control",
+      "direction": "toClient",
+      "fields": {
+        "name": "会议记录.pdf",
+        "mime": "",
+        "path": "/storage/emulated/0/Documents/会议记录.pdf"
+      },
+      "hex": "83060000004210e4bc9ae8aeaee8aeb0e5bd952e70646600002e2f73746f726167652f656d756c617465642f302f446f63756d656e74732fe4bc9ae8aeaee8aeb0e5bd952e706466"
+    },
+    {
       "name": "display-changed-phone",
       "message": "DisplayChanged",
       "channel": "control",

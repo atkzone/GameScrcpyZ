@@ -66,6 +66,7 @@ enum class CompanionEvent : std::uint8_t {
     Screenshot,
     ScreenshotFailed,
     SettingChanged,
+    ClipboardChanged,
     InstallFailed,
     Failed,
     Lost,
@@ -87,6 +88,7 @@ struct CompanionNotice {
     std::shared_ptr<const std::vector<std::uint8_t>> picture;
     std::optional<ShotFailure> shotFailure;
     std::optional<protocol::CompanionSettingChange> change;
+    std::optional<protocol::ClipboardHistoryChange> clipboard;
     std::uint16_t version = 0;
     std::uint16_t width = 0;
     std::uint16_t height = 0;
@@ -143,6 +145,9 @@ public:
     void setKeyHintState(const protocol::KeyHintState& state);
     void requestScreenshot(std::uint32_t requestId, std::uint16_t maxSide, std::uint8_t quality);
     void setSettings(const protocol::CompanionSettings& settings);
+    // The clipboard history the phone shows, sent once per change: the computer keeps the list, the
+    // phone only displays it and says what the user did with it.
+    void setClipboardHistory(const protocol::ClipboardHistory& history);
     void stop();
 
 private:
@@ -196,6 +201,7 @@ private:
     std::optional<protocol::KeyHintLayout> m_hints;
     std::optional<protocol::KeyHintState> m_hintState;
     std::optional<protocol::CompanionSettings> m_settings;
+    std::optional<protocol::ClipboardHistory> m_clipboardHistory;
     std::optional<CompanionNotice> m_readerEnd;
     ShotAssembly m_shots;
     adb::ShellProcess* m_process = nullptr;

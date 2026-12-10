@@ -90,6 +90,7 @@ enum class KeyHintShape : std::uint8_t {
 enum class ScreenshotProblem : std::uint8_t { Refused = 0, Unsupported = 1, Busy = 2, Error = 3 };
 enum class ComputerLink : std::uint8_t { Usb = 0, Wireless = 1, Lan = 2 };
 enum class CompanionItem : std::uint8_t { Cursor = 0, Hints = 1, HintOpacity = 2, Ime = 3, AutoConnect = 4 };
+enum class ClipboardAction : std::uint8_t { Paste = 0, Edit = 1, Delete = 2, Clear = 3, Retention = 4 };
 
 enum class ErrorCode : std::uint16_t {
     None = 0,
@@ -295,6 +296,17 @@ struct EnumTraits<CompanionItem> {
         {CompanionItem::HintOpacity, "hintOpacity"},
         {CompanionItem::Ime, "ime"},
         {CompanionItem::AutoConnect, "autoConnect"},
+    }};
+};
+
+template <>
+struct EnumTraits<ClipboardAction> {
+    static constexpr std::array<EnumEntry<ClipboardAction>, 5> entries{{
+        {ClipboardAction::Paste, "paste"},
+        {ClipboardAction::Edit, "edit"},
+        {ClipboardAction::Delete, "delete"},
+        {ClipboardAction::Clear, "clear"},
+        {ClipboardAction::Retention, "retention"},
     }};
 };
 

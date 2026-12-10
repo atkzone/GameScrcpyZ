@@ -212,6 +212,8 @@ qt_add_qml_module(GameScrcpy
         Commands.h
         ClipboardFiles.cpp
         ClipboardFiles.h
+        ClipboardHistory.cpp
+        ClipboardHistory.h
         CommandState.cpp
         CommandState.h
         CommandTable.cpp
@@ -437,6 +439,8 @@ qt_add_qml_module(GameScrcpy
         RecordingConvert.h
         Recordings.cpp
         Recordings.h
+        RunRecord.cpp
+        RunRecord.h
         ScriptHighlighter.cpp
         ScriptHighlighter.h
         ScriptRuntime.cpp

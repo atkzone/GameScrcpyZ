@@ -104,6 +104,16 @@ void AppCommandHost::pressKey(const QString& serial, int keycode)
     m_devices.pressKey(serial, keycode);
 }
 
+void AppCommandHost::copyOnPhone(const QString& serial)
+{
+    m_devices.copyOnPhone(serial);
+}
+
+void AppCommandHost::pasteOnPhone(const QString& serial)
+{
+    m_devices.pasteOnPhone(serial);
+}
+
 void AppCommandHost::setDiagnostics(const QString& serial, bool shown)
 {
     m_devices.setDiagnostics(serial, shown);

@@ -22,7 +22,7 @@ MAGIC = 0x47534350
 HANDSHAKE_MAX = 16 * 1024
 CONTROL_MAX = 256 * 1024
 BULK_MAX = 64 * 1024 * 1024
-COMPANION_MAX = 16 * 1024
+COMPANION_MAX = 64 * 1024
 VIDEO_MAX = 16 * 1024 * 1024
 AUDIO_MAX = 64 * 1024
 STATUS_PERIOD_MIN = 500
@@ -55,6 +55,7 @@ SHOT_TOTAL_MAX = 4 * 1024 * 1024
 assert (SHOT_CHUNKS_MAX - 1) * SHOT_CHUNK_MAX < SHOT_TOTAL_MAX <= SHOT_CHUNKS_MAX * SHOT_CHUNK_MAX
 COMPUTER_LINK = ["usb", "wireless", "lan"]
 COMPANION_ITEM = ["cursor", "hints", "hintOpacity", "ime", "autoConnect"]
+CLIPBOARD_ACTION = ["paste", "edit", "delete", "clear", "retention"]
 COMPUTER_NAME_MAX = 64
 PHONE_HINT_OPACITY_MIN = 10
 PHONE_HINT_OPACITY_MAX = 100
@@ -631,6 +632,39 @@ def _companion_setting_change(w: Writer, f: dict) -> None:
     w.u8(f["value"])
 
 
+@message("ClipboardFile", 0x8306, "control")
+def _clipboard_file(w: Writer, f: dict) -> None:
+    w.string("u8", f["name"], 255)
+    w.string("u8", f["mime"], 128)
+    w.string("u16", f["path"], 2048)
+
+
+@message("ClipboardHistory", 0x060A, "companion")
+def _clipboard_history(w: Writer, f: dict) -> None:
+    assert f["change"] >= 1 and 5 <= f["retention"] <= 50
+    entries = f["entries"]
+    assert len(entries) <= f["retention"]
+    w.u32(f["change"])
+    w.u8(f["retention"])
+    w.u8(len(entries))
+    for entry in entries:
+        w.u32(entry["id"])
+        w.string("u16", entry["text"], 4096)
+
+
+@message("ClipboardHistoryAction", 0x8607, "companion")
+def _clipboard_history_action(w: Writer, f: dict) -> None:
+    assert f["change"] >= 1
+    retention = f["retention"] if f["action"] == "retention" else 0
+    if f["action"] == "retention":
+        assert 5 <= retention <= 50
+    w.u32(f["change"])
+    w.u8(enum_value(CLIPBOARD_ACTION, f["action"]))
+    w.u32(f["id"])
+    w.u8(retention)
+    w.string("u16", f["text"], 4096)
+
+
 def frame_limit(channel: str) -> int:
     return {"handshake": HANDSHAKE_MAX, "control": CONTROL_MAX, "bulk": BULK_MAX,
             "companion": COMPANION_MAX}[channel]
@@ -948,6 +982,11 @@ def event_vectors() -> list[dict]:
         ok("clipboard-ack-zero", "ClipboardAck", {"sequence": 0}),
         ok("clipboard-ack-one", "ClipboardAck", {"sequence": 1}),
         ok("clipboard-ack-max", "ClipboardAck", {"sequence": 0xFFFFFFFF}),
+        ok("clipboard-file-photo", "ClipboardFile",
+           {"name": "IMG_20261210_182233.jpg", "mime": "image/jpeg",
+            "path": "/storage/emulated/0/DCIM/Camera/IMG_20261210_182233.jpg"}),
+        ok("clipboard-file-cjk-empty-mime", "ClipboardFile",
+           {"name": "会议记录.pdf", "mime": "", "path": "/storage/emulated/0/Documents/会议记录.pdf"}),
         ok("display-changed-phone", "DisplayChanged", {"display": DISPLAY_PHONE}),
         ok("display-changed-rotated", "DisplayChanged", {"display": dict(
             DISPLAY_PHONE, width=2400, height=1080, rotation=1, safeLeft=110, safeTop=0)}),
@@ -1211,6 +1250,28 @@ def companion_vectors() -> list[dict]:
            {"change": 5, "item": "ime", "value": 0}),
         ok("companion-setting-change-auto-connect-max", "CompanionSettingChange",
            {"change": 0xFFFFFFFF, "item": "autoConnect", "value": 1}),
+        ok("clipboard-history-empty", "ClipboardHistory",
+           {"change": 1, "retention": 20, "entries": []}),
+        ok("clipboard-history-three", "ClipboardHistory",
+           {"change": 2, "retention": 20, "entries": [
+               {"id": 3, "text": "最新的一条"},
+               {"id": 1, "text": "https://example.com/a?b=c"},
+               {"id": 2, "text": ""}]}),
+        ok("clipboard-history-least-retention", "ClipboardHistory",
+           {"change": 3, "retention": 5, "entries": [
+               {"id": 9, "text": "x" * 4096}]}),
+        ok("clipboard-history-action-paste", "ClipboardHistoryAction",
+           {"change": 1, "action": "paste", "id": 3, "retention": 0, "text": ""}),
+        ok("clipboard-history-action-paste-text", "ClipboardHistoryAction",
+           {"change": 2, "action": "paste", "id": 0, "retention": 0, "text": "直接粘贴这段"}),
+        ok("clipboard-history-action-edit", "ClipboardHistoryAction",
+           {"change": 3, "action": "edit", "id": 5, "retention": 0, "text": "改写后的内容"}),
+        ok("clipboard-history-action-delete", "ClipboardHistoryAction",
+           {"change": 4, "action": "delete", "id": 0xFFFFFFFF, "retention": 0, "text": ""}),
+        ok("clipboard-history-action-clear", "ClipboardHistoryAction",
+           {"change": 5, "action": "clear", "id": 0, "retention": 0, "text": ""}),
+        ok("clipboard-history-action-retention", "ClipboardHistoryAction",
+           {"change": 6, "action": "retention", "id": 0, "retention": 50, "text": ""}),
     ]
 
 

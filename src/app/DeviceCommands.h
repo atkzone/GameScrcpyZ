@@ -78,6 +78,12 @@ public:
     virtual void setStayLit(const QString& /*serial*/, bool /*on*/) {}
     virtual void setOrientation(const QString& serial, int orientation) = 0;
     virtual void pressKey(const QString& serial, int keycode) = 0;
+    // Copy in the mirror window: the phone presses Ctrl+C itself, so the app in front copies what it
+    // has selected, and the result comes back as the clipboard changing.
+    virtual void copyOnPhone(const QString& /*serial*/) {}
+    // Paste in the mirror window: the newest thing copied goes onto the phone's clipboard and the
+    // phone presses Ctrl+V, so a text box there takes what was copied here.
+    virtual void pasteOnPhone(const QString& /*serial*/) {}
     virtual void setDiagnostics(const QString& serial, bool shown) = 0;
     virtual void setFullScreen(const QString& serial, bool on) = 0;
     virtual void setMini(const QString& serial, bool on) = 0;

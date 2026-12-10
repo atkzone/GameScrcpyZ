@@ -21,6 +21,12 @@ constexpr Binding mouseClick(Qt::MouseButton button)
     return Binding{.kind = BindingKind::Mouse, .button = button, .modifiers = Qt::NoModifier};
 }
 
+// A key and its modifiers, for the two that act on the phone's own selection and text box.
+constexpr Binding keyChord(Qt::KeyboardModifier modifier, Qt::Key key)
+{
+    return Binding{.kind = BindingKind::Key, .keys = QKeyCombination(modifier, key)};
+}
+
 using Predicate = std::function<bool(const DeviceFacts&)>;
 using Action = std::function<void(const DeviceFacts&)>;
 
@@ -249,6 +255,26 @@ void addDeviceCommands(CommandTable& table, DeviceCommandHost& host, const UiReq
          .chord = mouseClick(Qt::ForwardButton),
          .enabled = connected,
          .run = [&host](const DeviceFacts& facts) { host.pressKey(facts.serial, kKeyAppSwitch); }});
+    // Copy and paste belong to whatever is in front on the phone, so they sit beside the three keys
+    // the phone has on its own edge rather than with the files page's own copy and paste.
+    add(table, host,
+        {.id = "device.copy",
+         .title = GS_TRANSLATE_NOOP("Commands", "Copy on the phone"),
+         .keywords = GS_TRANSLATE_NOOP("Commands", "copy clipboard selection"),
+         .icon = "copy",
+         .scope = CommandScope::Mirror,
+         .chord = keyChord(Qt::ControlModifier, Qt::Key_C),
+         .enabled = connected,
+         .run = [&host](const DeviceFacts& facts) { host.copyOnPhone(facts.serial); }});
+    add(table, host,
+        {.id = "device.paste",
+         .title = GS_TRANSLATE_NOOP("Commands", "Paste on the phone"),
+         .keywords = GS_TRANSLATE_NOOP("Commands", "paste clipboard insert"),
+         .icon = "clipboard-paste",
+         .scope = CommandScope::Mirror,
+         .chord = keyChord(Qt::ControlModifier, Qt::Key_V),
+         .enabled = connected,
+         .run = [&host](const DeviceFacts& facts) { host.pasteOnPhone(facts.serial); }});
     const auto panels = [](const DeviceFacts& facts) { return facts.systemPanel; };
     add(table, host,
         {.id = "device.notifications",

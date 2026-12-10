@@ -3,6 +3,7 @@ package com.gamescrcpy.protocol;
 import com.gamescrcpy.protocol.Enums.AudioCodec;
 import com.gamescrcpy.protocol.Enums.AudioStatus;
 import com.gamescrcpy.protocol.Enums.ChannelId;
+import com.gamescrcpy.protocol.Enums.ClipboardAction;
 import com.gamescrcpy.protocol.Enums.CompanionItem;
 import com.gamescrcpy.protocol.Enums.ComputerLink;
 import com.gamescrcpy.protocol.Enums.CopyKey;
@@ -1153,6 +1154,79 @@ public final class Messages {
                     Constants.MAX_PHONE_HINT_OPACITY);
             ime = v.bool("ime", ime);
             autoConnect = v.bool("autoConnect", autoConnect);
+        }
+    }
+
+    public static final class ClipboardFile implements Message {
+        public String name = "";
+        public String mime = "";
+        public String path = "";
+
+        @Override public MessageType type() { return MessageType.CLIPBOARD_FILE; }
+
+        @Override
+        public void visit(FieldVisitor v) {
+            name = v.str8("name", name, 255);
+            mime = v.str8("mime", mime, 128);
+            path = v.str16("path", path, 2048);
+        }
+    }
+
+    public static final class ClipboardEntry implements Struct {
+        public long id;
+        public String text = "";
+
+        @Override
+        public void visit(FieldVisitor v) {
+            id = v.u32("id", id);
+            text = v.str16("text", text, 4096);
+        }
+    }
+
+    public static final class ClipboardHistoryChange implements Message {
+        public long change = 1;
+        public ClipboardAction action = ClipboardAction.PASTE;
+        public long id;
+        public int retention;
+        public String text = "";
+
+        @Override public MessageType type() { return MessageType.CLIPBOARD_HISTORY_ACTION; }
+
+        @Override
+        public void visit(FieldVisitor v) {
+            change = v.u32("change", change);
+            action = v.enumeration("action", action, ClipboardAction.CODEC);
+            id = v.u32("id", id);
+            retention = v.u8("retention", retention);
+            text = v.str16("text", text, 4096);
+        }
+
+        @Override
+        public boolean isValid() {
+            if (change == 0) {
+                return false;
+            }
+            return action != ClipboardAction.RETENTION || (retention >= 5 && retention <= 50);
+        }
+    }
+
+    public static final class ClipboardHistory implements Message {
+        public long change = 1;
+        public int retention = 20;
+        public final StructList<ClipboardEntry> entries = new StructList<>(ClipboardEntry::new);
+
+        @Override public MessageType type() { return MessageType.CLIPBOARD_HISTORY; }
+
+        @Override
+        public void visit(FieldVisitor v) {
+            change = v.u32("change", change);
+            retention = v.u8("retention", retention);
+            v.list8("entries", entries, 0, 50);
+        }
+
+        @Override
+        public boolean isValid() {
+            return change != 0 && retention >= 5 && retention <= 50 && entries.size() <= retention;
         }
     }
 

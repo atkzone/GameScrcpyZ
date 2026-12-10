@@ -83,8 +83,15 @@ public:
     bool requestAppIcon(std::uint32_t requestId, const QString& package, int sizePx);
     bool requestScreenshot(std::uint32_t requestId, std::uint32_t displayId = 0);
     bool startApp(const QString& package, bool forceStop = false);
+    // An app window has to end up showing the app it was opened for. The phone is asked once when the
+    // session starts streaming; when the first report of what is on that display names something else,
+    // this asks again, the second time after stopping the copy the phone kept on its own screen.
+    void ensureAppOnDisplay(const QString& shown);
     bool readPhoneClipboard();
-    bool writePhoneClipboard(const QString& text);
+    bool writePhoneClipboard(const QString& text, bool paste = false);
+    // Copy on the phone: the phone presses the key itself, so whatever app is in front copies what it
+    // has selected, and the answer comes back as the clipboard changing.
+    bool copyOnPhone();
     void pressKey(std::uint32_t keycode);
     void moveMouse(int dx, int dy);
     void setMouseButtons(int buttons);
@@ -132,6 +139,8 @@ signals:
     void audioUnavailable(gs::protocol::AudioStatus status);
     void thumbnailed(const QImage& image);
     void foregroundAppChanged(const QString& package, const QString& activity, bool game);
+    void appLaunchFailed(const QString& package, const QString& shown);
+    void phoneClipboardFile(const QString& name, const QString& mime, const QString& path);
     void latencyTestChanged();
     void bulkChanged(bool ready);
     void appsListed(std::uint32_t requestId, const std::vector<gs::protocol::AppEntry>& apps);
@@ -198,9 +207,13 @@ private:
     protocol::OrientationMode m_orientation = protocol::OrientationMode::Follow;
     bool m_statusReports = false;
     QString m_appPackage;
+    QString m_phoneClipboardFile;
+    bool m_clipboardPasteNext = false;
     QSize m_appDisplaySize;
     int m_appDisplayDensity = 0;
     bool m_launchPending = false;
+    int m_launchTries = 0;
+    bool m_launchSettled = false;
     bool m_bulkReady = false;
     void releaseSession();
 

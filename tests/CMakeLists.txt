@@ -414,6 +414,7 @@ if(GS_BUILD_APP)
             unit/app/CaptureCardsTests.cpp
             unit/app/CaptureFeedTests.cpp
             unit/app/CaptureMatchTests.cpp
+            unit/app/ClipboardHistoryTests.cpp
             unit/app/CommandPaletteTests.cpp
             unit/app/CommandTests.cpp
             unit/app/CompanionInputTests.cpp
@@ -494,6 +495,7 @@ if(GS_BUILD_APP)
             unit/app/RecordingConvertTests.cpp
             unit/app/RecordingsListTests.cpp
             unit/app/RecordingSourceTests.cpp
+            unit/app/RunRecordTests.cpp
             unit/app/ScriptRuntimeTests.cpp
             unit/app/ScriptWorkbenchTests.cpp
             unit/app/SessionMetricsTests.cpp
@@ -568,6 +570,8 @@ if(GS_BUILD_APP)
             "${PROJECT_SOURCE_DIR}/src/app/CaptureMatch.h"
             "${PROJECT_SOURCE_DIR}/src/app/ClipboardFiles.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/ClipboardFiles.h"
+            "${PROJECT_SOURCE_DIR}/src/app/ClipboardHistory.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/ClipboardHistory.h"
             "${PROJECT_SOURCE_DIR}/src/app/CommandMatcher.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/CommandMatcher.h"
             "${PROJECT_SOURCE_DIR}/src/app/CommandModel.cpp"
@@ -773,6 +777,8 @@ if(GS_BUILD_APP)
             "${PROJECT_SOURCE_DIR}/src/app/RecordingConvert.h"
             "${PROJECT_SOURCE_DIR}/src/app/Recordings.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/Recordings.h"
+            "${PROJECT_SOURCE_DIR}/src/app/RunRecord.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/RunRecord.h"
             "${PROJECT_SOURCE_DIR}/src/app/ScriptHighlighter.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/ScriptHighlighter.h"
             "${PROJECT_SOURCE_DIR}/src/app/ScriptRuntime.cpp"

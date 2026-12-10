@@ -209,7 +209,7 @@ class RobustnessTest {
         assertFalse(FrameContext.COMPANION.allows(MessageType.TOUCH_FRAME));
         assertFalse(FrameContext.CONTROL.allows(MessageType.CURSOR_STATE));
         assertTrue(FrameContext.CONTROL.allows(MessageType.PING));
-        assertEquals(16 * 1024, FrameContext.COMPANION.payloadLimit());
+        assertEquals(64 * 1024, FrameContext.COMPANION.payloadLimit());
 
         final Messages.CompanionHello tooLong = new Messages.CompanionHello();
         tooLong.token = new byte[Constants.COMPANION_TOKEN_SIZE + 1];
@@ -287,8 +287,8 @@ class RobustnessTest {
         }
         assertEquals(Direction.TO_SERVER, MessageType.COMPANION_SETTINGS.direction());
         assertEquals(Direction.TO_CLIENT, MessageType.COMPANION_SETTING_CHANGE.direction());
-        assertEquals(2, Constants.COMPANION_VERSION);
-        assertEquals(2, new Messages.CompanionHello().version);
+        assertEquals(3, Constants.COMPANION_VERSION);
+        assertEquals(3, new Messages.CompanionHello().version);
 
         final Messages.CompanionSettings longest = new Messages.CompanionSettings();
         longest.name = "n".repeat(Constants.MAX_COMPUTER_NAME);

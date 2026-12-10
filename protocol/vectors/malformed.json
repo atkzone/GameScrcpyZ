@@ -547,7 +547,7 @@
       "channel": "companion",
       "direction": "toServer",
       "error": "FrameTooLarge",
-      "hex": "060100004001"
+      "hex": "060100010001"
     },
     {
       "name": "commit-text-malformed-utf8",

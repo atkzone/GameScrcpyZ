@@ -119,4 +119,19 @@
     <string name="scan_open_settings">打开设置</string>
     <string name="capture_title">为 GameScrcpy 截图</string>
     <string name="capture_text">电脑要截一张这台手机的屏幕，点这里允许录屏。</string>
+    <string name="action_close">关闭</string>
+    <string name="action_save">保存</string>
+    <string name="clipboard_title">剪切板</string>
+    <string name="clipboard_about">电脑或这台手机最近复制的内容，最新的在最前。列表存在电脑上，这里只是显示。</string>
+    <string name="clipboard_keep">保留条数</string>
+    <string name="clipboard_keep_value">%1$d</string>
+    <string name="clipboard_keep_note">超过这个条数时丢掉最旧的。范围 5 到 50。</string>
+    <string name="clipboard_empty">还没有复制过东西。</string>
+    <string name="clipboard_disconnected">电脑没有连接，暂时不能改动列表。</string>
+    <string name="clipboard_tap_to_paste">点一条就粘贴到正在输入的地方。</string>
+    <string name="clipboard_note">列表存在电脑上，在这里的改动会发回电脑。</string>
+    <string name="clipboard_edit">编辑</string>
+    <string name="clipboard_delete">删除</string>
+    <string name="clipboard_clear">清空</string>
+    <string name="clipboard_open">剪切板</string>
 </resources>

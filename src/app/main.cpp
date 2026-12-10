@@ -46,6 +46,7 @@
 #include "OfflineNetwork.h"
 #include "ProfileLibrary.h"
 #include "QuickTargets.h"
+#include "RunRecord.h"
 #include "TaskLibrary.h"
 #include "QtConversions.h"
 #include "SettingsCatalog.h"
@@ -418,6 +419,16 @@ int main(int argc, char* argv[])
         qWarning("crash reports are off: %s cannot hold them",
                  qUtf8Printable(QString::fromStdWString((data / "crashes").wstring())));
     }
+    // A run that crashed or was killed never marks itself as finished, so its note stays behind for the
+    // next run to report: a start with no end is the one thing the log alone cannot show.
+    gs::app::RunRecord runRecord(data / "logs" / "run.log");
+    if (const std::optional<std::string>& leftover = runRecord.previousUnclean()) {
+        qWarning("the previous run did not close on its own: %s", leftover->c_str());
+        qWarning("look for its report in %s and for a hang in %s",
+                 qUtf8Printable(QString::fromStdWString((data / "crashes").wstring())),
+                 qUtf8Printable(QString::fromStdWString((data / "hangs").wstring())));
+    }
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [&runRecord] { runRecord.close(); });
     // The interface thread beats from a timer; when the beats stop, the log says what was marked as
     // running, and a long enough stop leaves a dump of every thread to look at.
     gs::app::StallWatch stallWatch(data / "hangs", logFile.path());

@@ -14,14 +14,15 @@ inline constexpr std::size_t kMediaHeaderSize = 20;
 inline constexpr std::uint32_t kHandshakePayloadLimit = 16U * 1024U;
 inline constexpr std::uint32_t kControlPayloadLimit = 256U * 1024U;
 inline constexpr std::uint32_t kBulkPayloadLimit = 64U * 1024U * 1024U;
-inline constexpr std::uint32_t kCompanionPayloadLimit = 16U * 1024U;
+inline constexpr std::uint32_t kCompanionPayloadLimit = 64U * 1024U;
 inline constexpr std::uint32_t kVideoPayloadLimit = 16U * 1024U * 1024U;
 inline constexpr std::uint32_t kAudioPayloadLimit = 64U * 1024U;
 
 inline constexpr std::uint8_t kMaxPointerId = 31;
 
-inline constexpr std::uint16_t kCompanionVersion = 2;
+inline constexpr std::uint16_t kCompanionVersion = 3;
 inline constexpr std::uint16_t kCompanionSettingsVersion = 2;
+inline constexpr std::uint16_t kCompanionClipboardVersion = 3;
 inline constexpr std::size_t kCompanionTokenSize = 16;
 inline constexpr std::size_t kCompanionTextLimit = 4096;
 inline constexpr std::size_t kMaxKeyHints = 192;

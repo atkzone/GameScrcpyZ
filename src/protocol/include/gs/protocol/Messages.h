@@ -87,6 +87,9 @@ enum class MessageType : std::uint16_t {
     ScreenshotFailed = 0x8605,
     CompanionSettings = 0x0608,
     CompanionSettingChange = 0x8606,
+    ClipboardFile = 0x8306,
+    ClipboardHistory = 0x060A,
+    ClipboardHistoryAction = 0x8607,
 };
 
 using Nonce = std::array<std::uint8_t, 16>;
@@ -939,6 +942,28 @@ struct ClipboardAck {
     friend bool operator==(const ClipboardAck&, const ClipboardAck&) = default;
 };
 
+// The clipboard of the phone holds a file rather than words: a picture the gallery copied, or a file
+// an app put there. The path is the real one on the phone, so the client can pull the file itself and
+// keep what it is (name, taken date) instead of a screenshot of it.
+struct ClipboardFile {
+    static constexpr MessageType kType = MessageType::ClipboardFile;
+    static constexpr std::string_view kName = "ClipboardFile";
+
+    std::string name;
+    std::string mime;
+    std::string path;
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.str8("name", m.name, 255);
+        v.str8("mime", m.mime, 128);
+        v.str16("path", m.path, 2048);
+    }
+
+    friend bool operator==(const ClipboardFile&, const ClipboardFile&) = default;
+};
+
 struct DisplayChanged {
     static constexpr MessageType kType = MessageType::DisplayChanged;
     static constexpr std::string_view kName = "DisplayChanged";
@@ -1446,6 +1471,82 @@ struct CompanionSettingChange {
     }
 
     friend bool operator==(const CompanionSettingChange&, const CompanionSettingChange&) = default;
+};
+
+// What the user did with the clipboard's history on the phone: paste one of the entries into the box
+// that has the keyboard, change its words, drop it, empty the list, or say how many to keep.
+struct ClipboardHistoryChange {
+    static constexpr MessageType kType = MessageType::ClipboardHistoryAction;
+    static constexpr std::string_view kName = "ClipboardHistoryAction";
+
+    std::uint32_t change = 1;
+    ClipboardAction action = ClipboardAction::Paste;
+    std::uint32_t id = 0;
+    std::uint8_t retention = 0;
+    std::string text;
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.u32("change", m.change);
+        v.enumeration("action", m.action);
+        v.u32("id", m.id);
+        v.u8("retention", m.retention);
+        v.str16("text", m.text, 4096);
+    }
+
+    static bool isValid(const ClipboardHistoryChange& m) noexcept
+    {
+        if (m.change == 0) {
+            return false;
+        }
+        if (m.action == ClipboardAction::Retention) {
+            return m.retention >= 5 && m.retention <= 50;
+        }
+        return true;
+    }
+
+    friend bool operator==(const ClipboardHistoryChange&, const ClipboardHistoryChange&) = default;
+};
+
+struct ClipboardEntry {
+    std::uint32_t id = 0;
+    std::string text;
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.u32("id", m.id);
+        v.str16("text", m.text, 4096);
+    }
+
+    friend bool operator==(const ClipboardEntry&, const ClipboardEntry&) = default;
+};
+
+// The list the phone shows: the last `retention` copies, newest first. The computer keeps it, because
+// it is the only side that sees both clipboards, and sends it whole whenever it changes.
+struct ClipboardHistory {
+    static constexpr MessageType kType = MessageType::ClipboardHistory;
+    static constexpr std::string_view kName = "ClipboardHistory";
+
+    std::uint32_t change = 1;
+    std::uint8_t retention = 20;
+    std::vector<ClipboardEntry> entries;
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.u32("change", m.change);
+        v.u8("retention", m.retention);
+        v.list8("entries", m.entries, 0, 50);
+    }
+
+    static bool isValid(const ClipboardHistory& m) noexcept
+    {
+        return m.change != 0 && m.retention >= 5 && m.retention <= 50 && m.entries.size() <= m.retention;
+    }
+
+    friend bool operator==(const ClipboardHistory&, const ClipboardHistory&) = default;
 };
 
 struct VideoSessionInfo {

@@ -696,9 +696,22 @@ void MirrorWindow::forceHints(const QString& source, const QVariantMap& change)
     }
 }
 
+void MirrorWindow::setClipboardPicture(const QString& localPath)
+{
+    m_clipboardPicture = localPath;
+}
+
 void MirrorWindow::beginPictureDrag()
 {
     if (m_overlay == nullptr || m_video == nullptr) {
+        return;
+    }
+    // What the phone's clipboard holds wins over a picture of the screen: it is the file the user
+    // copied, with its own name, its own size and the date it was taken.
+    if (!m_clipboardPicture.isEmpty() && QFileInfo::exists(m_clipboardPicture)) {
+        qInfo("dragging %s out of %s: the picture the phone's clipboard holds", qUtf8Printable(m_clipboardPicture),
+              qUtf8Printable(m_serial));
+        m_overlay->setProperty("dragPicture", QUrl::fromLocalFile(m_clipboardPicture).toString());
         return;
     }
     // The grab is the whole window, so the title bar and the toolbar are taken off again: what the

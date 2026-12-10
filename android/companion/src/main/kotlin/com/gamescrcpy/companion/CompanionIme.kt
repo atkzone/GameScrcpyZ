@@ -10,7 +10,9 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.widget.LinearLayout
 import android.widget.Space
 import android.widget.TextView
 
@@ -22,7 +24,12 @@ class CompanionIme : InputMethodService(), ImeTarget {
     private val hostWatcher: () -> Unit = { main.post { placeHint() } }
     private val optionsListener = PhoneOptions.Listener { main.post { placeHint() } }
     private var strip: TextView? = null
+    private var panel: ClipboardPanel? = null
+    private var panelHost: LinearLayout? = null
+    private var bar: View? = null
     private var onTop = false
+    private val clipboard = ClipboardList.of()
+    private val clipboardWatcher = ClipboardList.Listener { main.post { panel?.refresh() } }
 
     override fun onCreate() {
         super.onCreate()
@@ -30,6 +37,7 @@ class CompanionIme : InputMethodService(), ImeTarget {
         CompanionState.addListener(stateListener)
         ImeBridge.watchHost(hostWatcher)
         PhoneOptions.of(this).addListener(optionsListener)
+        clipboard.addListener(clipboardWatcher)
         connectionChanged()
     }
 
@@ -38,6 +46,7 @@ class CompanionIme : InputMethodService(), ImeTarget {
         CompanionState.removeListener(stateListener)
         ImeBridge.unwatchHost(hostWatcher)
         PhoneOptions.of(this).removeListener(optionsListener)
+        clipboard.removeListener(clipboardWatcher)
         ImeBridge.detach(this)
         strip = null
         super.onDestroy()
@@ -45,27 +54,48 @@ class CompanionIme : InputMethodService(), ImeTarget {
 
     override fun onCreateInputView(): View {
         onTop = wantsTop()
+        strip = null
+        panel = null
+        panelHost = null
+        bar = null
         if (onTop) {
-            strip = null
             return Space(this)
         }
         val ui = Ui(this, Look.palette(this, null))
         val face = ColorDrawable(ui.palette.bgElevated)
         val edge = ColorDrawable(ui.palette.strokeSubtle)
-        val view = ui.text(Look.LABEL, ui.palette.textPrimary).apply {
-            gravity = Gravity.CENTER
-            minHeight = ui.px(STRIP_HEIGHT_DP)
-            setPaddingRelative(ui.px(Look.SPACE_MD), ui.px(Look.SPACE_XS), ui.px(Look.SPACE_MD), ui.px(Look.SPACE_XS))
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val row = ui.row(Look.SPACE_XS).apply {
+            setPaddingRelative(ui.px(Look.SPACE_MD), ui.px(Look.SPACE_XS), ui.px(Look.SPACE_XS), ui.px(Look.SPACE_XS))
             background = LayerDrawable(arrayOf<Drawable>(face, edge)).apply {
                 setLayerGravity(1, Gravity.TOP or Gravity.FILL_HORIZONTAL)
                 setLayerHeight(1, ui.px(Look.STROKE))
             }
+        }
+        val view = ui.text(Look.LABEL, ui.palette.textPrimary).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = ui.px(STRIP_HEIGHT_DP)
             ui.lead(this, R.drawable.ic_keyboard, ui.palette.accent)
             setOnClickListener { switchToPhoneKeyboard() }
         }
+        row.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // The list of what was copied is one tap away from typing, which is where a paste is wanted.
+        row.addView(ui.button(ButtonKind.GHOST, R.string.clipboard_open, R.drawable.ic_clipboard).apply {
+            setOnClickListener { toggleClipboard() }
+        })
+        root.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT))
+        val host = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(ui.palette.bgElevated)
+        }
+        root.addView(host, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         strip = view
+        bar = row
+        panelHost = host
         refreshStrip()
-        return view
+        return root
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
@@ -113,6 +143,31 @@ class CompanionIme : InputMethodService(), ImeTarget {
         }
     }
 
+    private fun toggleClipboard() {
+        val host = panelHost ?: return
+        if (host.visibility == View.VISIBLE) {
+            hideClipboard()
+            return
+        }
+        val ui = Ui(this, Look.palette(this, null))
+        val made = ClipboardPanel(ui, clipboard, { hideClipboard() }, paste = true)
+        host.removeAllViews()
+        host.addView(made.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ui.px(PANEL_HEIGHT_DP)))
+        host.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ui.px(PANEL_HEIGHT_DP))
+        host.visibility = View.VISIBLE
+        bar?.visibility = View.GONE
+        panel = made
+    }
+
+    private fun hideClipboard() {
+        panelHost?.visibility = View.GONE
+        panelHost?.removeAllViews()
+        bar?.visibility = View.VISIBLE
+        panel = null
+    }
+
     private fun performNow(action: Int) {
         val connection = currentInputConnection ?: return
         when (action) {
@@ -151,5 +206,6 @@ class CompanionIme : InputMethodService(), ImeTarget {
     private companion object {
         const val FALLBACK_MILLIS = 5_000L
         const val STRIP_HEIGHT_DP = 32f
+        const val PANEL_HEIGHT_DP = 220f
     }
 }

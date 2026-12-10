@@ -316,6 +316,22 @@ public final class Enums {
         @Override public String specName() { return name; }
     }
 
+    public enum ClipboardAction implements WireEnum {
+        PASTE(0, "paste"), EDIT(1, "edit"), DELETE(2, "delete"), CLEAR(3, "clear"), RETENTION(4, "retention");
+
+        public static final EnumCodec<ClipboardAction> CODEC = EnumCodec.u8(ClipboardAction.class);
+        private final int value;
+        private final String name;
+
+        ClipboardAction(int value, String name) {
+            this.value = value;
+            this.name = name;
+        }
+
+        @Override public int wireValue() { return value; }
+        @Override public String specName() { return name; }
+    }
+
     public enum ErrorCode implements WireEnum {
         NONE(0, "none"), VERSION_MISMATCH(1, "versionMismatch"),
         AUTHENTICATION_FAILED(2, "authenticationFailed"), UNSUPPORTED_ANDROID(3, "unsupportedAndroid"),

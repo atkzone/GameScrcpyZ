@@ -11,13 +11,14 @@ public final class Constants {
     public static final int HANDSHAKE_PAYLOAD_LIMIT = 16 * 1024;
     public static final int CONTROL_PAYLOAD_LIMIT = 256 * 1024;
     public static final int BULK_PAYLOAD_LIMIT = 64 * 1024 * 1024;
-    public static final int COMPANION_PAYLOAD_LIMIT = 16 * 1024;
+    public static final int COMPANION_PAYLOAD_LIMIT = 64 * 1024;
     public static final int VIDEO_PAYLOAD_LIMIT = 16 * 1024 * 1024;
     public static final int AUDIO_PAYLOAD_LIMIT = 64 * 1024;
 
     public static final int MAX_POINTER_ID = 31;
-    public static final int COMPANION_VERSION = 2;
+    public static final int COMPANION_VERSION = 3;
     public static final int COMPANION_SETTINGS_VERSION = 2;
+    public static final int COMPANION_CLIPBOARD_VERSION = 3;
     public static final int COMPANION_TOKEN_SIZE = 16;
     public static final int COMPANION_TEXT_LIMIT = 4096;
     public static final int MAX_KEY_HINTS = 192;
@@ -33,6 +34,9 @@ public final class Constants {
     public static final int MIN_PHONE_HINT_OPACITY = 10;
     public static final int MAX_PHONE_HINT_OPACITY = 100;
     public static final int DEFAULT_PHONE_HINT_OPACITY = 60;
+    public static final int MIN_CLIPBOARD_RETENTION = 5;
+    public static final int MAX_CLIPBOARD_RETENTION = 50;
+    public static final int DEFAULT_CLIPBOARD_RETENTION = 20;
     public static final long CAPABILITY_MASK = 0x1FFFL;
 
     public static final long CAPABILITY_CLIPBOARD = 1L << 0;

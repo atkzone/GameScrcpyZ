@@ -180,7 +180,7 @@
           "name": "too-long",
           "direction": "toCompanion",
           "counter": 0,
-          "hex": "00004017",
+          "hex": "00010017",
           "error": "OutOfRange"
         }
       ],

@@ -146,14 +146,20 @@ public final class ForegroundApps implements AutoCloseable {
 
     @SuppressWarnings("deprecation")
     private ComponentName topActivity() {
+        final int wanted = display.getAsInt();
+        // Before the session has a video display there is nothing to look at but the phone's own
+        // screen, and reporting that as this session's foreground names whichever app the user
+        // happened to leave there. Saying nothing is the honest answer.
+        if (wanted < 0) {
+            return null;
+        }
         final List<ActivityManager.RunningTaskInfo> running =
                 activities.getRunningTasks(taskDisplay != null ? TASKS_PER_DISPLAY_LOOKUP : 1);
         if (running == null) {
             return null;
         }
-        final int wanted = display.getAsInt();
         for (ActivityManager.RunningTaskInfo task : running) {
-            if (taskDisplay == null || displayOf(task) == wanted) {
+            if (taskDisplay == null ? wanted == 0 : displayOf(task) == wanted) {
                 return task.topActivity;
             }
         }

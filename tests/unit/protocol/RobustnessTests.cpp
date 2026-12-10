@@ -205,7 +205,8 @@ TEST_CASE("the companion context admits its own messages and the keep-alive mess
     CHECK_FALSE(allowed(FrameContext::Companion, MessageType::TouchFrame));
     CHECK_FALSE(allowed(FrameContext::Control, MessageType::CursorState));
     CHECK(allowed(FrameContext::Control, MessageType::Ping));
-    CHECK(payloadLimit(FrameContext::Companion) == 16U * 1024U);
+    CHECK(payloadLimit(FrameContext::Companion) == kCompanionPayloadLimit);
+    CHECK(payloadLimit(FrameContext::Companion) == 64U * 1024U);
 
     const auto tooLong = encodeFrame(CompanionHello{.token = Bytes(kCompanionTokenSize + 1, 0)});
     REQUIRE_FALSE(tooLong.has_value());
@@ -348,9 +349,10 @@ TEST_CASE("ADR-0112: the companion's settings snapshot and setting change stay i
     }
     CHECK(directionOf(static_cast<std::uint16_t>(MessageType::CompanionSettings)) == Direction::ToServer);
     CHECK(directionOf(static_cast<std::uint16_t>(MessageType::CompanionSettingChange)) == Direction::ToClient);
-    CHECK(kCompanionVersion == 2);
+    CHECK(kCompanionVersion == 3);
     CHECK(kCompanionSettingsVersion == 2);
-    CHECK(CompanionHello{}.version == 2);
+    CHECK(kCompanionClipboardVersion == 3);
+    CHECK(CompanionHello{}.version == 3);
 
     const CompanionSettings defaults;
     CHECK(defaults.hintOpacity == kDefaultPhoneHintOpacity);

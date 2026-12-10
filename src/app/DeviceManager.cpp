@@ -69,6 +69,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -536,8 +537,14 @@ DeviceManager::DeviceManager(adb::AdbClient adb, std::filesystem::path adbExecut
     m_usb->start();
     m_transfers = std::make_unique<FileTransfers>(m_adb);
     connect(m_transfers.get(), &FileTransfers::updated, this, &DeviceManager::transferUpdated);
+    connect(m_transfers.get(), &FileTransfers::updated, this, &DeviceManager::clipboardFileArrived);
     connect(m_transfers.get(), &FileTransfers::updated, this, &DeviceManager::dropTransferUpdated);
     connect(this, &DeviceManager::installUpdated, this, &DeviceManager::dropInstallUpdated);
+    m_clipboard = std::make_unique<ClipboardHistory>(dataDirectory() / L"clipboard.json");
+    connect(m_clipboard.get(), &ClipboardHistory::changed, this, &DeviceManager::clipboardListChanged);
+    // Both clipboards end up here: what is copied on this computer is remembered as it happens, and
+    // what was copied on a phone arrives through the session's clipboard sharing.
+    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &DeviceManager::computerClipboardChanged);
     m_bookmarks = std::make_unique<FileBookmarks>(dataDirectory() / L"files.json");
     m_panes = std::make_unique<FilePanes>(*m_bookmarks);
     const auto filesSource = [this](int pane) {
@@ -1913,6 +1920,10 @@ void DeviceManager::connectDevice(const QString& serial)
                 [this, serial](const QString& package, const QString&, bool game) {
                     foregroundApp(serial, package, game);
                 });
+        connect(row.controller, &SessionController::phoneClipboardFile, this,
+                [this, serial](const QString& name, const QString& mime, const QString& path) {
+                    fetchClipboardFile(serial, name, mime, path);
+                });
         connect(row.controller, &SessionController::latencyTestChanged, this, [this, serial] {
             const int at = indexOf(serial);
             if (at < 0) {
@@ -2563,6 +2574,45 @@ QStringList DeviceManager::describe(const Measures& measures)
         lines << tr("Audio: none");
     }
     return lines;
+}
+
+void DeviceManager::copyOnPhone(const QString& serial)
+{
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return;
+    }
+    SessionController* controller = m_rows[static_cast<std::size_t>(index)].controller;
+    if (controller == nullptr || !controller->copyOnPhone()) {
+        qInfo("copy on %s is not possible: the phone is not sharing its clipboard", qUtf8Printable(serial));
+    }
+}
+
+void DeviceManager::pasteOnPhone(const QString& serial)
+{
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return;
+    }
+    Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.controller == nullptr) {
+        return;
+    }
+    // What was copied last wins, and the computer's own clipboard is the fallback: the two are the
+    // same list the user sees on the phone.
+    QString text = m_clipboard != nullptr ? m_clipboard->newest().value_or(QString()) : QString();
+    if (text.isEmpty()) {
+        text = QGuiApplication::clipboard()->text();
+    }
+    if (text.isEmpty()) {
+        if (row.mirror != nullptr) {
+            row.mirror->showToast(tr("There is nothing to paste: copy something first"), QStringLiteral("clipboard"));
+        }
+        return;
+    }
+    if (!row.controller->writePhoneClipboard(text, true)) {
+        qInfo("paste on %s is not possible: the phone is not sharing its clipboard", qUtf8Printable(serial));
+    }
 }
 
 void DeviceManager::pressKey(const QString& serial, int keycode)
@@ -7178,6 +7228,7 @@ void DeviceManager::syncCompanion(Row& row)
         row.companion->setCursor(phoneCursorFor(row.aoaOnly, companion.cursor, row.mirror->phoneCursor()));
         pushPhoneHints(row);
         pushCompanionSettings(row);
+        pushClipboardHistory(row);
         return;
     }
     if (std::ranges::any_of(m_endingCompanions,
@@ -7214,6 +7265,7 @@ void DeviceManager::startCompanionLink(Row& row, quint64 ticket, std::unique_ptr
     }
     pushPhoneHints(row);
     pushCompanionSettings(row);
+    pushClipboardHistory(row);
 }
 
 void DeviceManager::stopCompanion(Row& row)
@@ -7532,6 +7584,11 @@ void DeviceManager::companionNotice(const QString& serial, quint64 ticket, const
     case CompanionEvent::SettingChanged:
         if (notice.change) {
             companionSettingChanged(serial, *notice.change);
+        }
+        return;
+    case CompanionEvent::ClipboardChanged:
+        if (notice.clipboard) {
+            companionClipboardAction(row, *notice.clipboard);
         }
         return;
     case CompanionEvent::ImeRefused:
@@ -8779,6 +8836,34 @@ void DeviceManager::openAppDisplay(const Row& phone, const QString& package, con
     });
     connect(controller, &SessionController::foregroundAppChanged, this,
             [this, key](const QString& foreground, const QString&, bool game) { foregroundApp(key, foreground, game); });
+    connect(controller, &SessionController::appLaunchFailed, this,
+            [this, key](const QString& package, const QString& shown) {
+                const int index = indexOf(key);
+                if (index < 0) {
+                    return;
+                }
+                Row& row = m_rows[static_cast<std::size_t>(index)];
+                if (row.mirror == nullptr) {
+                    return;
+                }
+                // Naming what the display shows is the difference between a window that looks broken
+                // and one that says the app is open somewhere else.
+                const QString text =
+                    shown.isEmpty()
+                        ? tr("%1 did not open in this window. Open it on the phone and try again.").arg(package)
+                        : tr("%1 did not open in this window; the phone shows %2 instead. Open it on the phone and "
+                             "try again.")
+                              .arg(package, shown);
+                row.mirror->showToast(text, QStringLiteral("triangle-alert"));
+            });
+    connect(controller, &SessionController::phoneClipboardFile, this,
+            [this, key](const QString& name, const QString& mime, const QString& path) {
+                const int index = indexOf(key);
+                const QString serial = index >= 0 ? m_rows[static_cast<std::size_t>(index)].host : QString();
+                if (!serial.isEmpty()) {
+                    fetchClipboardFile(serial, name, mime, path);
+                }
+            });
     connect(controller, &SessionController::refused, this,
             [this, key](protocol::ErrorCode code, const QString&) { appDisplayRefused(key, code); });
     connect(controller, &SessionController::latencyTestChanged, this, [this, key] {
@@ -9056,6 +9141,164 @@ void DeviceManager::showDropNotice(const QString& serial, const DropNotice& noti
     }
     if (!notice.toast.isEmpty()) {
         window->showToast(notice.toast, notice.icon);
+    }
+}
+
+std::filesystem::path DeviceManager::clipboardPictureFolder() const
+{
+    return dataDirectory() / L"clipboard-pictures";
+}
+
+void DeviceManager::fetchClipboardFile(const QString& serial, const QString& name, const QString& mime,
+                                       const QString& remotePath)
+{
+    if (m_transfers == nullptr || serial.isEmpty() || remotePath.isEmpty()) {
+        return;
+    }
+    const std::filesystem::path folder = clipboardPictureFolder();
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    if (error) {
+        qWarning("cannot keep the phone's clipboard file: %s", error.message().c_str());
+        return;
+    }
+    // What the user copied leaves this program as the file it was: the name and the date come along,
+    // which a screenshot of the phone's screen can never have.
+    const qint64 id =
+        m_transfers->pull(serial, remotePath, QString::fromStdWString(folder.wstring()), QStringLiteral("clipboard"));
+    if (id <= 0) {
+        qWarning("the phone's clipboard file %s is not being fetched", qUtf8Printable(remotePath));
+        return;
+    }
+    m_clipboardPulls[id] = ClipboardPull{.serial = serial, .name = name};
+    qInfo("fetching %s (%s) from the clipboard of %s", qUtf8Printable(name),
+          mime.isEmpty() ? "no type given" : qUtf8Printable(mime), qUtf8Printable(serial));
+}
+
+void DeviceManager::clipboardFileArrived(const QVariantMap& job)
+{
+    const qint64 id = job.value(QStringLiteral("id")).toLongLong();
+    const auto found = m_clipboardPulls.find(id);
+    if (found == m_clipboardPulls.end()) {
+        return;
+    }
+    const QString state = job.value(QStringLiteral("state")).toString();
+    if (state != QStringLiteral("done") && state != QStringLiteral("failed") &&
+        state != QStringLiteral("cancelled")) {
+        return;
+    }
+    const ClipboardPull pull = found->second;
+    m_clipboardPulls.erase(found);
+    if (state != QStringLiteral("done")) {
+        qWarning("the clipboard's file %s did not arrive: %s", qUtf8Printable(pull.name),
+                 qUtf8Printable(job.value(QStringLiteral("message")).toString()));
+        return;
+    }
+    const QString local = job.value(QStringLiteral("local")).toString();
+    QImage picture(local);
+    if (picture.isNull()) {
+        qInfo("the clipboard of %s holds %s, which is not a picture this program can read", qUtf8Printable(pull.serial),
+              qUtf8Printable(pull.name));
+        return;
+    }
+    // The computer's clipboard takes the picture itself, so a paste here gives what was copied there,
+    // and the window's drag hands out the file with its own name instead of a picture of the screen.
+    QGuiApplication::clipboard()->setImage(picture);
+    const int index = indexOf(pull.serial);
+    const QString key = index >= 0 ? m_rows[static_cast<std::size_t>(index)].serial : QString();
+    for (Row& row : m_rows) {
+        if (row.mirror == nullptr) {
+            continue;
+        }
+        if (row.serial == pull.serial || row.host == pull.serial || (index >= 0 && row.serial == key)) {
+            row.mirror->setClipboardPicture(local);
+            row.mirror->showToast(tr("Copied from the phone: %1. Drag it out or paste it as the picture itself.")
+                                      .arg(pull.name),
+                                  QStringLiteral("clipboard"));
+        }
+    }
+    qInfo("the phone's clipboard file %s is ready as %s", qUtf8Printable(pull.name), qUtf8Printable(local));
+}
+
+void DeviceManager::pushClipboardHistory(Row& row)
+{
+    if (row.companion == nullptr || m_clipboard == nullptr) {
+        return;
+    }
+    protocol::ClipboardHistory history;
+    history.change = m_clipboard->revision();
+    history.retention = static_cast<std::uint8_t>(m_clipboard->retention());
+    for (const ClipboardEntry& entry : m_clipboard->entries()) {
+        // The phone shows the list; the computer keeps the whole text. A paste from the phone asks for
+        // the entry by its number and gets the full words back from here.
+        QByteArray utf8 = entry.text.toUtf8();
+        if (utf8.size() > kClipboardEntryShownBytes) {
+            utf8.truncate(kClipboardEntryShownBytes);
+        }
+        history.entries.push_back(protocol::ClipboardEntry{.id = entry.id, .text = utf8.toStdString()});
+    }
+    if (!protocol::ClipboardHistory::isValid(history)) {
+        qWarning("the clipboard list of %d entries does not fit what the phone accepts", static_cast<int>(history.entries.size()));
+        return;
+    }
+    row.companion->setClipboardHistory(history);
+}
+
+void DeviceManager::clipboardListChanged()
+{
+    for (Row& row : m_rows) {
+        pushClipboardHistory(row);
+    }
+}
+
+void DeviceManager::computerClipboardChanged()
+{
+    if (m_clipboard == nullptr) {
+        return;
+    }
+    // Only words are kept: a copy of a picture is already handled as a file, and the list the phone
+    // shows is a list of things it can paste as text.
+    m_clipboard->remember(QGuiApplication::clipboard()->text());
+}
+
+void DeviceManager::companionClipboardAction(Row& row, const protocol::ClipboardHistoryChange& change)
+{
+    if (m_clipboard == nullptr) {
+        return;
+    }
+    const QString name = row.name();
+    switch (change.action) {
+    case protocol::ClipboardAction::Paste:
+        // An entry is named by its number, so the computer pastes the whole words it kept rather than
+        // the cut-down copy the phone was shown; a phone that has no number sends the words itself.
+        if (const std::optional<QString> text =
+                change.id == 0 ? std::optional<QString>(QString::fromStdString(change.text))
+                               : m_clipboard->textOf(change.id)) {
+            if (row.controller != nullptr && row.controller->writePhoneClipboard(*text, true)) {
+                qInfo("companion on %s: pasted an entry from the clipboard list", qUtf8Printable(name));
+            }
+        } else {
+            qInfo("companion on %s: asked to paste entry %u, which the list no longer has", qUtf8Printable(name),
+                  change.id);
+        }
+        break;
+    case protocol::ClipboardAction::Edit:
+        if (!m_clipboard->edit(change.id, QString::fromStdString(change.text))) {
+            qInfo("companion on %s: entry %u could not be edited", qUtf8Printable(name), change.id);
+        }
+        break;
+    case protocol::ClipboardAction::Delete:
+        m_clipboard->forget(change.id);
+        break;
+    case protocol::ClipboardAction::Clear:
+        m_clipboard->clear();
+        break;
+    case protocol::ClipboardAction::Retention:
+        if (!m_clipboard->setRetention(static_cast<int>(change.retention))) {
+            // Nothing was cut, but the phone still shows its own idea of the number: send the list back.
+            pushClipboardHistory(row);
+        }
+        break;
     }
 }
 

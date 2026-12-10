@@ -5843,6 +5843,22 @@
         <source>save store keymap profile editor</source>
         <translation>保存 存储 键位 方案 编辑器</translation>
     </message>
+    <message>
+        <source>Copy on the phone</source>
+        <translation>在手机上复制</translation>
+    </message>
+    <message>
+        <source>copy clipboard selection</source>
+        <translation>复制 剪切板 选中</translation>
+    </message>
+    <message>
+        <source>Paste on the phone</source>
+        <translation>在手机上粘贴</translation>
+    </message>
+    <message>
+        <source>paste clipboard insert</source>
+        <translation>粘贴 剪切板 插入</translation>
+    </message>
 </context>
 <context>
     <name>CompanionQrBlock</name>
@@ -6295,6 +6311,26 @@
         <translation>指定给手机…</translation>
     </message>
 </context>
+<context>
+    <name>DeviceManager</name>
+    <message>
+        <source>There is nothing to paste: copy something first</source>
+        <translation>没有可粘贴的内容：先复制一些东西</translation>
+    </message>
+    <message>
+        <source>Copied from the phone: %1. Drag it out or paste it as the picture itself.</source>
+        <translation>已从手机复制：%1。可以拖出去，或直接作为图片粘贴。</translation>
+    </message>
+    <message>
+        <source>%1 did not open in this window. Open it on the phone and try again.</source>
+        <translation>%1 没有在这个窗口打开。先在手机上打开它，再试一次。</translation>
+    </message>
+    <message>
+        <source>%1 did not open in this window; the phone shows %2 instead. Open it on the phone and try again.</source>
+        <translation>%1 没有在这个窗口打开，手机上显示的是 %2。先在手机上打开它，再试一次。</translation>
+    </message>
+</context>
+
 <context>
     <name>DevicePanelSheet</name>
     <message>

@@ -27,6 +27,8 @@ public:
     void setStayLit(const QString& serial, bool on) override;
     void setOrientation(const QString& serial, int orientation) override;
     void pressKey(const QString& serial, int keycode) override;
+    void copyOnPhone(const QString& serial) override;
+    void pasteOnPhone(const QString& serial) override;
     void setDiagnostics(const QString& serial, bool shown) override;
     void setFullScreen(const QString& serial, bool on) override;
     void setMini(const QString& serial, bool on) override;

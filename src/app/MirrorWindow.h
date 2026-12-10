@@ -107,6 +107,9 @@ public:
     void setLiveControls(const QList<bool>& live, quintptr profile);
     void setAimingControls(const QList<bool>& aiming, quintptr profile);
     void setForegroundApp(const QString& package);
+    // A picture copied on the phone arrives here as a file: dragging it out hands over that file
+    // rather than a screenshot of the window it happened to be showing.
+    void setClipboardPicture(const QString& localPath);
     void setStartOffer(const QString& package);
     void setNoPicture(QSize canvas, int turn);
     [[nodiscard]] bool noPicture() const noexcept { return m_noPicture; }
@@ -256,6 +259,7 @@ private:
     QString m_profileId;
     QString m_profileName;
     QString m_foregroundApp;
+    QString m_clipboardPicture;
     QString m_startOffer;
     bool m_noPicture = false;
     QSize m_canvas;

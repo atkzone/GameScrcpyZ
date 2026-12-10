@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AppCatalog.h"
+#include "ClipboardHistory.h"
 #include "CompanionInput.h"
 #include "CompanionLan.h"
 #include "CompanionLink.h"
@@ -301,6 +302,9 @@ public:
     Q_INVOKABLE void connectDevice(const QString& serial);
     Q_INVOKABLE void disconnectDevice(const QString& serial);
     Q_INVOKABLE void pressKey(const QString& serial, int keycode);
+    // The mirror window's copy and paste, which act on whatever is in front on the phone.
+    void copyOnPhone(const QString& serial);
+    void pasteOnPhone(const QString& serial);
     Q_INVOKABLE void setMuted(const QString& serial, bool muted);
     Q_INVOKABLE void setVolume(const QString& serial, double volume);
     Q_INVOKABLE void setDiagnostics(const QString& serial, bool shown);
@@ -743,6 +747,18 @@ private:
     [[nodiscard]] QString moduleNotice(const Row& row) const;
     void noteModuleTrouble(const QString& module, const QString& control, int kind);
     void checkBudget(const QString& serial);
+    // The phone's clipboard held a file: fetch it as it is, so a picture copied in the gallery leaves
+    // this program as the picture, with the name and the date it has on the phone.
+    void fetchClipboardFile(const QString& serial, const QString& name, const QString& mime,
+                            const QString& remotePath);
+    void clipboardFileArrived(const QVariantMap& job);
+    [[nodiscard]] std::filesystem::path clipboardPictureFolder() const;
+    // The list the phone shows. The computer keeps it and sends it whole whenever it changes; the
+    // phone only displays it and says what the user did with it.
+    void pushClipboardHistory(Row& row);
+    void clipboardListChanged();
+    void companionClipboardAction(Row& row, const protocol::ClipboardHistoryChange& change);
+    void computerClipboardChanged();
     [[nodiscard]] int indexOf(const QString& serial) const;
     void rowChanged(int index);
     [[nodiscard]] static bool isTwin(const Row& row, const Row& other) noexcept;
@@ -956,6 +972,14 @@ private:
     std::uint32_t m_lastShot = 0;
     std::jthread m_starter;
     std::unique_ptr<FileTransfers> m_transfers;
+    struct ClipboardPull {
+        QString serial;
+        QString name;
+    };
+    std::map<qint64, ClipboardPull> m_clipboardPulls;
+    // What was copied here and on the phones lately, kept on this side because it is the only side
+    // that sees both clipboards.
+    std::unique_ptr<ClipboardHistory> m_clipboard;
     std::unique_ptr<FileBookmarks> m_bookmarks;
     std::unique_ptr<FilePanes> m_panes;
     std::unique_ptr<PhoneFiles> m_files;

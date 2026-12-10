@@ -171,6 +171,7 @@ class CompanionService : Service(), ProjectionHost {
             hints,
             screenshots = capture ?: ScreenshotPort.NONE,
             sync = sync,
+            clipboard = ClipboardList.of(),
         )
         events.owner = created
         created.overlayChanged(overlayInfo)
@@ -200,6 +201,7 @@ class CompanionService : Service(), ProjectionHost {
                 persistent = true,
                 screenshots = capture ?: ScreenshotPort.NONE,
                 sync = sync,
+                clipboard = ClipboardList.of(),
             )
             events.owner = created
             created.overlayChanged(overlayInfo)

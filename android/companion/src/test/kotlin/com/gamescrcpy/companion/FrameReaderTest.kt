@@ -57,7 +57,7 @@ class FrameReaderTest {
         assertDecodeError(DecodeError.UNEXPECTED_TYPE, byteArrayOf(0x01, 0x01, 0, 0, 0, 0))
         assertDecodeError(DecodeError.UNEXPECTED_TYPE, byteArrayOf(0x04, 0x03, 0, 0, 0, 0))
         assertDecodeError(DecodeError.UNKNOWN_TYPE, byteArrayOf(0x06, 0x7F, 0, 0, 0, 0))
-        assertDecodeError(DecodeError.FRAME_TOO_LARGE, byteArrayOf(0x06, 0x01, 0, 0, 0x40, 0x01))
+        assertDecodeError(DecodeError.FRAME_TOO_LARGE, byteArrayOf(0x06, 0x01, 0, 1, 0, 1))
         assertDecodeError(DecodeError.RESERVED_BITS_SET, byteArrayOf(0x06, 0x02, 0, 0, 0, 5, 0, 1, 0, 2, 4))
         assertThrows(EOFException::class.java) { FrameReader(bytes(byteArrayOf(0x06, 0x02, 0, 0))).read() }
         assertThrows(EOFException::class.java) { FrameReader(bytes(byteArrayOf(0x06, 0x02, 0, 0, 0, 5, 0))).read() }

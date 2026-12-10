@@ -558,6 +558,18 @@ void CompanionLink::setSettings(const protocol::CompanionSettings& settings)
     m_wake.notify_all();
 }
 
+void CompanionLink::setClipboardHistory(const protocol::ClipboardHistory& history)
+{
+    {
+        const std::lock_guard lock(m_mutex);
+        if (m_clipboardHistory == history) {
+            return;
+        }
+        m_clipboardHistory = history;
+    }
+    m_wake.notify_all();
+}
+
 void CompanionLink::stop()
 {
     {
@@ -923,7 +935,9 @@ CompanionNotice CompanionLink::talk(CompanionChannel& channel)
     std::optional<protocol::KeyHintLayout> sentHints;
     std::optional<protocol::KeyHintState> sentHintState;
     std::optional<protocol::CompanionSettings> sentSettings;
+    std::optional<protocol::ClipboardHistory> sentHistory;
     const bool syncs = m_version >= protocol::kCompanionSettingsVersion;
+    const bool sharesClipboard = m_version >= protocol::kCompanionClipboardVersion;
     Clock::time_point sentAt{};
     Clock::time_point pingAt = Clock::now() + m_timing.ping;
     std::uint32_t nonce = 0;
@@ -932,6 +946,7 @@ CompanionNotice CompanionLink::talk(CompanionChannel& channel)
         std::optional<protocol::KeyHintLayout> hints;
         std::optional<protocol::KeyHintState> hintState;
         std::optional<protocol::CompanionSettings> settings;
+        std::optional<protocol::ClipboardHistory> history;
         std::deque<std::vector<std::uint8_t>> outbox;
         std::optional<bool> ime;
         std::optional<ShotOutcome> expired;
@@ -963,6 +978,9 @@ CompanionNotice CompanionLink::talk(CompanionChannel& channel)
                 if (syncs && m_settings && m_settings != sentSettings) {
                     settings = m_settings;
                 }
+                if (sharesClipboard && m_clipboardHistory && m_clipboardHistory != sentHistory) {
+                    history = m_clipboardHistory;
+                }
                 outbox.swap(m_outbox);
                 if (!m_lan) {
                     if (m_imeWanted && (!m_imeApplied || m_imeRetry)) {
@@ -975,8 +993,8 @@ CompanionNotice CompanionLink::talk(CompanionChannel& channel)
                 ping = now >= pingAt;
                 permission = std::exchange(m_permissionWanted, false);
                 expired = m_shots.expire(now);
-                if (cursor || hints || hintState || settings || !outbox.empty() || ime || ping || permission ||
-                    expired) {
+                if (cursor || hints || hintState || settings || history || !outbox.empty() || ime || ping ||
+                    permission || expired) {
                     break;
                 }
                 Clock::time_point due = fresh ? std::min(pingAt, cursorAt) : pingAt;
@@ -1009,6 +1027,12 @@ CompanionNotice CompanionLink::talk(CompanionChannel& channel)
                 return noticeOf(CompanionEvent::Lost, "the connection to the companion broke");
             }
             sentSettings = std::move(settings);
+        }
+        if (history) {
+            if (!writeFrame(channel, *history)) {
+                return noticeOf(CompanionEvent::Lost, "the connection to the companion broke");
+            }
+            sentHistory = std::move(history);
         }
         for (const std::vector<std::uint8_t>& frame : outbox) {
             if (!channel.send(frame)) {
@@ -1087,6 +1111,13 @@ void CompanionLink::listen(CompanionChannel& channel)
             change != nullptr && m_version >= protocol::kCompanionSettingsVersion) {
             CompanionNotice changed = noticeOf(CompanionEvent::SettingChanged);
             changed.change = *change;
+            notify(changed);
+            continue;
+        }
+        if (const auto* action = std::get_if<protocol::ClipboardHistoryChange>(&*message);
+            action != nullptr && m_version >= protocol::kCompanionClipboardVersion) {
+            CompanionNotice changed = noticeOf(CompanionEvent::ClipboardChanged);
+            changed.clipboard = *action;
             notify(changed);
             continue;
         }

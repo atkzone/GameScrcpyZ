@@ -225,10 +225,14 @@ public:
                                                   resumed = welcome.resumed, codecs] {
             controller->m_capabilities = capabilities;
             controller->updatePadLink();
-            controller->m_clipboardShared =
-                (capabilities & protocol::Welcome::kClipboard) != 0 && !controller->showsAppDisplay();
+            // An app window shares the clipboard the same way the phone's own screen does: it is one
+            // clipboard on the phone, and a paste there should give what was copied here.
+            controller->m_clipboardShared = (capabilities & protocol::Welcome::kClipboard) != 0;
             controller->m_clipboardAsked = false;
             controller->m_launchPending = controller->m_launchPending || (controller->showsAppDisplay() && !resumed);
+            if (controller->m_launchPending && controller->m_phase == session::SessionPhase::Streaming) {
+                controller->applyLaunch();
+            }
             // A resumed session is the phone coming back to a display it already made, and the app on
             // it may well be gone by now: the record says which of the two paths a window took, so an
             // empty desktop can be told apart from a picture that never arrived.
@@ -262,11 +266,24 @@ public:
             }, Qt::QueuedConnection);
             return;
         }
+        if (const auto* file = std::get_if<protocol::ClipboardFile>(&message)) {
+            QMetaObject::invokeMethod(&m_controller, [controller = &m_controller,
+                                                      name = QString::fromStdString(file->name),
+                                                      mime = QString::fromStdString(file->mime),
+                                                      path = QString::fromStdString(file->path)] {
+                // The path is the phone's, so the window hands it on to be fetched: what the user
+                // copied is a file, not a picture of one.
+                controller->m_phoneClipboardFile = path;
+                emit controller->phoneClipboardFile(name, mime, path);
+            }, Qt::QueuedConnection);
+            return;
+        }
         if (const auto* app = std::get_if<protocol::ForegroundAppChanged>(&message)) {
             QMetaObject::invokeMethod(&m_controller, [controller = &m_controller,
                                                       package = QString::fromStdString(app->package),
                                                       activity = QString::fromStdString(app->activity),
                                                       game = app->game] {
+                controller->ensureAppOnDisplay(package);
                 emit controller->foregroundAppChanged(package, activity, game);
             }, Qt::QueuedConnection);
             return;
@@ -540,9 +557,8 @@ void SessionController::computerClipboardChanged()
 
 void SessionController::deviceClipboardChanged(const QString& text)
 {
-    if (showsAppDisplay()) {
-        return;
-    }
+    // Words took the clipboard over, so the file it held before is no longer what a paste would give.
+    m_phoneClipboardFile.clear();
     m_sharedClipboard = text;
     if (std::exchange(m_clipboardAsked, false)) {
         if (std::exchange(m_clipboardReads, 0) > 0) {
@@ -575,6 +591,7 @@ bool SessionController::shareClipboard(const QString& text)
     m_sharedClipboard = text;
     protocol::SetClipboard set;
     set.sequence = ++m_clipboardSequence;
+    set.paste = m_clipboardPasteNext;
     set.text = utf8.toStdString();
     return m_session->send(set);
 }
@@ -596,9 +613,25 @@ bool SessionController::readPhoneClipboard()
     return true;
 }
 
-bool SessionController::writePhoneClipboard(const QString& text)
+bool SessionController::writePhoneClipboard(const QString& text, bool paste)
 {
-    return clipboardOpen() && shareClipboard(text);
+    if (!clipboardOpen()) {
+        return false;
+    }
+    m_clipboardPasteNext = paste;
+    const bool sent = shareClipboard(text);
+    m_clipboardPasteNext = false;
+    return sent;
+}
+
+bool SessionController::copyOnPhone()
+{
+    if (!clipboardOpen()) {
+        return false;
+    }
+    protocol::GetClipboard get;
+    get.copyKey = protocol::CopyKey::Copy;
+    return m_session->send(get);
 }
 
 void SessionController::endClipboardReads()
@@ -1065,10 +1098,51 @@ void SessionController::applyLaunch()
     if (!m_launchPending || !showsAppDisplay()) {
         return;
     }
-    m_launchPending = false;
-    if (startApp(m_appPackage)) {
-        qInfo("starting %s on an independent display of %s", qUtf8Printable(m_appPackage), qUtf8Printable(m_serial));
+    // The request stays pending until the session can take it: a window that starts streaming before
+    // the welcome has been read would otherwise drop the launch and sit on the phone's desktop.
+    if (!startApp(m_appPackage)) {
+        return;
     }
+    m_launchPending = false;
+    ++m_launchTries;
+    qInfo("starting %s on an independent display of %s (attempt %d)", qUtf8Printable(m_appPackage),
+          qUtf8Printable(m_serial), m_launchTries);
+}
+
+void SessionController::ensureAppOnDisplay(const QString& shown)
+{
+    if (!showsAppDisplay() || m_appPackage.isEmpty()) {
+        return;
+    }
+    if (shown == m_appPackage) {
+        if (!m_launchSettled) {
+            m_launchSettled = true;
+            qInfo("%s is on its display of %s after %d launch request(s)", qUtf8Printable(m_appPackage),
+                  qUtf8Printable(m_serial), m_launchTries);
+        }
+        return;
+    }
+    if (m_launchSettled || m_launchTries >= 2) {
+        if (!m_launchSettled) {
+            // Two requests did not put it there. Saying so turns an empty desktop into a cause the
+            // user can act on instead of a picture that never arrives.
+            qWarning("%s did not open on its own display of %s: the display shows %s", qUtf8Printable(m_appPackage),
+                     qUtf8Printable(m_serial), shown.isEmpty() ? "nothing" : qUtf8Printable(shown));
+            emit appLaunchFailed(m_appPackage, shown);
+        }
+        return;
+    }
+    // A copy of the app is running somewhere else (usually the phone's own screen), so the system
+    // brings that copy forward there and leaves this display on its desktop. Stopping it first is what
+    // makes the app land here.
+    const bool stopFirst = m_launchTries > 0;
+    if (!startApp(m_appPackage, stopFirst)) {
+        return;
+    }
+    ++m_launchTries;
+    qInfo("%s is not on its display of %s (it shows %s): asking again%s", qUtf8Printable(m_appPackage),
+          qUtf8Printable(m_serial), shown.isEmpty() ? "nothing" : qUtf8Printable(shown),
+          stopFirst ? ", stopping it first" : "");
 }
 
 void SessionController::setScreenOff(bool off)

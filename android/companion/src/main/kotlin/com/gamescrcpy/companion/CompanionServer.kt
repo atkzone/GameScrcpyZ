@@ -27,6 +27,7 @@ class CompanionServer(
     private val persistent: Boolean = false,
     private val screenshots: ScreenshotPort = ScreenshotPort.NONE,
     private val sync: SettingsSync? = null,
+    private val clipboard: ClipboardList? = null,
 ) : AutoCloseable {
 
     data class Timing(
@@ -63,6 +64,9 @@ class CompanionServer(
 
         @Volatile
         var session: SettingsSync.Link? = null
+
+        @Volatile
+        var clipboardPost: ((Messages.ClipboardHistoryChange) -> Unit)? = null
 
         @Volatile
         var shooting = false
@@ -337,6 +341,13 @@ class CompanionServer(
                         sync?.snapshot(session, message)
                     }
                 }
+                is Messages.ClipboardHistory -> {
+                    if (link.version < Constants.COMPANION_CLIPBOARD_VERSION) {
+                        refuse(link, ErrorCode.UNEXPECTED_MESSAGE, "unexpected ClipboardHistory on version ${link.version}")
+                        return
+                    }
+                    clipboard?.snapshot(message)
+                }
                 is Messages.Ping -> link.enqueue(Outgoing.Send(pong(message)))
                 is Messages.Goodbye -> {
                     link.clientGoodbye = true
@@ -363,6 +374,13 @@ class CompanionServer(
             active = link
             link.lastOverlay = overlayInfo
             link.enqueue(Outgoing.Send(welcome(overlayInfo, link.version)))
+            // What the user does with the list on this phone goes back to the computer, which keeps
+            // the list: this side only asks.
+            if (link.version >= Constants.COMPANION_CLIPBOARD_VERSION) {
+                val post: (Messages.ClipboardHistoryChange) -> Unit = { change -> link.enqueue(Outgoing.Send(change)) }
+                link.clipboardPost = post
+                clipboard?.connect((link.connection as? LanConnection)?.pc.orEmpty(), post)
+            }
             val box = ime.box
             link.lastBox = box
             if (box != InputBox.HIDDEN) {
@@ -464,6 +482,10 @@ class CompanionServer(
         link.session?.let { session ->
             link.session = null
             sync?.close(session)
+        }
+        link.clipboardPost?.let { post ->
+            link.clipboardPost = null
+            clipboard?.disconnect(post)
         }
         lock.withLock {
             links.remove(link)

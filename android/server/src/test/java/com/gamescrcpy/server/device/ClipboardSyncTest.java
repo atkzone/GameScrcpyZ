@@ -9,6 +9,7 @@ import com.gamescrcpy.protocol.Enums.CopyKey;
 import com.gamescrcpy.protocol.Message;
 import com.gamescrcpy.protocol.Messages.ClipboardAck;
 import com.gamescrcpy.protocol.Messages.ClipboardChanged;
+import com.gamescrcpy.protocol.Messages.ClipboardFile;
 import com.gamescrcpy.protocol.Messages.GetClipboard;
 import com.gamescrcpy.protocol.Messages.SetClipboard;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +25,7 @@ class ClipboardSyncTest {
         boolean refuseReading;
         boolean refuseWatching;
         Runnable listener;
+        ClipboardSync.Attachment attachment;
 
         @Override public String text() {
             if (refuseReading) {
@@ -33,6 +35,7 @@ class ClipboardSyncTest {
         }
         @Override public void setText(String newText) { text = newText; }
         @Override public boolean holdsTransientText() { return transientText; }
+        @Override public ClipboardSync.Attachment attachment() { return attachment; }
         @Override public void addListener(Runnable changed) {
             if (refuseWatching) {
                 throw new SecurityException("no clipboard listener");
@@ -128,6 +131,39 @@ class ClipboardSyncTest {
         sync.controlConnected();
         sync.connectionLost();
         store.text = "copied while disconnected";
+        store.notifyChanged();
+        assertTrue(peer.sent.isEmpty());
+    }
+
+    @Test
+    void aPictureOnTheClipboardIsReportedAsTheFileItIs() {
+        sync.controlConnected();
+        store.text = null;
+        store.attachment = new ClipboardSync.Attachment("IMG_0042.jpg", "image/jpeg", "/sdcard/DCIM/Camera/IMG_0042.jpg");
+        store.notifyChanged();
+        assertEquals(1, peer.sent.size());
+        final ClipboardFile file = (ClipboardFile) peer.sent.get(0);
+        assertEquals("IMG_0042.jpg", file.name);
+        assertEquals("image/jpeg", file.mime);
+        assertEquals("/sdcard/DCIM/Camera/IMG_0042.jpg", file.path);
+
+        // The same file still on the clipboard is not announced twice.
+        store.notifyChanged();
+        assertEquals(1, peer.sent.size());
+
+        // Words take the clipboard over, so the same picture copied again is news.
+        store.text = "words";
+        store.notifyChanged();
+        store.text = null;
+        store.notifyChanged();
+        assertEquals(3, peer.sent.size());
+    }
+
+    @Test
+    void aFileWithoutAPathIsLeftAlone() {
+        sync.controlConnected();
+        store.text = null;
+        store.attachment = new ClipboardSync.Attachment("unnamed", "application/octet-stream", "");
         store.notifyChanged();
         assertTrue(peer.sent.isEmpty());
     }
