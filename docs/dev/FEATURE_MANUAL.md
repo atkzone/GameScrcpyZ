@@ -225,10 +225,11 @@ struct Binding {
 - 下发路径：`SessionController::setScreenOff` → `sendScreen()` → 协议 `SetDisplayPower{on}`，仅在 `SessionPhase::Streaming` 且握手能力位 3（`Welcome::kDisplayPower`）就绪时发送。
 - 手机端：`android/server/.../ScreenPower.java` 把显示电源关掉，**投屏继续**；会话结束时 `restore()` 自动点亮。
 - 已有先例：任务启动前若 `entry->wake && row.screenOff` 会自动点亮（`DeviceManager.cpp:5435`）。
+- 外部对照与遗留问题：熄屏后厂商 ROM 桌面是否卡死、上游 scrcpy 各版本关屏机制的演进、以及我们自己的实测矩阵，见 [熄屏不卡桌面 · 项目跟踪手册](熄屏不卡桌面项目跟踪.md)。
 
 ### 6.2 自动熄屏
 
-- 设置：`settings.screen.offAfterMirrorStart`（boolean，默认 `false`，`Scope::Device`，挂 Video 页）。新结构 `struct Screen` 由 `Settings::visit` 自动进入设置目录与搜索，无需改 `SettingsCatalog`。
+- 设置：`settings.screen.offAfterMirrorStart`（boolean，**默认 `true`**，`Scope::Device`，挂 Video 页；最初草案是 `false`，后按“投屏后自动熄屏”的产品口径改成默认开，见 `CHANGELOG.md`）。新结构 `struct Screen` 由 `Settings::visit` 自动进入设置目录与搜索，无需改 `SettingsCatalog`。
 - 判据抽成纯函数 `screen::autoOffWanted(streaming, wasStreaming, wasReconnecting, done, enabled)`（`src/app/ScreenPower.h`），**不做定时器、不计时**，只回答这一次状态变化要不要熄屏。
 - 触发点：`DeviceManager::sessionChanged` 里 `streaming && !wasStreaming && row.controller != nullptr` 的分支内调用；`Row::autoOffDone` 防重复，会话落到 `!active`（Stopped/Failed）时连同 `unlockHintShown` 一起清零，因此**新连接可以再触发，重连不会**。
 - 只记 `qInfo`，不弹窗：部分机型没有能力位 3，此时 `SessionController::sendScreen()` 自己就不发，用户无从修复。
