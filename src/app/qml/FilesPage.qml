@@ -82,6 +82,9 @@ Item {
     // Set when a drag left the window: the copies made for it are ready and the chip that carries
     // them out is worth showing. An Alt press only prepares them, so it leaves this false.
     property bool dragOutWanted: false
+    // A row drag of its own is in flight. The chip is for the second, deliberate way out, so it stays
+    // out of the way while a row already carries the files.
+    property bool dragFromRow: false
     // Clicking the current folder in the path bar turns it into a field the person can type a path
     // into. Enter jumps there; Escape goes back to the breadcrumbs; clicking away from the field
     // (losing focus) jumps there too, but only when the path was actually changed.
@@ -188,6 +191,71 @@ Item {
     function openRow(row: int) {
         page.lastRow = -1
         page.files.enter(row)
+    }
+
+    // Whether the copies prepared for dragging out belong to the files selected right now. The copies
+    // outlive a selection change, and a drag must never hand Explorer what was asked for last time.
+    // The comparison itself lives in the model, so the drag and the copy list cannot drift apart.
+    function copiesOfSelection() {
+        return page.files.dragMatchesSelection()
+    }
+
+    // Whether a drag that starts right now could hand Explorer the files. The copies are made before
+    // the drag starts: a drag without them carries only the paths on the phone, which no window
+    // outside this program understands. Asking first is what makes dragging out a rule instead of a
+    // race -- the answer used to depend on whether the copies happened to be ready in time.
+    function dragCarries() {
+        return page.files.dragPhase === 2 && page.copiesOfSelection()
+    }
+
+    function dragPreparing() {
+        return page.files.dragPhase === 1 && page.copiesOfSelection()
+    }
+
+    // A drag that has nothing to carry out is started anyway, but only after the copies are asked
+    // for: the row then waits for them and begins the drag when they are done, with the button still
+    // down. Started before them, the drag would carry the phone's paths alone and Explorer would take
+    // nothing -- which is the half of the time this replaces.
+    // The one place a row's drag starts from, so the two ways in cannot disagree: the panes are told
+    // what is being carried before the flag turns carrying true and the drag itself begins.
+    function beginRowDrag(row) {
+        FilePanes.beginCarryPaths(page.pane, page.files.selectedPaths())
+        page.dragFromRow = true
+        row.carrying = true
+    }
+
+    // A drag that waited for its copies begins the moment they are there, and only while the button
+    // is still down: let go first and the chip stays, which is the deliberate second way out. Two
+    // callers, because neither alone is enough -- the model's signal catches a button held still,
+    // and a mouse move is the place where starting a drag is known to work.
+    function beginWaitingDrag(row, pressed) {
+        if (!row.waiting || !pressed || !page.dragCarries())
+            return false
+        row.waiting = false
+        page.beginRowDrag(row)
+        return true
+    }
+
+    function startRowDrag(row) {
+        if (page.dragCarries()) {
+            // Told before the drag starts, which happens the moment carrying turns true: the drop
+            // reads this to know what is being carried and where from.
+            page.beginRowDrag(row)
+            return
+        }
+        if (!page.dragPreparing()) {
+            const problem = page.files.prepareDrag()
+            if (problem !== "") {
+                dragNotice.actionText = page.files.selectedCount > 0 && page.files.online
+                        ? qsTr("Download to…") : ""
+                dragNotice.show(problem, "warn")
+                return
+            }
+        }
+        // The copies are on their way: the chip shows how far along they are, and the row starts the
+        // drag itself the moment they are ready (if the button is still down).
+        row.waiting = true
+        page.dragOutWanted = true
     }
 
     function dragOut(row: int) {
@@ -1248,6 +1316,11 @@ Item {
             // row or on the other pane can act at once, without the download the export path needs.
             // The copies for dragging out are only prepared when the drag ends outside the window.
             property bool carrying: false
+            // A drag that starts before the copies are ready cannot hand anything to Explorer, so it
+            // waits for them instead: the button stays down, the chip says what is being prepared, and
+            // the drag begins the moment there is something to carry.
+            property bool waiting: false
+            property point anchor
 
             // Assigned rather than bound: Drag.active is written by the drag itself as well, and a
             // binding on it makes the two chase each other ("binding loop detected for property
@@ -1257,7 +1330,7 @@ Item {
             // Both, so a drop that tidies up inside one pane can show the move cursor while a drop
             // on the other pane shows the copy one.
             Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
-            Drag.hotSpot: Qt.point(rowMouse.origin.x, rowMouse.origin.y)
+            Drag.hotSpot: row.anchor
             // Two formats, because two kinds of window read this drag. The paths are what another
             // pane of this window acts on, without a download. The other copies are what Explorer
             // takes, and they are only there once the copies made for dragging out are ready: an
@@ -1267,23 +1340,41 @@ Item {
                 const data = { "application/x-gamescrcpy-paths": selected.join("\n") }
                 // The copies must be of exactly this selection: one that changed after they were
                 // made would hand Explorer the files the user asked for last time.
-                const paths = page.files.dragPaths
-                const same = selected.length === paths.length && selected.every((p, i) => p === paths[i])
-                if (page.files.dragUrls.length > 0 && same)
+                if (page.files.dragUrls.length > 0 && page.files.dragMatchesSelection())
                     data["text/uri-list"] = page.files.dragUrls
                 return data
+            }
+            // The copies arriving is what lets a waiting drag begin. Only while the button is still
+            // down: letting go first leaves the chip in place, which is the deliberate second way out.
+            Connections {
+                target: page.files
+
+                function onDragChanged() {
+                    if (!row.waiting)
+                        return
+                    if (page.files.dragPhase === 0) {
+                        // Nothing came of the copies: the notice told the user why already.
+                        row.waiting = false
+                        return
+                    }
+                    page.beginWaitingDrag(row, rowMouse.pressed)
+                }
             }
             Drag.onDragFinished: dropAction => {
                 const wasCarrying = row.carrying
                 row.carrying = false
+                page.dragFromRow = false
                 FilePanes.setDragModifiers(Qt.NoModifier)
                 if (!wasCarrying)
                     return
                 FilePanes.endCarry()
                 // Nothing wanted it, so it was let go outside this window: make the copies a drag
                 // out needs, and the chip appears for that second, deliberate drag.
-                if (dropAction === Qt.IgnoreAction)
+                if (dropAction === Qt.IgnoreAction) {
                     page.dragOut(row.index)
+                } else {
+                    page.dragOutWanted = false
+                }
             }
 
             Rectangle {
@@ -1373,6 +1464,7 @@ Item {
                 cursorShape: rowMouse.dragging && rowMouse.pressed ? Qt.DragCopyCursor : Qt.ArrowCursor
                 onPressed: mouse => {
                     rowMouse.origin = Qt.point(mouse.x, mouse.y)
+                    row.anchor = rowMouse.origin
                     rowMouse.dragging = false
                     list.forceActiveFocus()
                     // Alt is the drag-out chord: asking for the local copies here, the moment the
@@ -1381,8 +1473,17 @@ Item {
                     if (mouse.modifiers & Qt.AltModifier)
                         page.armDragOut()
                 }
+                onReleased: if (!row.carrying)
+                               row.waiting = false
+                onCanceled: row.waiting = false
                 onPositionChanged: mouse => {
-                    if (!(rowMouse.pressedButtons & Qt.LeftButton) || rowMouse.dragging)
+                    if (!(rowMouse.pressedButtons & Qt.LeftButton))
+                        return
+                    // A drag that is waiting for its copies starts here too: a mouse move is the
+                    // reliable place to start one, while the model's signal covers a button held still.
+                    if (page.beginWaitingDrag(row, rowMouse.pressed))
+                        return
+                    if (rowMouse.dragging)
                         return
                     if (Math.abs(mouse.x - rowMouse.origin.x) + Math.abs(mouse.y - rowMouse.origin.y)
                             < Application.styleHints.startDragDistance)
@@ -1395,10 +1496,8 @@ Item {
                     // whole selection with it.
                     if (!row.selected)
                         page.files.select(row.index, Qt.NoModifier)
-                    // Told before the drag starts, which happens the moment carrying turns true: the
-                    // drop reads this to know what is being carried and where from.
-                    FilePanes.beginCarryPaths(page.pane, page.files.selectedPaths())
-                    row.carrying = true
+                    row.anchor = Qt.point(mouse.x, mouse.y)
+                    page.startRowDrag(row)
                 }
                 onClicked: mouse => {
                     if (rowMouse.dragging)
@@ -1565,7 +1664,7 @@ Item {
         anchors.horizontalCenter: list.horizontalCenter
         anchors.bottom: list.bottom
         anchors.bottomMargin: Theme.space.md
-        visible: page.dragOutWanted && page.files.dragPhase !== 0
+        visible: page.dragOutWanted && page.files.dragPhase !== 0 && !page.dragFromRow
         width: chipRow.implicitWidth + Theme.space.md + Theme.space.xs
         height: Theme.size.control + Theme.space.xs
         radius: height / 2

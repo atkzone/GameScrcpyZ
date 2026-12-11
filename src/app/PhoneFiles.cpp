@@ -1283,9 +1283,22 @@ QString PhoneFiles::prepareDrag()
     return {};
 }
 
-void PhoneFiles::cancelDrag()
+bool PhoneFiles::dragMatchesSelection() const
 {
-    if (m_dragPhase == kDragIdle && m_dragOrder.empty()) {
+    const std::vector<PhoneEntry> chosen = m_model.selected();
+    if (chosen.empty() || chosen.size() != static_cast<std::size_t>(m_dragPaths.size())) {
+        return false;
+    }
+    for (std::size_t at = 0; at < chosen.size(); ++at) {
+        if (m_dragPaths[static_cast<qsizetype>(at)] != remoteChild(m_folder, chosen[at].name)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void PhoneFiles::cancelDrag()
+{    if (m_dragPhase == kDragIdle && m_dragOrder.empty()) {
         return;
     }
     const std::vector<qint64> jobs = m_dragOrder;

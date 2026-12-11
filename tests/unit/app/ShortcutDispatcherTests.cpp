@@ -89,6 +89,8 @@ public:
     void setKeyHints(const QString&, bool) override {}
     void stepProfile(const QString&, int) override {}
     void endWireless(const QString&) override {}
+    void copyOnPhone(const QString& serial) override { calls.append(QStringLiteral("copy %1").arg(serial)); }
+    void pasteOnPhone(const QString& serial) override { calls.append(QStringLiteral("paste %1").arg(serial)); }
 };
 
 constexpr char kWindow[] = R"(
@@ -272,6 +274,34 @@ TEST_CASE("a text box keeps the keys it types, characters typed with AltGr inclu
 
     fixture.press(Qt::Key_Q, Qt::ControlModifier | Qt::AltModifier);
     CHECK(fixture.requests == QStringList{QStringLiteral("hub.devices")});
+}
+
+TEST_CASE("Ctrl+C and Ctrl+V reach the phone while a mirror window is being typed in (ADR-0070)")
+{
+    Fixture fixture;
+    DeviceFacts phone;
+    phone.serial = QStringLiteral("A");
+    phone.connected = true;
+    fixture.host.list.push_back(phone);
+    fixture.mirror = QStringLiteral("A");
+
+    QQuickItem* field = fixture.item("field");
+    REQUIRE(field != nullptr);
+    field->forceActiveFocus();
+    REQUIRE(field->hasActiveFocus());
+
+    // Words still become words, and nothing is sent anywhere for them.
+    fixture.press(Qt::Key_D, Qt::NoModifier, QStringLiteral("d"));
+    CHECK(field->property("text").toString() == QStringLiteral("d"));
+    CHECK(fixture.host.calls.isEmpty());
+
+    // Copy and paste are about the box that is being typed in, which is on the phone: the keys never
+    // become a bare C or V pressed with Ctrl, which the companion's input method cannot act on.
+    fixture.press(Qt::Key_V, Qt::ControlModifier);
+    fixture.press(Qt::Key_C, Qt::ControlModifier);
+    CHECK(fixture.host.calls == QStringList{QStringLiteral("paste A"), QStringLiteral("copy A")});
+    CHECK(fixture.log().isEmpty());
+    CHECK(field->property("text").toString() == QStringLiteral("d"));
 }
 
 TEST_CASE("an open list, a modal popup or focus inside a popup holds shortcuts back; a passing toast does not")

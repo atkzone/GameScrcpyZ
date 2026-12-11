@@ -560,10 +560,15 @@ TEST_CASE("phone files: dragging out downloads to a temporary folder first, up t
 
     files.select(rowOf(files.model(), QStringLiteral("one.txt")), 0);
     files.select(rowOf(files.model(), QStringLiteral("two.txt")), Qt::ControlModifier);
+    // Nothing is ready yet, and a drag asks this before it starts: no copies of this selection, no
+    // drag out.
+    CHECK_FALSE(files.dragMatchesSelection());
     REQUIRE(files.prepareDrag().isEmpty());
     CHECK(files.dragPhase() == PhoneFiles::kDragPreparing);
     CHECK(files.dragCount() == 2);
+    CHECK(files.dragMatchesSelection());
     REQUIRE(waitUntil([&] { return files.dragPhase() == PhoneFiles::kDragReady; }));
+    CHECK(files.dragMatchesSelection());
     const QStringList urls = files.dragUrls();
     REQUIRE(urls.size() == 2);
     const QString first = QUrl(urls[0]).toLocalFile();
@@ -572,6 +577,12 @@ TEST_CASE("phone files: dragging out downloads to a temporary folder first, up t
     CHECK(readFile(first) == "first");
     CHECK(readFile(QUrl(urls[1]).toLocalFile()) == "second");
     CHECK(files.transferCount() == 2);
+
+    // The selection moving on leaves the copies where they are: a drag of the new selection must not
+    // take the old files with it.
+    files.select(rowOf(files.model(), QStringLiteral("one.txt")), 0);
+    CHECK_FALSE(files.dragMatchesSelection());
+    files.select(rowOf(files.model(), QStringLiteral("two.txt")), Qt::ControlModifier);
 
     files.finishDrag();
     CHECK(files.dragPhase() == PhoneFiles::kDragIdle);

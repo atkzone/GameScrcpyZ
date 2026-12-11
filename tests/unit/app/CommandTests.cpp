@@ -23,6 +23,7 @@
 #include <optional>
 #include <vector>
 
+using gs::app::BindingKind;
 using gs::app::Command;
 using gs::app::Commands;
 using gs::app::CommandScope;
@@ -495,14 +496,28 @@ TEST_CASE("the next and previous profile belong to the mirror window, have no de
     CHECK(host.calls == QStringList{QStringLiteral("profile A 1"), QStringLiteral("profile A -1")});
 }
 
-TEST_CASE("while typing into the phone only the command palette, key mapping and the camera lock keep their keys (ADR-0070)")
+TEST_CASE("while typing into the phone only the command palette, key mapping, the camera lock and copy and paste keep "
+          "their keys (ADR-0070)")
 {
     FakeHost host;
     Commands commands(host);
     CHECK(gs::app::passesTyping(u"app.commandPalette"));
     CHECK(gs::app::passesTyping(u"device.keymap"));
     CHECK(gs::app::passesTyping(u"device.cameraLock"));
+    // Ctrl+C and Ctrl+V act on the box that is being typed in, which is on the phone: they are the
+    // two keys a user reaches for while typing, not a shortcut lost to the typing.
+    CHECK(gs::app::passesTyping(u"device.copy"));
+    CHECK(gs::app::passesTyping(u"device.paste"));
     CHECK(commands.table().find(QStringLiteral("app.commandPalette")) != nullptr);
+    // The default itself, not the resolved one: Ctrl+V and Ctrl+C are declared as the default binding
+    // of a command that only lives in the mirror scope, so what the table holds is what has to match.
+    const Command* paste = commands.table().find(QStringLiteral("device.paste"));
+    REQUIRE(paste != nullptr);
+    CHECK(paste->defaultChord.kind == BindingKind::Key);
+    CHECK(paste->defaultChord.keys == QKeyCombination(Qt::ControlModifier, Qt::Key_V));
+    const Command* copy = commands.table().find(QStringLiteral("device.copy"));
+    REQUIRE(copy != nullptr);
+    CHECK(copy->defaultChord.keys == QKeyCombination(Qt::ControlModifier, Qt::Key_C));
     CHECK_FALSE(gs::app::passesTyping(u"device.fullscreen"));
     CHECK_FALSE(gs::app::passesTyping(u"device.back"));
     CHECK_FALSE(gs::app::passesTyping(u""));

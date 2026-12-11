@@ -7,6 +7,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -65,8 +66,12 @@ class CompanionIme : InputMethodService(), ImeTarget {
         val face = ColorDrawable(ui.palette.bgElevated)
         val edge = ColorDrawable(ui.palette.strokeSubtle)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // The right edge carries the phone's own keyboard icon in the navigation bar, so the strip
+        // stops short of it: the clipboard control sits inset from the edge instead of on top of it,
+        // and the inset is the icon's own width rather than a spacing step.
         val row = ui.row(Look.SPACE_XS).apply {
-            setPaddingRelative(ui.px(Look.SPACE_MD), ui.px(Look.SPACE_XS), ui.px(Look.SPACE_XS), ui.px(Look.SPACE_XS))
+            setPaddingRelative(ui.px(Look.SPACE_MD), ui.px(Look.SPACE_XS),
+                ui.px(NAV_KEYBOARD_ICON_DP + Look.SPACE_XS), ui.px(Look.SPACE_XS))
             background = LayerDrawable(arrayOf<Drawable>(face, edge)).apply {
                 setLayerGravity(1, Gravity.TOP or Gravity.FILL_HORIZONTAL)
                 setLayerHeight(1, ui.px(Look.STROKE))
@@ -75,12 +80,17 @@ class CompanionIme : InputMethodService(), ImeTarget {
         val view = ui.text(Look.LABEL, ui.palette.textPrimary).apply {
             gravity = Gravity.CENTER_VERTICAL
             minHeight = ui.px(STRIP_HEIGHT_DP)
+            // One line that ends in an ellipsis: the words never run under the clipboard control.
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             ui.lead(this, R.drawable.ic_keyboard, ui.palette.accent)
             setOnClickListener { switchToPhoneKeyboard() }
         }
         row.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         // The list of what was copied is one tap away from typing, which is where a paste is wanted.
         row.addView(ui.button(ButtonKind.GHOST, R.string.clipboard_open, R.drawable.ic_clipboard).apply {
+            // Narrower than a normal button: this one shares the strip with the sentence beside it.
+            setPaddingRelative(ui.px(Look.SPACE_SM), 0, ui.px(Look.SPACE_SM), 0)
             setOnClickListener { toggleClipboard() }
         })
         root.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -206,6 +216,9 @@ class CompanionIme : InputMethodService(), ImeTarget {
     private companion object {
         const val FALLBACK_MILLIS = 5_000L
         const val STRIP_HEIGHT_DP = 32f
+        // The phone's own keyboard icon in the navigation bar is a 48 dp touch target, and it is drawn
+        // by the system over the right end of this strip: anything within it is covered.
+        const val NAV_KEYBOARD_ICON_DP = 48f
         const val PANEL_HEIGHT_DP = 220f
     }
 }

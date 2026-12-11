@@ -376,6 +376,10 @@ public:
     Q_INVOKABLE int pasteFromSystemClipboard();
     Q_INVOKABLE int downloadSelected(const QUrl& folder);
     Q_INVOKABLE QString prepareDrag();
+    // Whether the copies made for dragging out are of the files selected right now, in the same
+    // order. A drag asks this before it starts: the copies outlive a change of selection, and handing
+    // Explorer what was picked last time is worse than not starting.
+    Q_INVOKABLE bool dragMatchesSelection() const;
     Q_INVOKABLE void cancelDrag();
     Q_INVOKABLE void finishDrag();
     // A drag that ended inside this window: the copies made for dragging out are of no use, so the

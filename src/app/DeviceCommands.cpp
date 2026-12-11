@@ -740,8 +740,13 @@ void addSyncCommands(CommandTable& table, DeviceCommandHost& host, const UiReque
                    QKeyCombination(Qt::Key_Escape), always);
 }
 
+// Commands that still act while the mirror window is being typed in. Copy and paste belong here: the
+// box that is being typed in is on the phone, so Ctrl+C and Ctrl+V are about the phone, not about a
+// field on this window -- and the key would otherwise reach the phone as a bare key press, which the
+// companion's input method has nothing to do with.
 bool passesTyping(QStringView command) noexcept
 {
-    return command == u"app.commandPalette" || command == u"device.keymap" || command == u"device.cameraLock";
+    return command == u"app.commandPalette" || command == u"device.keymap" || command == u"device.cameraLock" ||
+           command == u"device.copy" || command == u"device.paste";
 }
 }

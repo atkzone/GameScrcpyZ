@@ -759,6 +759,10 @@ private:
     void clipboardListChanged();
     void companionClipboardAction(Row& row, const protocol::ClipboardHistoryChange& change);
     void computerClipboardChanged();
+    // Whether words typed on this computer reach the phone through the companion's input method
+    // rather than through the phone's own. Everything that hands words over asks this one question:
+    // committing text, and a paste that must not go through the phone's clipboard.
+    [[nodiscard]] static bool typesThroughCompanion(const Row& row) noexcept;
     [[nodiscard]] int indexOf(const QString& serial) const;
     void rowChanged(int index);
     [[nodiscard]] static bool isTwin(const Row& row, const Row& other) noexcept;

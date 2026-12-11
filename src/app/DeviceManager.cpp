@@ -542,6 +542,9 @@ DeviceManager::DeviceManager(adb::AdbClient adb, std::filesystem::path adbExecut
     connect(this, &DeviceManager::installUpdated, this, &DeviceManager::dropInstallUpdated);
     m_clipboard = std::make_unique<ClipboardHistory>(dataDirectory() / L"clipboard.json");
     connect(m_clipboard.get(), &ClipboardHistory::changed, this, &DeviceManager::clipboardListChanged);
+    // What is on the clipboard at this moment is the newest copy there is: a program started after a
+    // copy would otherwise begin with a list that looks broken until the next one.
+    static_cast<void>(m_clipboard->remember(QGuiApplication::clipboard()->text()));
     // Both clipboards end up here: what is copied on this computer is remembered as it happens, and
     // what was copied on a phone arrives through the session's clipboard sharing.
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &DeviceManager::computerClipboardChanged);
@@ -2598,16 +2601,25 @@ void DeviceManager::pasteOnPhone(const QString& serial)
     if (row.controller == nullptr) {
         return;
     }
-    // What was copied last wins, and the computer's own clipboard is the fallback: the two are the
-    // same list the user sees on the phone.
-    QString text = m_clipboard != nullptr ? m_clipboard->newest().value_or(QString()) : QString();
-    if (text.isEmpty()) {
-        text = QGuiApplication::clipboard()->text();
+    // The computer's clipboard holds what was copied last, so it wins; the list is the fallback for a
+    // clipboard that holds a picture or nothing this program can paste as words.
+    QString text = QGuiApplication::clipboard()->text();
+    if (text.isEmpty() && m_clipboard != nullptr) {
+        text = m_clipboard->newest().value_or(QString());
     }
     if (text.isEmpty()) {
         if (row.mirror != nullptr) {
             row.mirror->showToast(tr("There is nothing to paste: copy something first"), QStringLiteral("clipboard"));
         }
+        return;
+    }
+    if (typesThroughCompanion(row)) {
+        // The companion's input method owns the box that is being typed in, and it never sees an
+        // injected paste key: the words go straight into the box instead, which is also what a paste
+        // means when the words came from this computer in the first place.
+        row.companion->commitText(text.toStdString());
+        qInfo("paste on %s: %lld characters went into the companion's input box", qUtf8Printable(serial),
+              static_cast<long long>(text.size()));
         return;
     }
     if (!row.controller->writePhoneClipboard(text, true)) {
@@ -3122,7 +3134,7 @@ void DeviceManager::openMirror(Row& row)
                 const int at = indexOf(serial);
                 if (at >= 0 && isPlainEnter(keycode, static_cast<std::uint32_t>(metaState))) {
                     Row& target = m_rows[static_cast<std::size_t>(at)];
-                    if (down && target.companion != nullptr && target.inputBox.commits()) {
+                    if (down && typesThroughCompanion(target)) {
                         if (repeat == 0) {
                             target.companion->editorAction(protocol::ImeAction::Unspecified);
                         }
@@ -3163,7 +3175,7 @@ void DeviceManager::openMirror(Row& row)
             return;
         }
         Row& target = m_rows[static_cast<std::size_t>(at)];
-        if (target.companion != nullptr && target.inputBox.commits()) {
+        if (typesThroughCompanion(target)) {
             target.companion->commitText(text.toStdString());
             return;
         }
@@ -9258,7 +9270,22 @@ void DeviceManager::computerClipboardChanged()
     }
     // Only words are kept: a copy of a picture is already handled as a file, and the list the phone
     // shows is a list of things it can paste as text.
-    m_clipboard->remember(QGuiApplication::clipboard()->text());
+    const QString text = QGuiApplication::clipboard()->text();
+    if (text.isEmpty()) {
+        // Said out loud because it is the one case that leaves the list unchanged: a copy of a picture
+        // or of a file is not a thing the phone can paste as text.
+        qDebug("the clipboard of this computer changed but holds no words");
+        return;
+    }
+    if (m_clipboard->remember(text)) {
+        qInfo("the clipboard of this computer has %d entries on record now",
+              static_cast<int>(m_clipboard->entries().size()));
+    }
+}
+
+bool DeviceManager::typesThroughCompanion(const Row& row) noexcept
+{
+    return row.companion != nullptr && row.inputBox.commits();
 }
 
 void DeviceManager::companionClipboardAction(Row& row, const protocol::ClipboardHistoryChange& change)
