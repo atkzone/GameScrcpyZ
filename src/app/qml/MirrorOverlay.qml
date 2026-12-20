@@ -2397,8 +2397,8 @@ Item {
                 target: volumeButton,
                 optional: true,
                 title: qsTr("Volume"),
-                text: qsTr("The phone's sound plays on this computer. Change how loud it is here or mute it; the "
-                           + "phone's own volume stays as it is.")
+                text: qsTr("The phone's sound plays on this computer. Change how loud it is here or mute it. "
+                           + "When the phone keeps its own sound, this changes the phone's own volume.")
             },
             {
                 target: tasksButton,

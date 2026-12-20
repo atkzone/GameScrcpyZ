@@ -1033,7 +1033,29 @@ void rememberConnection(Wireless& wireless, const std::string& address, std::int
     if (address.empty() || address.size() > Wireless::kMaxAddressLength) {
         return;
     }
-    wireless.recent[address].lastUsed = std::clamp<std::int64_t>(now, 0, RecentConnection::kMaxTime);
+    // Wireless debugging picks a new port each time it is turned on, so an older entry for the same
+    // address is the same phone at its previous port: replace it and keep the name it had learned.
+    const auto hostOf = [](const std::string& value) {
+        const std::size_t colon = value.rfind(':');
+        return colon == std::string::npos ? value : value.substr(0, colon);
+    };
+    const std::string host = hostOf(address);
+    std::string carried;
+    for (auto it = wireless.recent.begin(); it != wireless.recent.end();) {
+        if (it->first != address && hostOf(it->first) == host) {
+            if (carried.empty()) {
+                carried = it->second.name;
+            }
+            it = wireless.recent.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    RecentConnection& entry = wireless.recent[address];
+    if (entry.name.empty()) {
+        entry.name = std::move(carried);
+    }
+    entry.lastUsed = std::clamp<std::int64_t>(now, 0, RecentConnection::kMaxTime);
     while (wireless.recent.size() > Wireless::kMaxRecent) {
         wireless.recent.erase(std::ranges::min_element(wireless.recent, {}, [](const auto& entry) {
             return entry.second.lastUsed;

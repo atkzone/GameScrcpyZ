@@ -119,6 +119,7 @@ public:
         m_params.linger = m_options.linger;
         m_params.logLevel = m_options.serverLogLevel;
         m_videoConfig = m_options.video;
+        m_audioConfig = m_options.audio;
         m_onSessionThread.detach();
     }
 
@@ -212,6 +213,12 @@ public:
     {
         const std::lock_guard lock(m_videoMutex);
         m_videoPaused = message.paused;
+    }
+
+    void rememberAudio(const protocol::ConfigureAudio& message)
+    {
+        const std::lock_guard lock(m_audioMutex);
+        m_audioConfig = message;
     }
 
 private:
@@ -383,6 +390,11 @@ private:
             videoConfig = m_videoConfig;
             videoPaused = m_videoPaused;
         }
+        std::optional<protocol::ConfigureAudio> audioConfig;
+        {
+            const std::lock_guard lock(m_audioMutex);
+            audioConfig = m_audioConfig;
+        }
         auto link = m_transport->establish(m_params.token, m_options.clientVersion, stop);
         if (!link) {
             return makeUnexpected(std::move(link.error()));
@@ -398,7 +410,7 @@ private:
             video = std::move(*opened);
         }
         std::unique_ptr<MediaChannel> audio;
-        if (m_options.audio && welcome.audioStatus == protocol::AudioStatus::Available) {
+        if (audioConfig && welcome.audioStatus == protocol::AudioStatus::Available) {
             audio = openAudio(**link, stop);
         }
         std::unique_ptr<FrameChannel> bulk;
@@ -447,8 +459,8 @@ private:
         if (videoConfig) {
             send(*videoConfig);
         }
-        if (m_audio) {
-            send(*m_options.audio);
+        if (m_audio && audioConfig) {
+            send(*audioConfig);
         }
         if (videoPaused) {
             protocol::SetVideoPaused pause;
@@ -842,6 +854,8 @@ private:
     std::mutex m_videoMutex;
     std::optional<protocol::ConfigureVideo> m_videoConfig;
     std::optional<bool> m_videoPaused;
+    std::mutex m_audioMutex;
+    std::optional<protocol::ConfigureAudio> m_audioConfig;
 
     std::mutex m_eventMutex;
     std::condition_variable_any m_wake;
@@ -902,6 +916,11 @@ void Session::rememberVideo(const protocol::SetMaxFps& message)
 void Session::rememberVideo(const protocol::SetVideoPaused& message)
 {
     m_impl->rememberVideo(message);
+}
+
+void Session::rememberAudio(const protocol::ConfigureAudio& message)
+{
+    m_impl->rememberAudio(message);
 }
 
 }

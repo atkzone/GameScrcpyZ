@@ -984,11 +984,15 @@ void SessionController::start(session::TransportChoice transport, const settings
     if (!m_handshakeOnly) {
         options.video = video;
     }
+    m_audioEnabled = false;
+    m_audioBitrate.reset();
     if (!showsAppDisplay() && !m_handshakeOnly) {
         protocol::ConfigureAudio audio;
         audio.enabled = settings.audio.enabled && m_pictureSource != settings::PictureSource::Capture;
-        audio.bitrate = static_cast<std::uint32_t>(settings.audio.bitrateKbps) * 1000U;
+        audio.bitrate = static_cast<std::uint32_t>(std::max(0, settings.audio.bitrateKbps)) * 1000U;
         options.audio = audio;
+        m_audioEnabled = audio.enabled;
+        m_audioBitrate = audio.bitrate;
     }
     options.bulk = !showsAppDisplay();
     m_launchPending = false;
@@ -1263,6 +1267,24 @@ void SessionController::setAudioVolume(float volume)
 void SessionController::setAudioTap(media::AudioTap tap)
 {
     m_bridge->setAudioTap(std::move(tap));
+}
+
+void SessionController::setAudioEnabled(bool enabled, int bitrateKbps)
+{
+    if (m_session == nullptr || m_handshakeOnly || showsAppDisplay() ||
+        m_pictureSource == settings::PictureSource::Capture) {
+        return;
+    }
+    const std::uint32_t bitrate = static_cast<std::uint32_t>(std::max(0, bitrateKbps)) * 1000U;
+    if (m_audioBitrate && m_audioEnabled == enabled && *m_audioBitrate == bitrate) {
+        return;
+    }
+    m_audioEnabled = enabled;
+    m_audioBitrate = bitrate;
+    protocol::ConfigureAudio audio;
+    audio.enabled = enabled;
+    audio.bitrate = bitrate;
+    m_session->send(audio);
 }
 
 void SessionController::pressKey(std::uint32_t keycode)

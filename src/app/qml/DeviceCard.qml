@@ -107,6 +107,7 @@ Card {
     DeviceCommand { id: disconnectCommand; command: "device.disconnect" }
     DeviceCommand { id: screenCommand; command: "device.screenOff" }
     DeviceCommand { id: stayLitCommand; command: "device.stayLit" }
+    DeviceCommand { id: soundCommand; command: "device.soundTakenOver" }
     DeviceCommand { id: followCommand; command: "device.orientation.follow" }
     DeviceCommand { id: portraitCommand; command: "device.orientation.portrait" }
     DeviceCommand { id: landscapeCommand; command: "device.orientation.landscape" }
@@ -586,12 +587,13 @@ Card {
                         }
                         MenuSeparator {
                             visible: (appsCommand.enabled || filesCommand.enabled)
-                                     && (screenCommand.enabled || stayLitCommand.enabled || followCommand.enabled
-                                         || backCommand.enabled)
+                                     && (screenCommand.enabled || stayLitCommand.enabled || soundCommand.enabled
+                                         || followCommand.enabled || backCommand.enabled)
                             height: visible ? implicitHeight : 0
                         }
                         CommandMenuItem { commandState: screenCommand }
                         CommandMenuItem { commandState: stayLitCommand; choice: true }
+                        CommandMenuItem { commandState: soundCommand; choice: true }
                         CommandMenuItem { commandState: followCommand; choice: true }
                         CommandMenuItem { commandState: portraitCommand; choice: true }
                         CommandMenuItem { commandState: landscapeCommand; choice: true }

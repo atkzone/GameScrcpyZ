@@ -5216,6 +5216,18 @@
         <translation>熄屏 黑屏 屏幕 常亮 不息屏 安卓17 桌面</translation>
     </message>
     <message>
+        <source>Take over the phone&apos;s sound</source>
+        <translation>接管手机声音</translation>
+    </message>
+    <message>
+        <source>Do not take over the phone&apos;s sound</source>
+        <translation>不接管声音</translation>
+    </message>
+    <message>
+        <source>sound audio volume phone speaker play</source>
+        <translation>声音 音频 音量 手机 扬声器 静音 播放</translation>
+    </message>
+    <message>
         <source>Follow the device&apos;s rotation</source>
         <translation>跟随设备旋转</translation>
     </message>
@@ -12702,8 +12714,8 @@
         <translation>手机自己的屏幕黑掉，这里照常投屏和操作。省电，也不让旁人看到屏幕。</translation>
     </message>
     <message>
-        <source>The phone&apos;s sound plays on this computer. Change how loud it is here or mute it; the phone&apos;s own volume stays as it is.</source>
-        <translation>手机的声音在这台电脑上播放，在这里调大小或静音，手机自己的音量不变。</translation>
+        <source>The phone&apos;s sound plays on this computer. Change how loud it is here or mute it. When the phone keeps its own sound, this changes the phone&apos;s own volume.</source>
+        <translation>手机的声音在这台电脑上播放，在这里调大小或静音。不接管声音时，这里控制手机自己的音量。</translation>
     </message>
     <message>
         <source>Run a task on this phone, such as a script that plays for you, and see or stop the ones that are running.</source>

@@ -106,6 +106,7 @@ private:
     void clearPairingOutcome();
     void poll();
     void discovered(const adb::AdbResult<std::vector<adb::WirelessService>>& services);
+    void autoConnect();
     void networkEnabled(std::uint64_t attempt, const std::string& id, const std::optional<adb::AdbError>& problem);
     void networkTick();
     void probe();
@@ -141,6 +142,11 @@ private:
     int m_qrSize = 0;
     QString m_qrPath;
     bool m_qrPairingStarted = false;
+    // Wireless debugging advertises the port it currently listens on. A phone that was paired before
+    // is connected again as soon as it appears there, replacing the stale address in the recent list.
+    QString m_pairedIp;
+    QStringList m_autoTried;
+    std::vector<adb::WirelessService> m_lastConnectServices;
     bool m_querying = false;
     QTimer m_discovery;
     std::uint64_t m_networkAttempt = 0;

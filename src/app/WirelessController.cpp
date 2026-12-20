@@ -31,6 +31,12 @@ constexpr std::chrono::milliseconds kNetworkRound{3000};
 constexpr std::chrono::minutes kNetworkSearch{5};
 constexpr std::size_t kMostLanHosts = 1024;
 
+QString ipOfAddress(const QString& address)
+{
+    const qsizetype colon = address.lastIndexOf(u':');
+    return colon > 0 ? address.left(colon) : address;
+}
+
 std::vector<LanAddress> ownAddresses()
 {
     std::vector<LanAddress> own;
@@ -170,7 +176,9 @@ void WirelessController::showQrCode()
         }
         return text;
     };
-    m_qrName = QStringLiteral("gamescrcpy-") + randomText(8);
+    // Android's QR pairing only accepts the service name format Android Studio uses: "studio-"
+    // followed by ten random characters. The phone creates its pairing service under that name.
+    m_qrName = QStringLiteral("studio-") + randomText(10);
     m_qrPassword = randomText(12);
     m_qrText = QStringLiteral("WIFI:T:ADB;S:%1;P:%2;;").arg(m_qrName, m_qrPassword);
     const QrPicture picture = qrPicture(m_qrText.toStdString());
@@ -235,6 +243,7 @@ void WirelessController::setDiscovering(bool discovering)
         m_discovery.start();
     } else {
         m_discovery.stop();
+        m_autoTried.clear();
         if (!m_nearby.isEmpty()) {
             m_nearby.clear();
             emit nearbyChanged();
@@ -263,8 +272,15 @@ void WirelessController::discovered(const adb::AdbResult<std::vector<adb::Wirele
         return;
     }
     QVariantList nearby;
+    std::vector<adb::WirelessService> connects;
+    QStringList connectAddresses;
     if (services) {
         for (const adb::WirelessService& service : *services) {
+            if (service.kind == adb::WirelessService::Kind::Connect) {
+                connectAddresses.append(QString::fromStdString(service.address));
+                connects.push_back(service);
+                continue;
+            }
             if (service.kind != adb::WirelessService::Kind::Pairing) {
                 continue;
             }
@@ -274,22 +290,58 @@ void WirelessController::discovered(const adb::AdbResult<std::vector<adb::Wirele
                                       {QStringLiteral("address"), QString::fromStdString(service.address)}});
         }
     }
+    for (int i = m_autoTried.size(); i-- > 0;) {
+        if (!connectAddresses.contains(m_autoTried.at(i))) {
+            m_autoTried.removeAt(i);
+        }
+    }
+    m_lastConnectServices = connects;
     if (nearby != m_nearby) {
         m_nearby = std::move(nearby);
         emit nearbyChanged();
     }
 
-    if (m_qrName.isEmpty()) {
+    if (!m_qrName.isEmpty()) {
+        const auto scanned = std::ranges::find_if(m_nearby, [this](const QVariant& phone) {
+            return phone.toMap().value(QStringLiteral("name")).toString() == m_qrName;
+        });
+        if (scanned == m_nearby.end()) {
+            m_qrPairingStarted = false;
+        } else if (!m_qrPairingStarted && m_pairing.isEmpty()) {
+            m_qrPairingStarted = true;
+            startPairing(scanned->toMap().value(QStringLiteral("address")).toString(), m_qrPassword, true);
+        }
+    }
+    autoConnect();
+}
+
+void WirelessController::autoConnect()
+{
+    if (!m_pairing.isEmpty() || !m_pending.isEmpty()) {
         return;
     }
-    const auto scanned = std::ranges::find_if(m_nearby, [this](const QVariant& phone) {
-        return phone.toMap().value(QStringLiteral("name")).toString() == m_qrName;
-    });
-    if (scanned == m_nearby.end()) {
-        m_qrPairingStarted = false;
-    } else if (!m_qrPairingStarted && m_pairing.isEmpty()) {
-        m_qrPairingStarted = true;
-        startPairing(scanned->toMap().value(QStringLiteral("address")).toString(), m_qrPassword, true);
+    QStringList knownIps;
+    if (!m_pairedIp.isEmpty()) {
+        knownIps.append(m_pairedIp);
+    }
+    for (const QVariant& entry : m_settings.recentConnections()) {
+        const QString ip = ipOfAddress(entry.toMap().value(QStringLiteral("address")).toString());
+        if (!ip.isEmpty() && !knownIps.contains(ip)) {
+            knownIps.append(ip);
+        }
+    }
+    if (knownIps.isEmpty()) {
+        return;
+    }
+    for (const adb::WirelessService& service : m_lastConnectServices) {
+        const QString address = QString::fromStdString(service.address);
+        if (!knownIps.contains(ipOfAddress(address)) || m_autoTried.contains(address)) {
+            continue;
+        }
+        m_autoTried.append(address);
+        qInfo().noquote() << "wireless debugging appeared at" << address << "- connecting to the paired phone";
+        connectTo(address);
+        return;
     }
 }
 
@@ -321,6 +373,10 @@ void WirelessController::paired(std::uint64_t attempt, const QString& address, b
     m_pairing.clear();
     if (result) {
         m_paired = address;
+        m_pairedIp = ipOfAddress(address);
+        // Pairing finishes with the host finding the phone's connect port, which is a different
+        // service and usually a different port from the pairing one.
+        autoConnect();
     } else {
         m_pairError = result.error();
         m_pairErrorByQr = byQrCode;

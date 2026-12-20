@@ -40,6 +40,9 @@ struct DeviceFacts {
     // This phone is set to keep its display on while mirrored: Android 17 stops the launcher from
     // turning its pages once the panel is off, so a phone that must still be usable needs this.
     bool stayLit = false;
+    // Whether this computer plays the phone's sound. When it does not, the volume control acts on the
+    // phone's own volume instead.
+    bool soundTakenOver = true;
     bool rotationControl = false;
     int orientation = 0;
     int transport = 0;
@@ -76,6 +79,8 @@ public:
     // Keeps this phone's display on while mirrored, remembered per phone: Android 17 stops the
     // launcher from turning its pages after the panel is switched off, which no setting here can fix.
     virtual void setStayLit(const QString& /*serial*/, bool /*on*/) {}
+    // Leaves the phone's sound on the phone: the settings page's audio.enabled written per phone.
+    virtual void setSoundTakenOver(const QString& /*serial*/, bool /*on*/) {}
     virtual void setOrientation(const QString& serial, int orientation) = 0;
     virtual void pressKey(const QString& serial, int keycode) = 0;
     // Copy in the mirror window: the phone presses Ctrl+C itself, so the app in front copies what it

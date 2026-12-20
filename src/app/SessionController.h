@@ -98,6 +98,9 @@ public:
     void setAudioMuted(bool muted);
     void setAudioVolume(float volume);
     void setAudioTap(media::AudioTap tap);
+    // Turns the phone's sound capture on or off while a session is already running, so the menu's
+    // "do not take over sound" acts at once and the next start remembers the same state.
+    void setAudioEnabled(bool enabled, int bitrateKbps);
     void setScreenOff(bool off);
     // Flips the phone's screen by what the phone reports, not by what this program remembers
     // asking for: a phone that fell asleep on its own is off while m_screenOff still says on.
@@ -203,6 +206,8 @@ private:
     int m_clipboardReads = 0;
     bool m_screenOff = false;
     bool m_mouseReady = false;
+    bool m_audioEnabled = true;
+    std::optional<std::uint32_t> m_audioBitrate;
     std::uint8_t m_mouseButtons = 0;
     protocol::OrientationMode m_orientation = protocol::OrientationMode::Follow;
     bool m_statusReports = false;

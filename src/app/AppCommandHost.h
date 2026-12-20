@@ -25,6 +25,7 @@ public:
     void setVolume(const QString& serial, double volume) override;
     void setScreenOff(const QString& serial, bool off) override;
     void setStayLit(const QString& serial, bool on) override;
+    void setSoundTakenOver(const QString& serial, bool on) override;
     void setOrientation(const QString& serial, int orientation) override;
     void pressKey(const QString& serial, int keycode) override;
     void copyOnPhone(const QString& serial) override;

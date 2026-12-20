@@ -115,6 +115,12 @@ constexpr int kScheduleWaitMs = 1000;
 constexpr int kScheduledConnectTries = 2;
 constexpr int kKeyWakeup = 224;
 constexpr int kKeySleep = 223;
+// Android's volume keys and its usual 15 media steps, used to turn the volume slider into the
+// phone's own volume while this computer does not play the sound.
+constexpr int kKeyVolumeDown = 25;
+constexpr int kKeyVolumeUp = 24;
+constexpr int kKeyVolumeMute = 164;
+constexpr double kPhoneVolumeSteps = 15.0;
 constexpr quint64 kTaskGestureSlots = 255;
 constexpr int kTaskGestureShift = 56;
 constexpr std::uint32_t kScreenshotRequests = 0x80000000U;
@@ -1055,7 +1061,9 @@ DeviceFacts DeviceManager::factsOf(const Row& row) const
     facts.diagnostics = row.diagnostics;
     facts.screenControl = hasCapability(row, protocol::Welcome::kDisplayPower);
     facts.screenOff = row.screenOff;
-    facts.stayLit = !m_settings.effective(row.deviceId.toStdString()).screen.offAfterMirrorStart;
+    const settings::Settings effectiveSettings = m_settings.effective(row.deviceId.toStdString());
+    facts.stayLit = !effectiveSettings.screen.offAfterMirrorStart;
+    facts.soundTakenOver = effectiveSettings.audio.enabled;
     facts.rotationControl = hasCapability(row, protocol::Welcome::kRotation);
     facts.orientation = row.orientation;
     facts.transport = static_cast<int>(row.transport);
@@ -2156,12 +2164,16 @@ void DeviceManager::setMuted(const QString& serial, bool muted)
         return;
     }
     Row& row = m_rows[static_cast<std::size_t>(index)];
+    const bool phoneOwnsSound = !m_settings.effective(row.deviceId.toStdString()).audio.enabled &&
+                                row.controller != nullptr && row.capture == nullptr;
     row.muted = muted;
     if (CaptureFeed* feed = pictureFeedOf(row); feed != nullptr) {
         feed->setMuted(muted);
     }
     if (row.demo != nullptr) {
         qInfo("demo device: %s, not sent", muted ? "mute" : "unmute");
+    } else if (phoneOwnsSound) {
+        row.controller->pressKey(kKeyVolumeMute);
     } else if (row.controller != nullptr) {
         row.controller->setAudioMuted(muted);
     }
@@ -2175,7 +2187,21 @@ void DeviceManager::setVolume(const QString& serial, double volume)
         return;
     }
     Row& row = m_rows[static_cast<std::size_t>(index)];
+    const double previous = row.volume;
     row.volume = std::clamp(volume, 0.0, 1.0);
+    const bool phoneOwnsSound = !m_settings.effective(row.deviceId.toStdString()).audio.enabled &&
+                                row.controller != nullptr && row.capture == nullptr;
+    if (phoneOwnsSound) {
+        // The phone keeps its own sound, so the slider walks the phone's volume instead of the
+        // computer's player: each step of the slider is one press of a volume key.
+        const int steps = static_cast<int>(std::lround((row.volume - previous) * kPhoneVolumeSteps));
+        const int key = steps > 0 ? kKeyVolumeUp : kKeyVolumeDown;
+        for (int i = 0; i < std::abs(steps); ++i) {
+            row.controller->pressKey(key);
+        }
+        rowChanged(index);
+        return;
+    }
     if (row.mirror != nullptr) {
         row.mirror->setVolume(row.volume);
     }
@@ -2203,6 +2229,28 @@ void DeviceManager::setScreenOff(const QString& serial, bool off)
         qInfo("demo device: screen %s, not sent", off ? "off" : "on");
     } else if (row.controller != nullptr) {
         row.controller->setScreenOff(off);
+    }
+    rowChanged(index);
+}
+
+void DeviceManager::setSoundTakenOver(const QString& serial, bool on)
+{
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return;
+    }
+    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.deviceId.isEmpty()) {
+        return;
+    }
+    // The settings page's audio.enabled, stored as this phone's override, so turning it off here and
+    // on there are one and the same switch.
+    if (!m_settings.setDeviceValue(row.deviceId, QStringLiteral("audio.enabled"), on)) {
+        return;
+    }
+    qInfo("%s sound is %s over", qUtf8Printable(row.name()), on ? "taken" : "not taken");
+    if (row.controller != nullptr) {
+        row.controller->setAudioEnabled(on, m_settings.effective(row.deviceId.toStdString()).audio.bitrateKbps);
     }
     rowChanged(index);
 }
@@ -7943,8 +7991,11 @@ void DeviceManager::applyLiveSettings()
     for (std::size_t i = 0; i < m_rows.size(); ++i) {
         Row& row = m_rows[i];
         syncTouchRate(row);
+        const settings::Settings effective = m_settings.effective(row.deviceId.toStdString());
+        if (row.controller != nullptr && row.capture == nullptr) {
+            row.controller->setAudioEnabled(effective.audio.enabled, effective.audio.bitrateKbps);
+        }
         if (row.mirror != nullptr) {
-            const settings::Settings effective = m_settings.effective(row.deviceId.toStdString());
             row.mirror->setSharpness(effective.display.sharpness / 100.0);
             row.mirror->setTitleBarFixed(effective.display.titleBar == settings::TitleBarMode::Fixed);
             row.mirror->setToolbarPinned(effective.display.toolbar == settings::ToolbarMode::Pinned);

@@ -210,3 +210,104 @@ TEST_CASE("2026-11-14: the phone is looked for on this computer's own networks, 
 
     CHECK(lanHosts(home, 10).size() == 10);
 }
+
+TEST_CASE("QR pairing asks for the service name Android expects and connects when pairing finishes")
+{
+    const WirelessApplication application;
+    const TemporaryDirectory directory;
+    std::mutex mutex;
+    std::vector<std::string> requests;
+    std::string qrName;
+    std::string pairRequest;
+    FakeAdbServer adb([&](FakeConnection& connection) {
+        const std::string request = connection.readRequest();
+        {
+            const std::lock_guard lock(mutex);
+            requests.push_back(request);
+        }
+        if (request == "host:mdns:services") {
+            std::string listing;
+            {
+                const std::lock_guard lock(mutex);
+                listing = qrName + "\t_adb-tls-pairing._tcp\t192.168.1.20:37123\n";
+            }
+            listing += "adb-R58M123ABC-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41555\n";
+            connection.write("OKAY" + FakeConnection::prefixed(listing));
+        } else if (request == pairRequest && !pairRequest.empty()) {
+            connection.write("OKAY" + FakeConnection::prefixed(
+                                          "Successfully paired to 192.168.1.20:37123 [guid=adb-R58M123ABC-AbCdEf]"));
+        } else if (request == "host:connect:192.168.1.20:41555") {
+            connection.write("OKAY" + FakeConnection::prefixed("connected to 192.168.1.20:41555"));
+        } else {
+            connection.write("FAIL" + FakeConnection::prefixed("unexpected request"));
+        }
+    });
+    {
+        AppSettings settings(directory.path());
+        WirelessController wireless(AdbClient(adb.port()), settings);
+        wireless.showQrCode();
+        const QString qr = wireless.qrText();
+        const qsizetype serviceAt = qr.indexOf(QStringLiteral("S:")) + 2;
+        const qsizetype serviceEnd = qr.indexOf(u';', serviceAt);
+        const QString service = qr.mid(serviceAt, serviceEnd - serviceAt);
+        const qsizetype codeAt = qr.indexOf(QStringLiteral("P:")) + 2;
+        const qsizetype codeEnd = qr.indexOf(u';', codeAt);
+        const QString code = qr.mid(codeAt, codeEnd - codeAt);
+        CHECK(service.startsWith(QStringLiteral("studio-")));
+        CHECK(service.size() == QStringLiteral("studio-").size() + 10);
+        {
+            const std::lock_guard lock(mutex);
+            qrName = service.toStdString();
+            pairRequest = "host:pair:" + code.toStdString() + ":192.168.1.20:37123";
+        }
+
+        wireless.setDiscovering(true);
+        REQUIRE(waitUntil([&] { return wireless.connectedAddress() == QStringLiteral("192.168.1.20:41555"); }));
+        CHECK(wireless.pairedAddress() == QStringLiteral("192.168.1.20:37123"));
+        CHECK(wireless.pairProblem().isEmpty());
+        wireless.setDiscovering(false);
+
+        const std::lock_guard lock(mutex);
+        CHECK(std::ranges::find(requests, pairRequest) != requests.end());
+        CHECK(std::ranges::find(requests, std::string("host:connect:192.168.1.20:41555")) != requests.end());
+    }
+}
+
+TEST_CASE("a phone that was paired before is connected again when it advertises a new wireless debugging port")
+{
+    const WirelessApplication application;
+    const TemporaryDirectory directory;
+    std::mutex mutex;
+    std::vector<std::string> requests;
+    FakeAdbServer adb([&](FakeConnection& connection) {
+        const std::string request = connection.readRequest();
+        {
+            const std::lock_guard lock(mutex);
+            requests.push_back(request);
+        }
+        if (request == "host:mdns:services") {
+            connection.write("OKAY" + FakeConnection::prefixed(
+                                          "adb-R58M123ABC-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:43111\n"));
+        } else if (request == "host:connect:192.168.1.20:43111") {
+            connection.write("OKAY" + FakeConnection::prefixed("connected to 192.168.1.20:43111"));
+        } else {
+            connection.write("FAIL" + FakeConnection::prefixed("unexpected request"));
+        }
+    });
+    {
+        AppSettings settings(directory.path());
+        settings.rememberConnection(QStringLiteral("192.168.1.20:41555"));
+        settings.nameConnection(QStringLiteral("192.168.1.20:41555"), QStringLiteral("Pixel 9"));
+        WirelessController wireless(AdbClient(adb.port()), settings);
+        wireless.setDiscovering(true);
+        REQUIRE(waitUntil([&] { return wireless.connectedAddress() == QStringLiteral("192.168.1.20:43111"); }));
+        wireless.setDiscovering(false);
+
+        const QVariantList recent = settings.recentConnections();
+        REQUIRE(recent.size() == 1);
+        CHECK(addressAt(recent, 0) == QStringLiteral("192.168.1.20:43111"));
+        CHECK(recent.at(0).toMap().value(QStringLiteral("name")).toString() == QStringLiteral("Pixel 9"));
+        const std::lock_guard lock(mutex);
+        CHECK(std::ranges::find(requests, std::string("host:connect:192.168.1.20:43111")) != requests.end());
+    }
+}

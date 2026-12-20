@@ -419,6 +419,17 @@ TEST_CASE("adb client: wireless services that mDNS discovery sees")
           WirelessService{"adb-FAKE0001-AbCdEf", WirelessService::Kind::Pairing, "192.168.31.68:37123"});
 }
 
+TEST_CASE("adb client: asks which mDNS backend the running server has")
+{
+    FakeAdbServer server([](FakeConnection& c) {
+        CHECK(c.readRequest() == "host:mdns:check");
+        c.write("OKAY" + FakeConnection::prefixed("mdns daemon version [adb discovery 0.0.0]"));
+    });
+    const auto check = AdbClient(server.port()).mdnsCheck();
+    REQUIRE(check);
+    CHECK(check->find("adb discovery") != std::string::npos);
+}
+
 TEST_CASE("adb client: reverse and its removal")
 {
     std::string second;

@@ -94,6 +94,11 @@ void AppCommandHost::setStayLit(const QString& serial, bool on)
     m_devices.setStayLit(serial, on);
 }
 
+void AppCommandHost::setSoundTakenOver(const QString& serial, bool on)
+{
+    m_devices.setSoundTakenOver(serial, on);
+}
+
 void AppCommandHost::setOrientation(const QString& serial, int orientation)
 {
     m_devices.setOrientation(serial, orientation);

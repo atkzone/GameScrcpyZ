@@ -37,6 +37,7 @@ device.quickSettings
 device.screenOff
 device.settings
 device.showWindow
+device.soundTakenOver
 device.stayLit
 device.syncNow
 device.toolbar

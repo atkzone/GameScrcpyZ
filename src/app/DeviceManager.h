@@ -312,6 +312,8 @@ public:
     // The per-phone "leave the display on" switch, which is the settings page's screen.offAfterMirrorStart
     // written from the device card so a phone that must stay usable can be set in one click.
     Q_INVOKABLE void setStayLit(const QString& serial, bool on);
+    // The per-phone "leave the sound on the phone" switch, the settings page's audio.enabled.
+    Q_INVOKABLE void setSoundTakenOver(const QString& serial, bool on);
     Q_INVOKABLE void toggleScreenOff(const QString& serial);
     Q_INVOKABLE void setOrientation(const QString& serial, int orientation);
     Q_INVOKABLE void setTransport(const QString& serial, int transport);

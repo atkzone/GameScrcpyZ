@@ -210,6 +210,18 @@ void addDeviceCommands(CommandTable& table, DeviceCommandHost& host, const UiReq
          .enabled = [](const DeviceFacts& facts) { return !facts.deviceId.isEmpty(); },
          .checked = [](const DeviceFacts& facts) { return facts.stayLit; },
          .run = [&host](const DeviceFacts& facts) { host.setStayLit(facts.serial, !facts.stayLit); }});
+    // The settings page's audio.enabled, remembered per phone. Checked means "do not take over
+    // sound": the phone keeps playing through its own speaker and the volume control acts on it.
+    add(table, host,
+        {.id = "device.soundTakenOver",
+         .title = GS_TRANSLATE_NOOP("Commands", "Do not take over the phone's sound"),
+         .checkedTitle = GS_TRANSLATE_NOOP("Commands", "Take over the phone's sound"),
+         .keywords = GS_TRANSLATE_NOOP("Commands", "sound audio volume phone speaker play"),
+         .icon = "volume-2",
+         .enabled = [](const DeviceFacts& facts) { return !facts.deviceId.isEmpty(); },
+         .checked = [](const DeviceFacts& facts) { return !facts.soundTakenOver; },
+         .run =
+             [&host](const DeviceFacts& facts) { host.setSoundTakenOver(facts.serial, !facts.soundTakenOver); }});
     const Variant orientations[] = {
         {"device.orientation.follow", GS_TRANSLATE_NOOP("Commands", "Follow the device's rotation"), "rotate-cw"},
         {"device.orientation.portrait", GS_TRANSLATE_NOOP("Commands", "Keep portrait"), "rotate-cw"},

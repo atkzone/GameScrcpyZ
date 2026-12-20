@@ -106,6 +106,10 @@ public:
     {
         calls.append(QStringLiteral("staylit %1 %2").arg(serial).arg(on ? 1 : 0));
     }
+    void setSoundTakenOver(const QString& serial, bool on) override
+    {
+        calls.append(QStringLiteral("sound %1 %2").arg(serial).arg(on ? 1 : 0));
+    }
     void setOrientation(const QString& serial, int orientation) override
     {
         calls.append(QStringLiteral("orientation %1 %2").arg(serial).arg(orientation));
@@ -315,6 +319,31 @@ TEST_CASE("staying lit is a per-phone switch the card can turn on and off")
     CHECK(commands.title(id, QStringLiteral("B")) == QStringLiteral("Turn the screen off when mirroring"));
     CHECK(commands.trigger(id, QStringLiteral("B")));
     CHECK(host.calls == QStringList{QStringLiteral("staylit B 1"), QStringLiteral("staylit B 0")});
+}
+
+TEST_CASE("taking over the sound is a per-phone switch under the screen switch")
+{
+    FakeHost host;
+    DeviceFacts& phone = host.add(QStringLiteral("B"));
+    phone.connected = true;
+    phone.deviceId = QStringLiteral("phone-b");
+    Commands commands(host);
+    const QString id = QStringLiteral("device.soundTakenOver");
+
+    CHECK(commands.isEnabled(id, QStringLiteral("B")));
+    CHECK(commands.isChecked(id, QStringLiteral("B")) == false);
+    CHECK(commands.title(id, QStringLiteral("B")) == QStringLiteral("Do not take over the phone's sound"));
+    CHECK(commands.trigger(id, QStringLiteral("B")));
+    CHECK(host.calls == QStringList{QStringLiteral("sound B 0")});
+
+    host.list.front().soundTakenOver = false;
+    CHECK(commands.isChecked(id, QStringLiteral("B")));
+    CHECK(commands.title(id, QStringLiteral("B")) == QStringLiteral("Take over the phone's sound"));
+    CHECK(commands.trigger(id, QStringLiteral("B")));
+    CHECK(host.calls == QStringList{QStringLiteral("sound B 0"), QStringLiteral("sound B 1")});
+
+    phone.deviceId.clear();
+    CHECK_FALSE(commands.isEnabled(id, QStringLiteral("B")));
 }
 
 TEST_CASE("the toolbar command belongs to the mirror window, has no key until the user gives it one, and acts on its device")

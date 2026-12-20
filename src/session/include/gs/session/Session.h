@@ -99,6 +99,9 @@ public:
                       std::is_same_v<M, protocol::SetMaxFps> || std::is_same_v<M, protocol::SetVideoPaused>) {
             rememberVideo(message);
         }
+        if constexpr (std::is_same_v<M, protocol::ConfigureAudio>) {
+            rememberAudio(message);
+        }
         bool moveOnly = false;
         if constexpr (std::is_same_v<M, protocol::TouchFrame>) {
             moveOnly = true;
@@ -125,6 +128,7 @@ private:
     void rememberVideo(const protocol::SetVideoBitrate& message);
     void rememberVideo(const protocol::SetMaxFps& message);
     void rememberVideo(const protocol::SetVideoPaused& message);
+    void rememberAudio(const protocol::ConfigureAudio& message);
 
     std::unique_ptr<Impl> m_impl;
 };

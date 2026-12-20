@@ -440,6 +440,11 @@ AdbResult<std::vector<WirelessService>> AdbClient::wirelessServices() const
     return parseWirelessServices(*text);
 }
 
+AdbResult<std::string> AdbClient::mdnsCheck() const
+{
+    return hostQuery(m_port, "host:mdns:check");
+}
+
 AdbResult<void> AdbClient::disconnect(std::string_view address) const
 {
     AdbResult<std::string> reply = hostQuery(m_port, std::format("host:disconnect:{}", address));

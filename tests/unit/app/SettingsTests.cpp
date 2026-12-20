@@ -384,6 +384,22 @@ TEST_CASE("remembering a connection keeps its name and only the latest eight")
     CHECK(wireless.recent.size() == Wireless::kMaxRecent);
 }
 
+TEST_CASE("a phone that returns on a new wireless debugging port replaces its old address and keeps its name")
+{
+    Wireless wireless;
+    rememberConnection(wireless, "192.168.1.20:41555", 1000);
+    wireless.recent.at("192.168.1.20:41555").name = "Pixel 9";
+    rememberConnection(wireless, "192.168.1.20:43111", 2000);
+    CHECK(wireless.recent.size() == 1);
+    CHECK_FALSE(wireless.recent.contains("192.168.1.20:41555"));
+    REQUIRE(wireless.recent.contains("192.168.1.20:43111"));
+    CHECK(wireless.recent.at("192.168.1.20:43111").lastUsed == 2000);
+    CHECK(wireless.recent.at("192.168.1.20:43111").name == "Pixel 9");
+
+    rememberConnection(wireless, "192.168.1.21:5555", 3000);
+    CHECK(wireless.recent.size() == 2);
+}
+
 TEST_CASE("the catalog lists the settings the settings page shows, with their facets and defaults")
 {
     const Entry* theme = findSetting("appearance.theme");
