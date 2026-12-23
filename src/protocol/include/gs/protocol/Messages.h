@@ -52,6 +52,7 @@ enum class MessageType : std::uint16_t {
     SetShowTouches = 0x030A,
     SubscribeStatus = 0x030B,
     ToggleScreen = 0x030C,
+    SetPhoneVolume = 0x030D,
 
     Ping = 0x0401,
     Goodbye = 0x0402,
@@ -64,6 +65,7 @@ enum class MessageType : std::uint16_t {
     DisplayChanged = 0x8303,
     ForegroundAppChanged = 0x8304,
     DeviceStatus = 0x8305,
+    PhoneVolume = 0x8307,
     Pong = 0x8401,
     ServerGoodbye = 0x8402,
     Notice = 0x8403,
@@ -202,7 +204,7 @@ struct ClientHello {
 struct Welcome {
     static constexpr MessageType kType = MessageType::Welcome;
     static constexpr std::string_view kName = "Welcome";
-    static constexpr std::uint32_t kCapabilityMask = 0x1FFF;
+    static constexpr std::uint32_t kCapabilityMask = 0x3FFF;
     static constexpr std::uint32_t kClipboard = 1u << 0;
     static constexpr std::uint32_t kText = 1u << 1;
     static constexpr std::uint32_t kUhid = 1u << 2;
@@ -216,6 +218,7 @@ struct Welcome {
     static constexpr std::uint32_t kIndependentDisplay = 1u << 10;
     static constexpr std::uint32_t kDeviceStatus = 1u << 11;
     static constexpr std::uint32_t kUhidGamepad = 1u << 12;
+    static constexpr std::uint32_t kPhoneVolume = 1u << 13;
 
     std::string serverVersion;
     std::string manufacturer;
@@ -674,6 +677,25 @@ struct ToggleScreen {
     friend bool operator==(const ToggleScreen&, const ToggleScreen&) = default;
 };
 
+// Sets the phone's own media volume while the computer leaves the sound on the phone. The value
+// is a percentage so the slider shows what the phone's volume panel shows; the server rounds it
+// to its own volume steps and reports the step it landed on back in PhoneVolume.
+struct SetPhoneVolume {
+    static constexpr MessageType kType = MessageType::SetPhoneVolume;
+    static constexpr std::string_view kName = "SetPhoneVolume";
+    static constexpr std::uint8_t kMaxPercent = 100;
+
+    std::uint8_t volumePercent = 0;
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.u8Range("volumePercent", m.volumePercent, 0, kMaxPercent);
+    }
+
+    friend bool operator==(const SetPhoneVolume&, const SetPhoneVolume&) = default;
+};
+
 struct SetOrientation {
     static constexpr MessageType kType = MessageType::SetOrientation;
     static constexpr std::string_view kName = "SetOrientation";
@@ -1028,6 +1050,25 @@ struct DeviceStatus {
     }
 
     friend bool operator==(const DeviceStatus&, const DeviceStatus&) = default;
+};
+
+// The phone's own media volume as a percentage, sent with the device status while the computer
+// does not play the sound. The server reports the step its volume landed on, so a slider that
+// asked for 50% shows the 47% the phone actually has after a step of its own size.
+struct PhoneVolume {
+    static constexpr MessageType kType = MessageType::PhoneVolume;
+    static constexpr std::string_view kName = "PhoneVolume";
+    static constexpr std::uint8_t kMaxPercent = 100;
+
+    std::uint8_t volumePercent = 0;
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.u8Range("volumePercent", m.volumePercent, 0, kMaxPercent);
+    }
+
+    friend bool operator==(const PhoneVolume&, const PhoneVolume&) = default;
 };
 
 struct Pong {

@@ -2,6 +2,7 @@ package com.gamescrcpy.server.device;
 
 import android.os.BatteryManager;
 import com.gamescrcpy.protocol.Messages.DeviceStatus;
+import com.gamescrcpy.protocol.Messages.PhoneVolume;
 import com.gamescrcpy.server.Log;
 import com.gamescrcpy.server.ThreadPriority;
 import java.io.BufferedReader;
@@ -23,8 +24,15 @@ public final class DeviceStatusSampler implements AutoCloseable {
         String read() throws IOException;
     }
 
+    public interface Volume {
+        int readPercent();
+    }
+
     public interface Sink {
         void send(DeviceStatus status);
+
+        default void sendVolume(PhoneVolume volume) {
+        }
     }
 
     public record BatteryReading(boolean present, int level, int scale, int status, int plugged, int temperature) {
@@ -41,6 +49,7 @@ public final class DeviceStatusSampler implements AutoCloseable {
 
     private final Battery battery;
     private final CpuTimes cpu;
+    private final Volume volume;
     private final Sink sink;
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(task -> {
         final Thread thread = new Thread(ThreadPriority.atDefault(task), "gs-status");
@@ -51,11 +60,13 @@ public final class DeviceStatusSampler implements AutoCloseable {
     private int periodMs;
     private long generation;
     private CpuSample previous;
+    private int lastVolume = -1;
     private boolean cpuWarned;
 
-    public DeviceStatusSampler(Battery battery, CpuTimes cpu, Sink sink) {
+    public DeviceStatusSampler(Battery battery, CpuTimes cpu, Volume volume, Sink sink) {
         this.battery = battery;
         this.cpu = cpu;
+        this.volume = volume;
         this.sink = sink;
     }
 
@@ -73,6 +84,9 @@ public final class DeviceStatusSampler implements AutoCloseable {
         } else {
             previous = null;
         }
+        // The first report of a new subscription carries the volume even when it did not change
+        // since the last subscription.
+        lastVolume = -1;
         final long scheduled = ++generation;
         periodMs = newPeriodMs;
         try {
@@ -91,6 +105,7 @@ public final class DeviceStatusSampler implements AutoCloseable {
             running = null;
         }
         previous = null;
+        lastVolume = -1;
     }
 
     @Override
@@ -184,16 +199,35 @@ public final class DeviceStatusSampler implements AutoCloseable {
         }
     }
 
+    // The volume to report right now, or -1 when it cannot be read or did not change since the
+    // last report. Held on the sampler rather than in the sink so a phone-side change of volume
+    // goes out once, however often the status is sampled.
+    synchronized int pollVolume() {
+        final int percent = volume == null ? -1 : volume.readPercent();
+        if (percent < 0 || percent == lastVolume) {
+            return -1;
+        }
+        lastVolume = percent;
+        return percent;
+    }
+
     private void report(long scheduled) {
         try {
             final DeviceStatus status;
+            final int percent;
             synchronized (this) {
                 if (scheduled != generation) {
                     return;
                 }
                 status = sample();
+                percent = pollVolume();
             }
             sink.send(status);
+            if (percent >= 0) {
+                final PhoneVolume report = new PhoneVolume();
+                report.volumePercent = percent;
+                sink.sendVolume(report);
+            }
         } catch (RuntimeException e) {
             Log.w("cannot report the phone's status", e);
         }

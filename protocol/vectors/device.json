@@ -110,6 +110,36 @@
       "hex": "030c00000000"
     },
     {
+      "name": "set-phone-volume-silent",
+      "message": "SetPhoneVolume",
+      "channel": "control",
+      "direction": "toServer",
+      "fields": {
+        "volumePercent": 0
+      },
+      "hex": "030d0000000100"
+    },
+    {
+      "name": "set-phone-volume-half",
+      "message": "SetPhoneVolume",
+      "channel": "control",
+      "direction": "toServer",
+      "fields": {
+        "volumePercent": 50
+      },
+      "hex": "030d0000000132"
+    },
+    {
+      "name": "set-phone-volume-full",
+      "message": "SetPhoneVolume",
+      "channel": "control",
+      "direction": "toServer",
+      "fields": {
+        "volumePercent": 100
+      },
+      "hex": "030d0000000164"
+    },
+    {
       "name": "set-orientation-follow",
       "message": "SetOrientation",
       "channel": "control",

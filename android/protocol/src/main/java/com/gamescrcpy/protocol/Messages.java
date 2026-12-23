@@ -525,6 +525,20 @@ public final class Messages {
         }
     }
 
+    /** Sets the phone's own media volume while the computer leaves the sound on the phone. */
+    public static final class SetPhoneVolume implements Message {
+        public static final int MAX_PERCENT = 100;
+
+        public int volumePercent;
+
+        @Override public MessageType type() { return MessageType.SET_PHONE_VOLUME; }
+
+        @Override
+        public void visit(FieldVisitor v) {
+            volumePercent = v.u8Range("volumePercent", volumePercent, 0, MAX_PERCENT);
+        }
+    }
+
     public static final class SetOrientation implements Message {
         public OrientationMode mode = OrientationMode.FOLLOW;
 
@@ -790,6 +804,20 @@ public final class Messages {
         public boolean isValid() {
             return (batteryPercent <= MAX_BATTERY || batteryPercent == UNKNOWN_BATTERY)
                     && (cpuPermille <= MAX_CPU || cpuPermille == UNKNOWN_CPU);
+        }
+    }
+
+    /** The phone's own media volume as a percentage, sent with the device status. */
+    public static final class PhoneVolume implements Message {
+        public static final int MAX_PERCENT = 100;
+
+        public int volumePercent;
+
+        @Override public MessageType type() { return MessageType.PHONE_VOLUME; }
+
+        @Override
+        public void visit(FieldVisitor v) {
+            volumePercent = v.u8Range("volumePercent", volumePercent, 0, MAX_PERCENT);
         }
     }
 

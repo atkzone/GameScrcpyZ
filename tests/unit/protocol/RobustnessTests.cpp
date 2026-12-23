@@ -132,7 +132,7 @@ TEST_CASE("the encoder refuses to produce frames the decoder would reject")
     }
     SUBCASE("reserved capability bits")
     {
-        const auto result = encodeFrame(Welcome{.capabilities = 1U << 13U});
+        const auto result = encodeFrame(Welcome{.capabilities = 1U << 14U});
         REQUIRE_FALSE(result.has_value());
         CHECK(result.error() == EncodeError::ValueOutOfRange);
     }
@@ -407,6 +407,36 @@ TEST_CASE("ADR-0112: the companion's settings snapshot and setting change stay i
     }
     CHECK(enumName(CompanionItem::HintOpacity) == "hintOpacity");
     CHECK(enumName(ComputerLink::Lan) == "lan");
+}
+
+TEST_CASE("phone volume travels as a percentage in both directions (capability bit 13)")
+{
+    CHECK(Welcome::kPhoneVolume == (1U << 13U));
+    CHECK((Welcome::kCapabilityMask & Welcome::kPhoneVolume) != 0U);
+    const auto set = encodeFrame(SetPhoneVolume{.volumePercent = 47});
+    REQUIRE(set.has_value());
+    CHECK(gs::protocol::testing::toHex(*set) == "030d000000012f");
+    const auto toServer = decodeToServerFrame(FrameContext::Control, *set);
+    REQUIRE(toServer.has_value());
+    const auto* requested = std::get_if<SetPhoneVolume>(&*toServer);
+    REQUIRE(requested != nullptr);
+    CHECK(requested->volumePercent == 47);
+
+    const auto report = encodeFrame(PhoneVolume{.volumePercent = 100});
+    REQUIRE(report.has_value());
+    const auto toClient = decodeToClientFrame(FrameContext::Control, *report);
+    REQUIRE(toClient.has_value());
+    const auto* reported = std::get_if<PhoneVolume>(&*toClient);
+    REQUIRE(reported != nullptr);
+    CHECK(reported->volumePercent == 100);
+
+    for (const std::uint8_t bad : {std::uint8_t{101}, std::uint8_t{255}}) {
+        CHECK_FALSE(encodeFrame(SetPhoneVolume{.volumePercent = bad}).has_value());
+        CHECK_FALSE(encodeFrame(PhoneVolume{.volumePercent = bad}).has_value());
+    }
+    CHECK(isAllowedIn(FrameContext::Control, static_cast<std::uint16_t>(MessageType::SetPhoneVolume)));
+    CHECK(isAllowedIn(FrameContext::Control, static_cast<std::uint16_t>(MessageType::PhoneVolume)));
+    CHECK_FALSE(isAllowedIn(FrameContext::Companion, static_cast<std::uint16_t>(MessageType::PhoneVolume)));
 }
 
 TEST_CASE("UTF-8 validation is strict")

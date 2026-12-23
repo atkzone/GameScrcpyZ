@@ -333,6 +333,36 @@
       "hex": "83050000000664017fff03e8"
     },
     {
+      "name": "phone-volume-silent",
+      "message": "PhoneVolume",
+      "channel": "control",
+      "direction": "toClient",
+      "fields": {
+        "volumePercent": 0
+      },
+      "hex": "83070000000100"
+    },
+    {
+      "name": "phone-volume-typical",
+      "message": "PhoneVolume",
+      "channel": "control",
+      "direction": "toClient",
+      "fields": {
+        "volumePercent": 47
+      },
+      "hex": "8307000000012f"
+    },
+    {
+      "name": "phone-volume-full",
+      "message": "PhoneVolume",
+      "channel": "control",
+      "direction": "toClient",
+      "fields": {
+        "volumePercent": 100
+      },
+      "hex": "83070000000164"
+    },
+    {
       "name": "pong-typical",
       "message": "Pong",
       "channel": "control",

@@ -1,6 +1,6 @@
 # GameScrcpy 协议规范 v1
 
-> 状态：**v1 已定稿**（2026-10-01 用户批准，ADR-0025）。同日在发布前修订（尚无任何已部署实现，不升版本号）：触控帧与安全区（ADR-0030）、会话续连 / 可丢弃帧 / 统一时钟（ADR-0035）、服务端就绪信号（ADR-0037 R1）。接收端反馈消息 `ReceiverReport` 于 2026-10-03 补充（ADR-0051，用户确认）；WiFi 直连传输（第 10 章）在 M5 补充。`ForegroundAppChanged` 末尾的 `flags`（位 0 = 游戏）于 2026-10-30 补充（ADR-0072 第 1 节，起点面板据此判断前台是不是游戏；仍在发布前、尚无已部署实现，不升版本号）。伴侣 App 连接（第 11 章：分区 `0x06`、帧上下文"伴侣连接"、基本类型 `blob8`）于 2026-11-02 补充（ADR-0086）：只新增类型与上下文，已有消息的字节布局不变，不升版本号。设备状态（`SubscribeStatus` 0x030B、`DeviceStatus` 0x8305、能力位 11）于 2026-11-06 补充（ADR-0098）：只新增消息与能力位，已有消息的字节布局不变，不升版本号。手柄直通（`UhidCreate` 末尾的 `bus`、`UhidFeature` 0x0113、`UhidStatus` 0x8111、能力位 12）于 2026-11-06 补充（ADR-0103）：仍在发布前、尚无已部署实现，客户端与服务端随程序一起发布，不升版本号。伴侣截图（`ScreenshotRequest` 0x0607、`ScreenshotChunk` 0x8604、`ScreenshotFailed` 0x8605，11.8 节）于 2026-11-06 补充（ADR-0105 第 5 节）：只新增伴侣分区的消息，已有消息的字节布局不变，不升版本号。伴侣连接的版本 2（`CompanionSettings` 0x0608、`CompanionSettingChange` 0x8606、11.2 节的版本协商与 11.9 节的设置同步）于 2026-11-11 补充（ADR-0112 第 5.2 节）：只新增伴侣分区的消息，已有消息的字节布局不变；升的是伴侣连接自己的版本（`CompanionHello.version`），主协议版本不变，电脑对只会版本 1 的伴侣照旧说版本 1。屏幕开关翻转（`ToggleScreen` 0x030C、能力位 3）于 2026-11-28 补充：只新增一条无负载消息，已有消息的字节布局不变，不升版本号。剪贴板里的文件（`ClipboardFile` 0x8306）与伴侣的剪贴板历史（`ClipboardHistory` 0x060A、`ClipboardHistoryAction` 0x8607，11.10 节）于 2026-12-10 补充：只新增消息，已有消息的字节布局不变，不升版本号；伴侣连接自己的版本升到 3（11.2 节），伴侣连接的单条消息上限由 16 KiB 提到 64 KiB（3.1 节），因为一次要带上一份历史。
+> 状态：**v1 已定稿**（2026-10-01 用户批准，ADR-0025）。同日在发布前修订（尚无任何已部署实现，不升版本号）：触控帧与安全区（ADR-0030）、会话续连 / 可丢弃帧 / 统一时钟（ADR-0035）、服务端就绪信号（ADR-0037 R1）。接收端反馈消息 `ReceiverReport` 于 2026-10-03 补充（ADR-0051，用户确认）；WiFi 直连传输（第 10 章）在 M5 补充。`ForegroundAppChanged` 末尾的 `flags`（位 0 = 游戏）于 2026-10-30 补充（ADR-0072 第 1 节，起点面板据此判断前台是不是游戏；仍在发布前、尚无已部署实现，不升版本号）。伴侣 App 连接（第 11 章：分区 `0x06`、帧上下文"伴侣连接"、基本类型 `blob8`）于 2026-11-02 补充（ADR-0086）：只新增类型与上下文，已有消息的字节布局不变，不升版本号。设备状态（`SubscribeStatus` 0x030B、`DeviceStatus` 0x8305、能力位 11）于 2026-11-06 补充（ADR-0098）：只新增消息与能力位，已有消息的字节布局不变，不升版本号。手柄直通（`UhidCreate` 末尾的 `bus`、`UhidFeature` 0x0113、`UhidStatus` 0x8111、能力位 12）于 2026-11-06 补充（ADR-0103）：仍在发布前、尚无已部署实现，客户端与服务端随程序一起发布，不升版本号。伴侣截图（`ScreenshotRequest` 0x0607、`ScreenshotChunk` 0x8604、`ScreenshotFailed` 0x8605，11.8 节）于 2026-11-06 补充（ADR-0105 第 5 节）：只新增伴侣分区的消息，已有消息的字节布局不变，不升版本号。伴侣连接的版本 2（`CompanionSettings` 0x0608、`CompanionSettingChange` 0x8606、11.2 节的版本协商与 11.9 节的设置同步）于 2026-11-11 补充（ADR-0112 第 5.2 节）：只新增伴侣分区的消息，已有消息的字节布局不变；升的是伴侣连接自己的版本（`CompanionHello.version`），主协议版本不变，电脑对只会版本 1 的伴侣照旧说版本 1。屏幕开关翻转（`ToggleScreen` 0x030C、能力位 3）于 2026-11-28 补充：只新增一条无负载消息，已有消息的字节布局不变，不升版本号。剪贴板里的文件（`ClipboardFile` 0x8306）与伴侣的剪贴板历史（`ClipboardHistory` 0x060A、`ClipboardHistoryAction` 0x8607，11.10 节）于 2026-12-10 补充：只新增消息，已有消息的字节布局不变，不升版本号；伴侣连接自己的版本升到 3（11.2 节），伴侣连接的单条消息上限由 16 KiB 提到 64 KiB（3.1 节），因为一次要带上一份历史。手机自身的媒体音量（`SetPhoneVolume` 0x030D、`PhoneVolume` 0x8307、能力位 13）于 2026-12-20 补充：只新增消息与能力位，已有消息的字节布局不变，不升版本号。
 > 本文件是客户端（C++，`src/protocol`）、服务端与伴侣 App（Java，`android/protocol`）的唯一事实来源。
 > 改动流程：先改本文件 → 再改 `vectors/` → 两侧实现 → 两侧测试全绿，才可提交。任何字节布局变化都必须提升协议版本。
 
@@ -177,7 +177,8 @@ adb 隧道传输（v1）：服务端在抽象 socket 上监听，客户端经 `a
 | | | 10 | 独立显示器（第 7 章） |
 | | | 11 | 设备状态：电量、温度、CPU 占用（第 7 章） |
 | | | 12 | 手柄直通：`UhidFeature`、`UhidCreate.bus`、`UhidStatus`（第 7 章） |
-| | | 13–31 | 保留（必须为 0） |
+| | | 13 | 手机媒体音量：`SetPhoneVolume` / `PhoneVolume`（第 7 章） |
+| | | 14–31 | 保留（必须为 0） |
 
 服务端只为实际可用的功能置位（例如设备没有剪贴板服务时不置位 0，输入注入被拒时不置位 1）；客户端只对已置位的功能发送对应消息。
 
@@ -226,6 +227,7 @@ adb 隧道传输（v1）：服务端在抽象 socket 上监听，客户端经 `a
 | 0x030A | SetShowTouches | `on bool` |
 | 0x030B | SubscribeStatus | `on bool` · `periodMs u16（500–60000）`（订阅设备状态，语义见第 7 章） |
 | 0x030C | ToggleScreen | 无负载（设备按**自己**的真实电源状态翻转：亮着就熄灭，灭着就点亮。语义见第 7 章） |
+| 0x030D | SetPhoneVolume | `volumePercent u8`（0–100；把手机自身的媒体音量设到这个百分比。服务端按自己的音量档位取整，并把实际落到的档位经 `PhoneVolume` 报回。语义见第 7 章） |
 
 ### 5.4 连接维护（0x04xx）
 
@@ -251,6 +253,7 @@ adb 隧道传输（v1）：服务端在抽象 socket 上监听，客户端经 `a
 | 0x8303 | DisplayChanged | `display Display`（4.1 节结构） |
 | 0x8304 | ForegroundAppChanged | `package str8（≤ 255）` · `activity str8（≤ 255）` · `flags u8`（位 0 = `game` 游戏；其余保留） |
 | 0x8305 | DeviceStatus | `batteryPercent u8`（电量百分比 0–100，255 = 未知）· `charging bool`（正在充电）· `temperatureDeciC i16`（电池温度，单位 0.1 °C，-32768 = 未知）· `cpuPermille u16`（CPU 占用，千分之一 0–1000，65535 = 未知）（共 6 字节） |
+| 0x8307 | PhoneVolume | `volumePercent u8`（0–100；手机自身媒体音量当前所在的百分比。语义见第 7 章） |
 | 0x8401 | Pong | `nonce u32` · `clientTimeUs u64` · `serverTimeUs u64` |
 | 0x8402 | Goodbye | `reason u16` · `message str16（≤ 1024）` |
 | 0x8403 | Notice | `level u8`（0 信息、1 警告、2 错误）· `code u16` · `message str16（≤ 1024）` |
@@ -322,6 +325,7 @@ adb 隧道传输（v1）：服务端在抽象 socket 上监听，客户端经 `a
   - 电量、充电与电池温度取系统电池广播（`Intent.ACTION_BATTERY_CHANGED`）的粘性数据：`batteryPercent` = `level × 100 / scale` 四舍五入，最大 100；`charging` 在状态为"正在充电"，或"已充满"且接着电源时为 1；`temperatureDeciC` 即广播里的 `temperature`（本来就以 0.1 °C 计）。拿不到广播、广播说没有电池（`present` 为假）、数值缺失或超出字段范围时，相应的项报未知，`charging` 为 0。
   - CPU 占用是两次采样之间全部 CPU 的占用：取 `/proc/stat` 第一行（`cpu` 合计）的 user、nice、system、idle、iowait、irq、softirq、steal（老内核缺的项不计），总时间为它们之和，空闲为 idle + iowait，`cpuPermille` = (Δ总 − Δ空闲) / Δ总，以千分之一四舍五入。订阅后的第一条没有上一次采样，以及读不到 `/proc/stat`、Δ总不为正或空闲时间倒退时报未知。
   - 不用 `dumpsys`（R5）。
+- **手机音量**（能力位 13）：电脑不接管声音时，音量滑条控制的是手机自身的媒体音量。服务端能读写手机媒体音量（`STREAM_MUSIC`）时置位 13。`SetPhoneVolume` 把 `volumePercent` 换算成服务端的音量档位（`index = round(volumePercent × max / 100)`，夹在 0–max）后设置，随即把实际落到的档位换算成百分比发一条 `PhoneVolume`；音量档位比百分比粗时，`PhoneVolume` 的值就是滑条应当回显的值。服务端在状态订阅期间每次采样把当前百分比与上次发出的比较，变化时（含订阅后的第一条）发 `PhoneVolume`，手机自己调了音量也照此上报。客户端在每次进入串流（含续连）后按需要重发 `SubscribeStatus`。不支持这项能力的服务端不置位 13，客户端退回音量按键。
 - **接收端反馈与码率控制**（ADR-0051；adb 隧道与 WiFi 直连相同）：视频通道打开期间，客户端每 200 ms 发送一条 `ReceiverReport`，期间没有收到数据帧也照发；每条视频连接在收到第一个会话描述之前不发送（会话号 0 保留）。
   - `videoSession` 为统计所属的编码会话，会话变化时先发出上一会话的报告再重新累计；`intervalUs` 为本报告覆盖的客户端时长；`frames`、`bytes` 为期间收到的数据帧数与视频通道字节数（含包头）。
   - `delayMinUs` / `delayMeanUs` / `delayMaxUs` 为期间每个数据帧"收齐时刻（客户端单调时钟）−（`ptsUs` + `encodeDelayUs`）"的最小 / 平均 / 最大值。两端时钟差未知，只有差值有意义；期间没有数据帧时三者为 0。

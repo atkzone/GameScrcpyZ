@@ -2078,6 +2078,8 @@ void DeviceManager::connectDevice(const QString& serial)
         connectApps(serial, row.controller);
         connect(row.controller, &SessionController::deviceStatusArrived, this,
                 [this, serial](const protocol::DeviceStatus& status) { phoneStatusArrived(serial, status); });
+        connect(row.controller, &SessionController::phoneVolumeArrived, this,
+                [this, serial](int percent) { phoneVolumeArrived(serial, percent); });
     }
     if (!row.controller->active()) {
         row.screenOff = false;
@@ -2192,12 +2194,22 @@ void DeviceManager::setVolume(const QString& serial, double volume)
     const bool phoneOwnsSound = !m_settings.effective(row.deviceId.toStdString()).audio.enabled &&
                                 row.controller != nullptr && row.capture == nullptr;
     if (phoneOwnsSound) {
-        // The phone keeps its own sound, so the slider walks the phone's volume instead of the
-        // computer's player: each step of the slider is one press of a volume key.
-        const int steps = static_cast<int>(std::lround((row.volume - previous) * kPhoneVolumeSteps));
-        const int key = steps > 0 ? kKeyVolumeUp : kKeyVolumeDown;
-        for (int i = 0; i < std::abs(steps); ++i) {
-            row.controller->pressKey(key);
+        // The phone keeps its own sound, so the slider sets the phone's media volume instead of the
+        // computer's player. A server that knows the volume message is told the percentage directly
+        // and reports back the step the phone landed on; an older server is walked by volume keys.
+        if (hasCapability(row, protocol::Welcome::kPhoneVolume)) {
+            const int percent = static_cast<int>(std::lround(row.volume * 100.0));
+            row.volume = percent / 100.0;
+            row.controller->setPhoneVolume(percent);
+        } else {
+            const int steps = static_cast<int>(std::lround((row.volume - previous) * kPhoneVolumeSteps));
+            const int key = steps > 0 ? kKeyVolumeUp : kKeyVolumeDown;
+            for (int i = 0; i < std::abs(steps); ++i) {
+                row.controller->pressKey(key);
+            }
+        }
+        if (row.mirror != nullptr) {
+            row.mirror->setVolume(row.volume);
         }
         rowChanged(index);
         return;
@@ -2239,7 +2251,7 @@ void DeviceManager::setSoundTakenOver(const QString& serial, bool on)
     if (index < 0) {
         return;
     }
-    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    Row& row = m_rows[static_cast<std::size_t>(index)];
     if (row.deviceId.isEmpty()) {
         return;
     }
@@ -2252,6 +2264,9 @@ void DeviceManager::setSoundTakenOver(const QString& serial, bool on)
     if (row.controller != nullptr) {
         row.controller->setAudioEnabled(on, m_settings.effective(row.deviceId.toStdString()).audio.bitrateKbps);
     }
+    // Leaving the sound on the phone means the volume slider now needs the phone's own volume
+    // reported; taking it over again means it does not.
+    syncPhoneStatus(row);
     rowChanged(index);
 }
 
@@ -7838,7 +7853,7 @@ void DeviceManager::syncPhoneStatus(Row& row)
     const bool available = row.host.isEmpty() && hasCapability(row, protocol::Welcome::kDeviceStatus);
     const bool shown = on && row.host.isEmpty() && row.mirror != nullptr;
     if (row.controller != nullptr) {
-        row.controller->setStatusReports(shown);
+        row.controller->setStatusReports(shown || phoneVolumeNeeded(row));
     }
     if (!shown || !available) {
         row.phoneStatusText.clear();
@@ -7864,6 +7879,35 @@ void DeviceManager::phoneStatusArrived(const QString& serial, const protocol::De
     }
     row.phoneStatusText = PhoneStatus::of(status).text();
     syncPhoneStatus(row);
+}
+
+bool DeviceManager::phoneVolumeNeeded(const Row& row)
+{
+    return row.controller != nullptr && row.capture == nullptr &&
+           !m_settings.effective(row.deviceId.toStdString()).audio.enabled &&
+           hasCapability(row, protocol::Welcome::kPhoneVolume);
+}
+
+void DeviceManager::phoneVolumeArrived(const QString& serial, int percent)
+{
+    const int index = indexOf(serial);
+    if (index < 0 || percent < 0 || percent > 100) {
+        return;
+    }
+    Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.controller == nullptr || row.capture != nullptr ||
+        m_settings.effective(row.deviceId.toStdString()).audio.enabled) {
+        return;
+    }
+    const double value = percent / 100.0;
+    if (!qFuzzyCompare(row.volume + 1.0, value + 1.0)) {
+        row.volume = value;
+        rowChanged(index);
+    }
+    // The slider may have been opened after the phone's volume last changed.
+    if (row.mirror != nullptr) {
+        row.mirror->setVolume(row.volume);
+    }
 }
 
 std::shared_ptr<ControlChannel> DeviceManager::channelOf(const Row& row)

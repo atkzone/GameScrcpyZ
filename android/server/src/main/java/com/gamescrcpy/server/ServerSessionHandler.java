@@ -9,6 +9,7 @@ import com.gamescrcpy.protocol.Message;
 import com.gamescrcpy.protocol.Messages.BackOrScreenOn;
 import com.gamescrcpy.protocol.Messages.ConfigureAudio;
 import com.gamescrcpy.protocol.Messages.ConfigureVideo;
+import com.gamescrcpy.protocol.Messages.DeviceStatus;
 import com.gamescrcpy.protocol.Messages.DisplayChanged;
 import com.gamescrcpy.protocol.Messages.GetClipboard;
 import com.gamescrcpy.protocol.Messages.Key;
@@ -24,6 +25,8 @@ import com.gamescrcpy.protocol.Messages.SetDisplayPower;
 import com.gamescrcpy.protocol.Messages.SetOrientation;
 import com.gamescrcpy.protocol.Messages.SetMaxFps;
 import com.gamescrcpy.protocol.Messages.SetShowTouches;
+import com.gamescrcpy.protocol.Messages.PhoneVolume;
+import com.gamescrcpy.protocol.Messages.SetPhoneVolume;
 import com.gamescrcpy.protocol.Messages.ToggleScreen;
 import com.gamescrcpy.protocol.Messages.SetVideoBitrate;
 import com.gamescrcpy.protocol.Messages.SetVideoPaused;
@@ -59,6 +62,7 @@ import com.gamescrcpy.server.uhid.DevUhid;
 import com.gamescrcpy.server.uhid.UhidManager;
 import com.gamescrcpy.server.video.VideoController;
 import com.gamescrcpy.server.wrappers.Apps;
+import com.gamescrcpy.server.wrappers.AudioServiceVolume;
 import com.gamescrcpy.server.wrappers.BatteryBroadcast;
 import com.gamescrcpy.server.wrappers.Clipboard;
 import com.gamescrcpy.server.wrappers.DisplayPower;
@@ -67,6 +71,7 @@ import com.gamescrcpy.server.wrappers.DisplayWatcher;
 import com.gamescrcpy.server.wrappers.Displays;
 import com.gamescrcpy.server.wrappers.ForegroundApps;
 import com.gamescrcpy.server.wrappers.InputInjector;
+import com.gamescrcpy.server.wrappers.MediaVolume;
 import com.gamescrcpy.server.wrappers.PlatformException;
 import com.gamescrcpy.server.wrappers.PowerState;
 import com.gamescrcpy.server.wrappers.Screenshots;
@@ -104,6 +109,7 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
     private final BulkRequests bulkRequests = new BulkRequests();
     private final ScreenshotService screenshots;
     private final DeviceStatusSampler status;
+    private final MediaVolume mediaVolume;
     private final SystemPanels panels;
     private final Map<Integer, DisplaySnapshot> reported = new HashMap<>();
     private DisplayWatcher watcher;
@@ -182,7 +188,25 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
             Log.w("lossless screenshots cannot be taken", e);
         }
         this.screenshots = screenshotService;
-        this.status = new DeviceStatusSampler(batteryBroadcast(), DeviceStatusSampler::readProcStat, this::send);
+        MediaVolume volume = null;
+        try {
+            volume = AudioServiceVolume.create();
+        } catch (PlatformException e) {
+            Log.w("the phone's own volume cannot be read or changed", e);
+        }
+        this.mediaVolume = volume;
+        this.status = new DeviceStatusSampler(batteryBroadcast(), DeviceStatusSampler::readProcStat,
+                volume == null ? null : volume::readPercent, new DeviceStatusSampler.Sink() {
+                    @Override
+                    public void send(DeviceStatus status) {
+                        ServerSessionHandler.this.send(status);
+                    }
+
+                    @Override
+                    public void sendVolume(PhoneVolume report) {
+                        ServerSessionHandler.this.send(report);
+                    }
+                });
         SystemPanels.Platform statusBar;
         try {
             statusBar = StatusBar.create();
@@ -226,6 +250,9 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
             capabilities |= Constants.CAPABILITY_SCREENSHOT;
         }
         capabilities |= Constants.CAPABILITY_DEVICE_STATUS;
+        if (mediaVolume != null) {
+            capabilities |= Constants.CAPABILITY_PHONE_VOLUME;
+        }
         return capabilities;
     }
 
@@ -357,6 +384,8 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
             }
         } else if (message instanceof ToggleScreen) {
             toggleScreen();
+        } else if (message instanceof SetPhoneVolume set) {
+            setPhoneVolume(set.volumePercent);
         } else if (message instanceof SetOrientation orient) {
             if (orientation != null) {
                 try {
@@ -486,6 +515,22 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
         }
         final VideoSessionInfo info = current.info();
         return new TouchGeometry(current.number(), (int) info.displayId, info.displayWidth, info.displayHeight);
+    }
+
+    // The computer's volume slider, while the sound stays on the phone. The answer is the step the
+    // phone actually landed on, sent at once so the slider snaps to it without waiting for the next
+    // status report.
+    private void setPhoneVolume(int percent) {
+        if (mediaVolume == null) {
+            return;
+        }
+        try {
+            final PhoneVolume report = new PhoneVolume();
+            report.volumePercent = mediaVolume.setPercent(percent);
+            send(report);
+        } catch (PlatformException e) {
+            notice(ErrorCode.PERMISSION_DENIED, "the phone refused to change its volume: " + e.getMessage());
+        }
     }
 
     // The client cannot know whether the phone is awake - it only remembers what it last asked

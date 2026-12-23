@@ -37,6 +37,7 @@ public enum MessageType {
     SET_SHOW_TOUCHES(0x030A, "SetShowTouches", Messages.SetShowTouches::new),
     SUBSCRIBE_STATUS(0x030B, "SubscribeStatus", Messages.SubscribeStatus::new),
     TOGGLE_SCREEN(0x030C, "ToggleScreen", Messages.ToggleScreen::new),
+    SET_PHONE_VOLUME(0x030D, "SetPhoneVolume", Messages.SetPhoneVolume::new),
 
     PING(0x0401, "Ping", Messages.Ping::new),
     GOODBYE(0x0402, "Goodbye", Messages.Goodbye::new),
@@ -63,6 +64,7 @@ public enum MessageType {
     DISPLAY_CHANGED(0x8303, "DisplayChanged", Messages.DisplayChanged::new),
     FOREGROUND_APP_CHANGED(0x8304, "ForegroundAppChanged", Messages.ForegroundAppChanged::new),
     DEVICE_STATUS(0x8305, "DeviceStatus", Messages.DeviceStatus::new),
+    PHONE_VOLUME(0x8307, "PhoneVolume", Messages.PhoneVolume::new),
     PONG(0x8401, "Pong", Messages.Pong::new),
     SERVER_GOODBYE(0x8402, "ServerGoodbye", Messages.ServerGoodbye::new),
     NOTICE(0x8403, "Notice", Messages.Notice::new),

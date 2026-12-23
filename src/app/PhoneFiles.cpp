@@ -45,6 +45,37 @@ int nextDragRun()
     return counter.fetch_add(1, std::memory_order_relaxed);
 }
 
+void addKnownFolder(QStringList& known, const QString& path)
+{
+    const std::optional<QString> clean = phoneFolder(path);
+    if (clean && !known.contains(*clean)) {
+        known.append(*clean);
+    }
+}
+
+int suggestionRank(const QString& name, const QString& prefix)
+{
+    if (prefix.isEmpty()) {
+        return 0;
+    }
+    if (name.compare(prefix, Qt::CaseInsensitive) == 0) {
+        return 0;
+    }
+    if (name.startsWith(prefix, Qt::CaseInsensitive)) {
+        return 1;
+    }
+    if (name.contains(prefix, Qt::CaseInsensitive)) {
+        return 2;
+    }
+    qsizetype at = 0;
+    for (const QChar each : name) {
+        if (at < prefix.size() && each.toCaseFolded() == prefix.at(at).toCaseFolded()) {
+            ++at;
+        }
+    }
+    return at == prefix.size() ? 3 : -1;
+}
+
 }
 
 QString filesRoot()
@@ -137,6 +168,80 @@ NameProblem checkName(const QString& name, const QStringList& taken, const QStri
         return NameProblem::Taken;
     }
     return NameProblem::None;
+}
+
+PathSuggestionQuery pathSuggestionQuery(const QString& text)
+{
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+    const qsizetype slash = trimmed.lastIndexOf(u'/');
+    if (slash < 0) {
+        return PathSuggestionQuery{.parent = {}, .prefix = trimmed};
+    }
+    const QString rawParent = slash == 0 ? QStringLiteral("/") : trimmed.left(slash);
+    const std::optional<QString> parent = phoneFolder(rawParent);
+    if (!parent) {
+        return PathSuggestionQuery{.parent = {}, .prefix = trimmed};
+    }
+    return PathSuggestionQuery{.parent = *parent, .prefix = trimmed.mid(slash + 1)};
+}
+
+QStringList suggestPhoneFolders(const QString& text, const QStringList& known, int limit)
+{
+    const PathSuggestionQuery query = pathSuggestionQuery(text);
+    if (limit <= 0 || (query.parent.isEmpty() && query.prefix.isEmpty())) {
+        return {};
+    }
+    struct Candidate {
+        QString path;
+        QString name;
+        int rank = 0;
+    };
+    std::vector<Candidate> candidates;
+    QSet<QString> seen;
+    for (const QString& raw : known) {
+        const std::optional<QString> clean = phoneFolder(raw);
+        if (!clean || seen.contains(*clean)) {
+            continue;
+        }
+        const QString path = *clean;
+        const QString name = remoteName(path);
+        int rank = -1;
+        if (!query.parent.isEmpty()) {
+            if (remoteParent(path) != query.parent) {
+                continue;
+            }
+            rank = suggestionRank(name, query.prefix);
+        } else {
+            rank = query.prefix.startsWith(u'/') ? suggestionRank(path, query.prefix)
+                                                 : suggestionRank(name, query.prefix);
+        }
+        if (rank < 0) {
+            continue;
+        }
+        seen.insert(path);
+        candidates.push_back(Candidate{.path = path, .name = name, .rank = rank});
+    }
+    std::ranges::stable_sort(candidates, [](const Candidate& a, const Candidate& b) {
+        if (a.rank != b.rank) {
+            return a.rank < b.rank;
+        }
+        const int order = QString::compare(a.name, b.name, Qt::CaseInsensitive);
+        if (order != 0) {
+            return order < 0;
+        }
+        return a.path < b.path;
+    });
+    QStringList result;
+    for (const Candidate& each : candidates) {
+        if (result.size() >= limit) {
+            break;
+        }
+        result.append(each.path);
+    }
+    return result;
 }
 
 PhoneFileModel::PhoneFileModel(QObject* parent) : QAbstractListModel(parent) {}
@@ -582,6 +687,20 @@ bool PhoneFiles::canGoUp() const
     return !m_serial.isEmpty() && m_folder != filesRoot();
 }
 
+bool PhoneFiles::canGoBack() const
+{
+    return !m_serial.isEmpty() && (!m_history.isEmpty() || canGoUp());
+}
+
+QStringList PhoneFiles::addressSuggestions(const QString& text)
+{
+    if (m_serial.isEmpty() || !online()) {
+        return {};
+    }
+    const QStringList known = knownFoldersFor(text);
+    return suggestPhoneFolders(text, known, 8);
+}
+
 QString PhoneFiles::problem() const
 {
     if (m_serial.isEmpty()) {
@@ -658,9 +777,13 @@ void PhoneFiles::open(const QString& serial)
         m_restoring = !remembered.isEmpty();
         m_restoreHops = 0;
         m_listProblem.clear();
+        m_history.clear();
+        m_knownFolders.clear();
+        m_suggestTried.clear();
         ++m_generation;
         m_loading = false;
         m_relist = false;
+        rememberKnownFolders();
         recallAccess(m_folder);
         m_model.reset(m_folder, {});
         m_transferModel.reset(serial.isEmpty() ? std::vector<TransferJob>() : m_transfers.jobs(serial));
@@ -680,24 +803,131 @@ void PhoneFiles::close()
 
 bool PhoneFiles::openFolder(const QString& path)
 {
+    return showFolder(path, true);
+}
+
+bool PhoneFiles::showFolder(const QString& folder, bool remember)
+{
     if (m_serial.isEmpty()) {
         return false;
     }
-    const std::optional<QString> folder = phoneFolder(path);
-    if (!folder) {
-        emit notice(tr("That is not a folder on the phone: %1").arg(path.trimmed()), QStringLiteral("warn"));
+    const std::optional<QString> clean = phoneFolder(folder);
+    if (!clean) {
+        emit notice(tr("That is not a folder on the phone: %1").arg(folder.trimmed()), QStringLiteral("warn"));
         return false;
+    }
+    if (remember && !m_folder.isEmpty() && m_folder != *clean) {
+        if (m_history.isEmpty() || m_history.back() != m_folder) {
+            m_history.append(m_folder);
+        }
+        constexpr qsizetype kMostHistory = 64;
+        while (m_history.size() > kMostHistory) {
+            m_history.removeFirst();
+        }
     }
     m_restoring = false;
     m_restoreHops = 0;
-    m_folder = *folder;
+    m_folder = *clean;
     m_listProblem.clear();
+    rememberKnownFolders();
     recallAccess(m_folder);
     m_model.reset(m_folder, {});
     emit folderChanged();
     list(true);
     emit stateChanged();
     return true;
+}
+
+bool PhoneFiles::back()
+{
+    if (m_serial.isEmpty()) {
+        return false;
+    }
+    while (!m_history.isEmpty()) {
+        const QString target = m_history.takeLast();
+        if (target != m_folder && phoneFolder(target)) {
+            return showFolder(target, false);
+        }
+    }
+    if (canGoUp()) {
+        return showFolder(remoteParent(m_folder), false);
+    }
+    return false;
+}
+
+QStringList PhoneFiles::knownFoldersFor(const QString& text)
+{
+    if (m_serial.isEmpty() || !online()) {
+        return m_knownFolders;
+    }
+    const PathSuggestionQuery query = pathSuggestionQuery(text);
+    if (query.parent.isEmpty() || m_suggestTried.contains(query.parent)) {
+        return m_knownFolders;
+    }
+    m_suggestTried.insert(query.parent);
+    const QString serial = m_serial;
+    const QString folder = query.parent;
+    post([this, serial, folder] {
+        [[maybe_unused]] const Activity looking("phone files: listing a folder for address suggestions");
+        const adb::AdbResult<std::vector<adb::RemoteEntry>> result =
+            m_backend.list(serial.toStdString(), folder.toStdString());
+        QStringList children;
+        if (result) {
+            for (const adb::RemoteEntry& entry : *result) {
+                if (entry.directory) {
+                    children.append(remoteChild(folder, QString::fromStdString(entry.name)));
+                }
+            }
+        }
+        const bool ok = result.has_value();
+        QMetaObject::invokeMethod(
+            this, [this, serial, folder, ok, children = std::move(children)] {
+                suggestionsListed(serial, folder, ok, children);
+            },
+            Qt::QueuedConnection);
+    });
+    return m_knownFolders;
+}
+
+void PhoneFiles::rememberKnownFolders()
+{
+    if (m_serial.isEmpty() || m_folder.isEmpty()) {
+        return;
+    }
+    addKnownFolder(m_knownFolders, m_folder);
+    QString path = m_folder;
+    while (path != filesRoot()) {
+        const QString parent = remoteParent(path);
+        if (parent == path) {
+            break;
+        }
+        addKnownFolder(m_knownFolders, parent);
+        path = parent;
+    }
+}
+
+void PhoneFiles::suggestionsListed(const QString& serial, const QString& folder, bool ok,
+                                   const QStringList& children)
+{
+    if (serial.isEmpty() || serial != m_serial) {
+        return;
+    }
+    bool changed = false;
+    if (ok) {
+        if (!m_knownFolders.contains(folder)) {
+            addKnownFolder(m_knownFolders, folder);
+            changed = true;
+        }
+        for (const QString& child : children) {
+            if (!m_knownFolders.contains(child)) {
+                addKnownFolder(m_knownFolders, child);
+                changed = true;
+            }
+        }
+    }
+    if (changed) {
+        emit suggestionsChanged();
+    }
 }
 
 void PhoneFiles::enter(int row)
@@ -882,6 +1112,93 @@ bool PhoneFiles::pasteFrom(PhoneFiles& source, const QString& folder)
         }
     };
     return carry(source.m_clipboard, folder, cut, std::move(done));
+}
+
+bool PhoneFiles::importFromPhones(const std::vector<PhoneImportItem>& items, bool cut,
+                                  std::function<void(const QStringList&)> done, const QString& folder)
+{
+    if (!online() || items.empty()) {
+        return false;
+    }
+    const std::optional<QString> destination = phoneFolder(folder.isEmpty() ? m_folder : folder);
+    if (!destination) {
+        return false;
+    }
+    if (m_importTotal > 0) {
+        emit notice(tr("Another transfer between phones is still running"), QStringLiteral("warn"));
+        return false;
+    }
+    std::vector<PhoneImportItem> unique;
+    QStringList seen;
+    for (const PhoneImportItem& item : items) {
+        if (item.serial.isEmpty() || item.path.isEmpty()) {
+            continue;
+        }
+        if (item.serial == m_serial) {
+            emit notice(tr("Those files are already on this phone"), QStringLiteral("warn"));
+            return false;
+        }
+        const std::optional<QString> clean = phoneFolder(item.path);
+        if (!clean) {
+            continue;
+        }
+        const QString key = item.serial + u'\n' + *clean;
+        if (seen.contains(key)) {
+            continue;
+        }
+        seen.append(key);
+        unique.push_back(PhoneImportItem{.serial = item.serial, .path = *clean});
+    }
+    if (unique.empty()) {
+        return false;
+    }
+    const std::filesystem::path root =
+        m_dragRoot / QStringLiteral("import-%1-%2-%3")
+                        .arg(QString::number(QCoreApplication::applicationPid()),
+                             QString::number(QDateTime::currentMSecsSinceEpoch()),
+                             QString::number(nextDragRun()))
+                        .toStdWString();
+    std::error_code error;
+    std::filesystem::create_directories(root, error);
+    if (error) {
+        emit notice(tr("A temporary folder for the transfer could not be made"), QStringLiteral("bad"));
+        return false;
+    }
+    m_importRoot = root;
+    m_importSerial = m_serial;
+    m_importFolder = *destination;
+    m_importTotal = static_cast<int>(unique.size());
+    m_importFailed = 0;
+    m_importPendingDeletes = 0;
+    m_importCut = cut;
+    m_importDoneKeys.clear();
+    m_importError.clear();
+    m_importDone = std::move(done);
+    m_imports.clear();
+    for (std::size_t i = 0; i < unique.size(); ++i) {
+        const PhoneImportItem& item = unique[i];
+        const std::filesystem::path slot = root / std::to_wstring(i);
+        const QString local = QString::fromStdWString(slot.wstring());
+        const QString key = item.serial + u'\n' + item.path;
+        const qint64 id = m_transfers.pull(item.serial, item.path, local, QStringLiteral("files-import"));
+        m_imports[id] = ImportItem{.sourceSerial = item.serial,
+                                   .sourcePath = item.path,
+                                   .name = remoteName(item.path),
+                                   .key = key,
+                                   .stage = 0};
+    }
+    // A request refused at once finishes before its entry is in the map above; catch it up here.
+    std::vector<qint64> ids;
+    ids.reserve(m_imports.size());
+    for (const auto& each : m_imports) {
+        ids.push_back(each.first);
+    }
+    for (const qint64 id : ids) {
+        if (const std::optional<TransferJob> job = m_transfers.job(id); job && job->finished()) {
+            importUpdated(*job);
+        }
+    }
+    return true;
 }
 
 
@@ -1101,7 +1418,9 @@ bool PhoneFiles::rowIsFolder(int row) const
 bool PhoneFiles::receive(const QStringList& paths, bool cut)
 {
     return carryInto(paths, m_folder, cut);
-}bool PhoneFiles::receive(const QStringList& paths, bool cut, std::function<void(bool)> done)
+}
+
+bool PhoneFiles::receive(const QStringList& paths, bool cut, std::function<void(bool)> done)
 {
     return carryInto(paths, m_folder, cut, std::move(done));
 }
@@ -1424,6 +1743,21 @@ void PhoneFiles::listed(quint64 generation, adb::AdbResult<std::vector<adb::Remo
         if (!chosen.isEmpty()) {
             m_model.selectNames(chosen);
         }
+        // Everything listed from now on can be offered by the address field later.
+        bool knownChanged = false;
+        for (const PhoneEntry& entry : m_model.entries()) {
+            if (!entry.directory) {
+                continue;
+            }
+            const QString child = remoteChild(m_folder, entry.name);
+            if (!m_knownFolders.contains(child)) {
+                addKnownFolder(m_knownFolders, child);
+                knownChanged = true;
+            }
+        }
+        if (knownChanged) {
+            emit suggestionsChanged();
+        }
         m_listProblem.clear();
         m_restoring = false;
         m_restoreHops = 0;
@@ -1442,6 +1776,7 @@ void PhoneFiles::listed(quint64 generation, adb::AdbResult<std::vector<adb::Remo
             m_model.reset(m_folder, {});
         } else {
             m_folder = parent;
+            rememberKnownFolders();
             m_model.reset(m_folder, {});
             m_listProblem.clear();
             recallAccess(m_folder);
@@ -1514,6 +1849,7 @@ void PhoneFiles::transferUpdated(const QVariantMap& update)
         return;
     }
     dragUpdated(*job);
+    importUpdated(*job);
     if (m_serial.isEmpty() || job->serial != m_serial) {
         return;
     }
@@ -1543,6 +1879,137 @@ void PhoneFiles::transferUpdated(const QVariantMap& update)
                         ? tr("Could not upload %1: %2").arg(job->name, job->message)
                         : tr("Could not download %1: %2").arg(job->name, job->message),
                     QStringLiteral("bad"));
+    }
+}
+
+void PhoneFiles::importUpdated(const TransferJob& job)
+{
+    const auto found = m_imports.find(job.id);
+    if (found == m_imports.end()) {
+        return;
+    }
+    ImportItem item = found->second;
+    if (job.state == TransferState::Failed || job.state == TransferState::Cancelled) {
+        m_imports.erase(found);
+        ++m_importFailed;
+        if (m_importError.isEmpty() && job.state == TransferState::Failed) {
+            m_importError = job.message;
+        }
+        finishImportIfDone();
+        return;
+    }
+    if (job.state != TransferState::Done) {
+        return;
+    }
+    if (item.stage == 0) {
+        const QString local = job.local;
+        m_imports.erase(found);
+        if (local.isEmpty()) {
+            ++m_importFailed;
+            if (m_importError.isEmpty()) {
+                m_importError = tr("The file could not be copied from the other phone");
+            }
+            finishImportIfDone();
+            return;
+        }
+        item.local = local;
+        item.stage = 1;
+        const qint64 pushId = m_transfers.push(m_importSerial, local, m_importFolder, QStringLiteral("files-import"));
+        m_imports[pushId] = item;
+        if (const std::optional<TransferJob> pushJob = m_transfers.job(pushId); pushJob && pushJob->finished()) {
+            importUpdated(*pushJob);
+        }
+        return;
+    }
+    if (item.stage == 1) {
+        if (m_importCut) {
+            // The entry stays until the source is gone, so a batch is never called finished while a
+            // move still has something to delete.
+            found->second.stage = 2;
+            ++m_importPendingDeletes;
+            const QString sourceSerial = item.sourceSerial;
+            const QString sourcePath = item.sourcePath;
+            const QString key = item.key;
+            post([this, sourceSerial, sourcePath, key] {
+                [[maybe_unused]] const Activity removing("phone files: removing a moved file from the other phone");
+                const adb::AdbResult<void> removed =
+                    m_backend.remove(sourceSerial.toStdString(), std::vector<std::string>{sourcePath.toStdString()});
+                const bool ok = removed.has_value();
+                QMetaObject::invokeMethod(
+                    this, [this, key, ok] { importSourceRemoved(key, ok); }, Qt::QueuedConnection);
+            });
+            return;
+        }
+        m_imports.erase(found);
+        m_importDoneKeys.append(item.key);
+        finishImportIfDone();
+        return;
+    }
+}
+
+void PhoneFiles::importSourceRemoved(const QString& key, bool ok)
+{
+    const auto found =
+        std::ranges::find_if(m_imports, [&key](const auto& entry) { return entry.second.key == key; });
+    if (found == m_imports.end()) {
+        return;
+    }
+    m_imports.erase(found);
+    m_importPendingDeletes = std::max(0, m_importPendingDeletes - 1);
+    if (ok) {
+        m_importDoneKeys.append(key);
+    } else {
+        ++m_importFailed;
+        if (m_importError.isEmpty()) {
+            m_importError = tr("The original could not be removed from the other phone");
+        }
+    }
+    finishImportIfDone();
+}
+
+void PhoneFiles::finishImportIfDone()
+{
+    if (!m_imports.empty() || m_importPendingDeletes > 0 || m_importTotal <= 0) {
+        return;
+    }
+    if (!m_importRoot.empty()) {
+        std::error_code error;
+        std::filesystem::remove_all(m_importRoot, error);
+        m_importRoot.clear();
+    }
+    const int total = m_importTotal;
+    const int failed = m_importFailed;
+    const QString errorText = m_importError;
+    const QStringList landed = m_importDoneKeys;
+    const bool cut = m_importCut;
+    const QString importSerial = m_importSerial;
+    std::function<void(const QStringList&)> done = std::move(m_importDone);
+    m_importTotal = 0;
+    m_importFailed = 0;
+    m_importPendingDeletes = 0;
+    m_importCut = false;
+    m_importDoneKeys.clear();
+    m_importError.clear();
+    m_importDone = {};
+    m_importSerial.clear();
+    m_importFolder.clear();
+    if (failed == 0) {
+        const auto count = static_cast<int>(landed.size());
+        emit notice(cut ? tr("Moved %n item(s) from the other phone", "", count)
+                        : tr("Copied %n item(s) from the other phone", "", count),
+                    QStringLiteral("ok"));
+    } else if (!errorText.isEmpty()) {
+        emit notice(tr("Could not transfer %1 of %2 items: %3").arg(failed).arg(total).arg(errorText),
+                    QStringLiteral("bad"));
+    } else {
+        emit notice(tr("Could not transfer %1 of %2 items").arg(failed).arg(total), QStringLiteral("bad"));
+    }
+    if (!importSerial.isEmpty() && importSerial == m_serial) {
+        list(false);
+    }
+    emit stateChanged();
+    if (done) {
+        done(landed);
     }
 }
 

@@ -107,6 +107,8 @@ public:
     void toggleScreen();
     void setOrientation(protocol::OrientationMode mode);
     void setStatusReports(bool on);
+    // The phone's own media volume as a percentage, while the computer leaves the sound on the phone.
+    void setPhoneVolume(int percent);
     bool showSystemPanel(protocol::SystemPanelAction action);
     [[nodiscard]] std::uint32_t capabilities() const noexcept { return m_capabilities; }
     [[nodiscard]] bool canSwitchToUhid() const noexcept
@@ -153,6 +155,7 @@ signals:
     void touchUnavailable();
     void phoneClipboardRead(bool ok, const QString& text);
     void deviceStatusArrived(const gs::protocol::DeviceStatus& status);
+    void phoneVolumeArrived(int percent);
     void padLinkChanged();
     void uhidOutput(quint16 id, const QByteArray& data);
     void uhidStatus(quint16 id, bool recognized, bool vibration);

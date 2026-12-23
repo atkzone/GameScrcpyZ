@@ -10,6 +10,9 @@ Item {
     id: workspace
 
     required property string serial
+    // The phone the second split pane shows. Empty keeps both panes on `serial`; pointing it at
+    // another connected phone is what moves and copies between phones go through.
+    property string secondSerial: ""
 
     // Vertical means a vertical divider, so the panes sit side by side.
     readonly property bool sideBySide: FilePanes.orientation === "vertical"
@@ -31,6 +34,7 @@ Item {
         active: true
         sourceComponent: FilesPage {
             serial: workspace.serial
+            primarySerial: workspace.serial
             pane: 0
             files: FilePanes.firstPane
             onBack: workspace.back()
@@ -49,10 +53,12 @@ Item {
         width: Math.max(0, parent.width - x)
         height: Math.max(0, parent.height - y)
         sourceComponent: FilesPage {
-            serial: workspace.serial
+            serial: workspace.secondSerial !== "" ? workspace.secondSerial : workspace.serial
+            primarySerial: workspace.serial
             pane: 1
             files: FilePanes.secondPane
             compact: true
+            onDeviceRequested: chosen => workspace.secondSerial = chosen === workspace.serial ? "" : chosen
         }
     }
 

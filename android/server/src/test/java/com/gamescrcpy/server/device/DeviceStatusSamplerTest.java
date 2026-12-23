@@ -47,7 +47,13 @@ class DeviceStatusSamplerTest {
     }
 
     private static DeviceStatusSampler sampler(DeviceStatusSampler.Battery battery, Lines cpu) {
-        return new DeviceStatusSampler(battery, cpu, status -> {
+        return new DeviceStatusSampler(battery, cpu, null, status -> {
+        });
+    }
+
+    private static DeviceStatusSampler sampler(DeviceStatusSampler.Battery battery, Lines cpu,
+                                               DeviceStatusSampler.Volume volume) {
+        return new DeviceStatusSampler(battery, cpu, volume, status -> {
         });
     }
 
@@ -173,6 +179,29 @@ class DeviceStatusSamplerTest {
         try (DeviceStatusSampler sampler = sampler(() -> CHARGING_AT_82, new Lines("cpu garbage", FIRST))) {
             assertEquals(DeviceStatus.UNKNOWN_CPU, sampler.sample().cpuPermille);
             assertEquals(DeviceStatus.UNKNOWN_CPU, sampler.sample().cpuPermille);
+        }
+    }
+
+    @Test
+    void theVolumeIsReportedOnTheFirstReadingAndWheneverItChanges() {
+        final int[] percent = {40};
+        try (DeviceStatusSampler sampler = sampler(() -> CHARGING_AT_82, new Lines(FIRST), () -> percent[0])) {
+            assertEquals(40, sampler.pollVolume());
+            assertEquals(-1, sampler.pollVolume());
+            percent[0] = 73;
+            assertEquals(73, sampler.pollVolume());
+            assertEquals(-1, sampler.pollVolume());
+            // A reading the phone could not give leaves the last reported value standing.
+            percent[0] = -1;
+            assertEquals(-1, sampler.pollVolume());
+            percent[0] = 73;
+            assertEquals(-1, sampler.pollVolume());
+            // A new subscription starts over, so the slider is told where the phone is again.
+            sampler.stop();
+            assertEquals(73, sampler.pollVolume());
+        }
+        try (DeviceStatusSampler sampler = sampler(() -> CHARGING_AT_82, new Lines(FIRST), null)) {
+            assertEquals(-1, sampler.pollVolume());
         }
     }
 

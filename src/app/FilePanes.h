@@ -32,6 +32,16 @@ struct FileTab {
     friend bool operator==(const FileTab&, const FileTab&) = default;
 };
 
+// One item held in the staging area: a path and the phone it lives on, so items collected from
+// different folders and even different phones can be moved or copied together later.
+struct StagedFile {
+    QString serial;
+    QString path;
+    QString name;
+
+    friend bool operator==(const StagedFile&, const StagedFile&) = default;
+};
+
 inline constexpr std::size_t kMostTabs = 12;
 inline constexpr std::size_t kPaneCount = 2;
 // Neither side of a split may shrink below a quarter, so one pane cannot be dragged out of sight.
@@ -120,6 +130,9 @@ class FilePanes final : public QObject
     // press that started it records them here: one place for both panes, because the pane a drag
     // lands on is not always the pane it started from.
     Q_PROPERTY(int dragModifiers READ dragModifiers NOTIFY dragModifiersChanged FINAL)
+    // What the staging area holds, in the order it was collected: items from any folder or phone.
+    Q_PROPERTY(QVariantList staging READ staging NOTIFY stagingChanged FINAL)
+    Q_PROPERTY(int stagingCount READ stagingCount NOTIFY stagingChanged FINAL)
 
 public:
     explicit FilePanes(FileBookmarks& memory, QObject* parent = nullptr);
@@ -147,6 +160,8 @@ public:
     [[nodiscard]] int focus() const noexcept { return m_state.focus; }
     [[nodiscard]] int dragPane() const noexcept { return m_dragPane; }
     [[nodiscard]] int dragModifiers() const noexcept { return m_dragModifiers; }
+    [[nodiscard]] QVariantList staging() const;
+    [[nodiscard]] int stagingCount() const noexcept { return static_cast<int>(m_staging.size()); }
     [[nodiscard]] PhoneFiles* firstPane() const noexcept { return m_first; }
     [[nodiscard]] PhoneFiles* secondPane() const noexcept { return m_second; }
     void setPanes(PhoneFiles* first, PhoneFiles* second);
@@ -237,10 +252,20 @@ public:
     // click should not rewrite the file.
     Q_INVOKABLE void setFocus(int pane);
 
+    // The staging area: a place to collect items from any folder (or phone) and then move or copy
+    // them into one pane in a single action. add returns how many were new.
+    Q_INVOKABLE int stageSelected(int pane);
+    Q_INVOKABLE bool stageCarry();
+    Q_INVOKABLE void unstage(int index);
+    Q_INVOKABLE void clearStaging();
+    Q_INVOKABLE bool stagingToPane(int pane, bool cut);
+
 signals:
     void changed();
     void dragPaneChanged();
     void dragModifiersChanged();
+    void stagingChanged();
+    void notice(const QString& text, const QString& tone);
 
 private:
     [[nodiscard]] bool usablePane(int pane) const;
@@ -252,6 +277,9 @@ private:
     // What is being carried: the paths the drag started from when the page said so, otherwise the
     // ones the prepared copies stand for.
     [[nodiscard]] QStringList carryPaths(const PhoneFiles* source) const;
+    [[nodiscard]] static QString stagedKey(const StagedFile& item);
+    int addStaged(const QString& serial, const QStringList& paths);
+    void removeStagedKeys(const QStringList& keys);
     // The pane's own list, or nothing when that pane is not on screen.
     [[nodiscard]] PhoneFiles* paneFiles(int pane) const;
     // Hands the remembered order to both lists. Called when the panes are attached, when another
@@ -274,6 +302,7 @@ private:
     int m_dragModifiers = 0;
     // The phone paths a row drag carries, empty when the drag went through the copies instead.
     QStringList m_dragPaths;
+    std::vector<StagedFile> m_staging;
 };
 
 }

@@ -32,7 +32,7 @@ import java.util.List;
 
 public final class Main {
 
-    public static final String SERVER_VERSION = "2.2.0.Modify26122001";
+    public static final String SERVER_VERSION = "2.2.0.Modify26122301";
 
     private Main() {
     }

@@ -8172,6 +8172,50 @@
         <source>Into %1, without going through this computer</source>
         <translation>放进 %1，不经过这台电脑</translation>
     </message>
+    <message>
+        <source>From this phone to %1</source>
+        <translation>从本机到 %1</translation>
+    </message>
+    <message>
+        <source>Back to the previous folder</source>
+        <translation>返回上一个文件夹</translation>
+    </message>
+    <message>
+        <source>Staging area</source>
+        <translation>暂存区</translation>
+    </message>
+    <message>
+        <source>Drag files or folders here</source>
+        <translation>将文件或文件夹拖到这里</translation>
+    </message>
+    <message>
+        <source>Move here</source>
+        <translation>移动到此处</translation>
+    </message>
+    <message>
+        <source>Move everything staged into this folder</source>
+        <translation>将暂存区中的所有项目移动到当前文件夹</translation>
+    </message>
+    <message>
+        <source>Copy here</source>
+        <translation>复制到此处</translation>
+    </message>
+    <message>
+        <source>Copy everything staged into this folder</source>
+        <translation>将暂存区中的所有项目复制到当前文件夹</translation>
+    </message>
+    <message>
+        <source>Clear the staging area</source>
+        <translation>清空暂存区</translation>
+    </message>
+    <message>
+        <source>Add to staging area</source>
+        <translation>加入暂存区</translation>
+    </message>
+    <message>
+        <source>Collect it with files from other folders, then move or copy them together</source>
+        <translation>与其他文件夹中的文件一起收集，然后统一移动或复制</translation>
+    </message>
 </context>
 <context>
     <name>FolderSetting</name>

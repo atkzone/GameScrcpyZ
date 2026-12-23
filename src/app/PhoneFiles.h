@@ -10,6 +10,7 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -74,6 +75,28 @@ struct FileSort {
 [[nodiscard]] QVariantList folderCrumbs(const QString& folder);
 [[nodiscard]] QString fileSizeText(quint64 bytes);
 [[nodiscard]] NameProblem checkName(const QString& name, const QStringList& taken, const QString& current = {});
+
+// What the address field is asking for: the folder part already typed and the name still being
+// typed. Without a slash the folder is empty and the prefix searches every known folder by name.
+struct PathSuggestionQuery {
+    QString parent;
+    QString prefix;
+
+    friend bool operator==(const PathSuggestionQuery&, const PathSuggestionQuery&) = default;
+};
+
+[[nodiscard]] PathSuggestionQuery pathSuggestionQuery(const QString& text);
+// Ranks the known folders that could complete `text`: folders directly inside the typed folder
+// whose name matches the typed prefix (exact, then prefix, then substring, then a subsequence), and
+// when no folder was typed, any known folder whose own name matches. Folders never leave the phone
+// storage, so a completion cannot point outside it.
+[[nodiscard]] QStringList suggestPhoneFolders(const QString& text, const QStringList& known, int limit = 8);
+
+// One item of a cross-device copy or move: a path on another phone and the phone it sits on.
+struct PhoneImportItem {
+    QString serial;
+    QString path;
+};
 
 class PhoneFileModel final : public QAbstractListModel
 {
@@ -196,6 +219,8 @@ class PhoneFiles final : public QObject
     Q_PROPERTY(QString folder READ folder NOTIFY folderChanged FINAL)
     Q_PROPERTY(QVariantList crumbs READ crumbs NOTIFY folderChanged FINAL)
     Q_PROPERTY(bool canGoUp READ canGoUp NOTIFY folderChanged FINAL)
+    // Whether a back step is available: the folder visited before this one, or else the parent.
+    Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY folderChanged FINAL)
     Q_PROPERTY(QAbstractItemModel* entries READ entries CONSTANT FINAL)
     Q_PROPERTY(QAbstractItemModel* transfers READ transfers CONSTANT FINAL)
     Q_PROPERTY(bool loading READ loading NOTIFY stateChanged FINAL)
@@ -271,6 +296,11 @@ public:
     [[nodiscard]] const QString& folder() const noexcept { return m_folder; }
     [[nodiscard]] QVariantList crumbs() const { return folderCrumbs(m_folder); }
     [[nodiscard]] bool canGoUp() const;
+    [[nodiscard]] bool canGoBack() const;
+    // The folders the address field may offer, built from the folders listed on this phone. Asking
+    // also starts a listing of the folder being typed when it has not been seen yet, and
+    // suggestionsChanged says when that listing has added its children.
+    Q_INVOKABLE QStringList addressSuggestions(const QString& text);
     [[nodiscard]] QAbstractItemModel* entries() { return &m_model; }
     [[nodiscard]] QAbstractItemModel* transfers() { return &m_transferModel; }
     [[nodiscard]] const PhoneFileModel& model() const noexcept { return m_model; }
@@ -313,6 +343,9 @@ public:
     Q_INVOKABLE bool openFolder(const QString& path);
     Q_INVOKABLE void enter(int row);
     Q_INVOKABLE void up();
+    // Back to the last folder visited; at the start of the history, one level up instead. Returns
+    // false when neither is possible.
+    Q_INVOKABLE bool back();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void select(int row, int modifiers);
     Q_INVOKABLE void selectAll();
@@ -327,6 +360,12 @@ public:
     // The same paste, into a row the person right-clicked instead of into the open folder. The row
     // menu offers it only for a folder, so the target is a folder by the time it arrives.
     Q_INVOKABLE bool pasteInto(const QString& folder);
+    // Copies or moves items that live on another phone into the folder this pane shows: each item is
+    // pulled to a temporary folder here and then pushed up as a new file on this phone. `done` gets
+    // the keys ("serial\npath") of the items that landed; a move deletes the source only after its
+    // copy is safe on this phone. Items from this phone are refused: they belong to carryInto.
+    bool importFromPhones(const std::vector<PhoneImportItem>& items, bool cut,
+                          std::function<void(const QStringList&)> done = {}, const QString& folder = {});
     // What `source` holds on its clipboard, put down in `folder` on this pane's phone. The clipboard
     // lives on the pane the copy was made in, but the question about a name that is already there
     // has to be asked by the pane the files land in, so the paste runs here and reads the other
@@ -399,6 +438,8 @@ signals:
     void selectionChanged();
     void filterChanged();
     void clipboardChanged();
+    // The background listing started by addressSuggestions() added folders it can now offer.
+    void suggestionsChanged();
     // Something asked for is about to land on a name that is already in the folder. The names are
     // readable while it is open; answerConflict closes it.
     void conflictAsked();
@@ -411,6 +452,16 @@ private:
     void work(const std::stop_token& stop);
     void list(bool force);
     void listed(quint64 generation, adb::AdbResult<std::vector<adb::RemoteEntry>> result);
+    // Navigation with or without a history entry: back() must not push the folder it leaves onto
+    // the very history it is walking.
+    bool showFolder(const QString& folder, bool remember);
+    [[nodiscard]] QStringList knownFoldersFor(const QString& text);
+    void rememberKnownFolders();
+    void suggestionsListed(const QString& serial, const QString& folder, bool ok,
+                           const QStringList& children);
+    void importUpdated(const TransferJob& job);
+    void importSourceRemoved(const QString& key, bool ok);
+    void finishImportIfDone();
     void operate(std::function<adb::AdbResult<void>(const AdbFileBackend&, const std::string&)> operation,
                  const QString& success, std::function<QString(const QString&)> failure,
                  std::function<void(bool)> done = {});
@@ -480,6 +531,32 @@ private:
     QStringList m_clipboard;
     QString m_clipboardSerial;
     bool m_clipboardCut = false;
+    // Folders visited on this phone, newest last, for the back button.
+    QStringList m_history;
+    // Folders the address field knows about: everything listed plus the folder ancestors. Cleared
+    // when another phone is opened.
+    QStringList m_knownFolders;
+    QSet<QString> m_suggestTried;
+    // Items being brought over from another phone, keyed by the transfer job carrying them.
+    struct ImportItem {
+        QString sourceSerial;
+        QString sourcePath;
+        QString name;
+        QString key;
+        int stage = 0;
+        QString local;
+    };
+    std::map<qint64, ImportItem> m_imports;
+    int m_importTotal = 0;
+    int m_importFailed = 0;
+    int m_importPendingDeletes = 0;
+    bool m_importCut = false;
+    QStringList m_importDoneKeys;
+    QString m_importError;
+    std::function<void(const QStringList&)> m_importDone;
+    QString m_importSerial;
+    QString m_importFolder;
+    std::filesystem::path m_importRoot;
     int m_busy = 0;
     int m_dragPhase = kDragIdle;
     quint64 m_dragNumber = 0;

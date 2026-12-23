@@ -31,6 +31,7 @@
 
 using gs::adb::AdbClient;
 using gs::adb::test::FakeAdbServer;
+using gs::adb::test::FakeCluster;
 using gs::adb::test::FakeConnection;
 using gs::adb::test::FakeStorage;
 using gs::app::checkName;
@@ -1108,7 +1109,7 @@ TEST_CASE("a row drag carries the paths it names, and needs no copies to drop in
     CHECK(waitUntil(settled));
 }
 
-TEST_CASE("a copy into the other pane is offered only when both panes are on the same phone and folder")
+TEST_CASE("a copy into the other pane is offered for the same folder only on the same phone")
 {
     const FilesApplication application;
     FakeStorage storage;
@@ -1147,14 +1148,14 @@ TEST_CASE("a copy into the other pane is offered only when both panes are on the
     CHECK_FALSE(panes.canCarry(0));
     CHECK_FALSE(panes.carryBetween(0, false));
 
-    // Another phone reads nothing at those paths, and a name that happens to match would be moved
-    // in place of the file the user meant.
+    // Another phone is a destination too, and the same path on the two phones is not the same
+    // folder: the carry goes through this computer instead of cp/mv on one phone.
     there.open(QStringLiteral("emulator-5557"));
     REQUIRE(waitUntil([&] { return !there.loading(); }));
-    there.openFolder(QStringLiteral("/sdcard/backup"));
-    REQUIRE(waitUntil([&] { return there.folder() == QStringLiteral("/sdcard/backup") && !there.loading(); }));
-    CHECK(panes.carryProblem(0) == QStringLiteral("the other pane is showing another phone"));
-    CHECK_FALSE(panes.carryBetween(0, false));
+    there.openFolder(QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(waitUntil([&] { return there.folder() == QStringLiteral("/sdcard/DCIM") && !there.loading(); }));
+    REQUIRE(panes.carryProblem(0).isEmpty());
+    CHECK(panes.canCarry(0));
 
     // Back on the same phone, the same selection goes through.
     there.open(QStringLiteral("emulator-5556"));
@@ -1693,4 +1694,321 @@ TEST_CASE("the keys held during a drag decide between copying and moving")
     CHECK_FALSE(panes.dragCopies(0));
     CHECK_FALSE(panes.dragCopies(1));
     panes.endCarry();
+}
+
+TEST_CASE("file names: the address query splits the folder typed from the name being typed")
+{
+    using gs::app::pathSuggestionQuery;
+    const auto plain = pathSuggestionQuery(QStringLiteral("dcim"));
+    CHECK(plain.parent.isEmpty());
+    CHECK(plain.prefix == QStringLiteral("dcim"));
+    const auto folder = pathSuggestionQuery(QStringLiteral("/sdcard/DC"));
+    CHECK(folder.parent == QStringLiteral("/sdcard"));
+    CHECK(folder.prefix == QStringLiteral("DC"));
+    const auto root = pathSuggestionQuery(QStringLiteral("/sdcard/"));
+    CHECK(root.parent == QStringLiteral("/sdcard"));
+    CHECK(root.prefix.isEmpty());
+    const auto trailing = pathSuggestionQuery(QStringLiteral("  /sdcard/DCIM/Cam "));
+    CHECK(trailing.parent == QStringLiteral("/sdcard/DCIM"));
+    CHECK(trailing.prefix == QStringLiteral("Cam"));
+    // A folder outside the storage is not something the field can complete, so the whole text is
+    // searched as a name and nothing matches.
+    const auto outside = pathSuggestionQuery(QStringLiteral("/data/x"));
+    CHECK(outside.parent.isEmpty());
+    CHECK(outside.prefix == QStringLiteral("/data/x"));
+    CHECK(pathSuggestionQuery(QString()).prefix.isEmpty());
+}
+
+TEST_CASE("file names: the address field ranks exact, prefix, substring and subsequence matches")
+{
+    using gs::app::suggestPhoneFolders;
+    const QStringList known{QStringLiteral("/sdcard/DCIM"),   QStringLiteral("/sdcard/Download"),
+                            QStringLiteral("/sdcard/Documents"), QStringLiteral("/sdcard/DCIM/Camera"),
+                            QStringLiteral("/sdcard/DCIM/Camera2"), QStringLiteral("/sdcard/notes")};
+    // A scattered subsequence still matches, below the folder that starts with the text.
+    CHECK(suggestPhoneFolders(QStringLiteral("/sdcard/DC"), known) ==
+          QStringList{QStringLiteral("/sdcard/DCIM"), QStringLiteral("/sdcard/Documents")});
+    CHECK(suggestPhoneFolders(QStringLiteral("/sdcard/dcim"), known) == QStringList{QStringLiteral("/sdcard/DCIM")});
+    // Exact beats prefix, prefix beats substring, substring beats a scattered subsequence.
+    CHECK(suggestPhoneFolders(QStringLiteral("/sdcard/Do"), known) ==
+          QStringList{QStringLiteral("/sdcard/Documents"), QStringLiteral("/sdcard/Download")});
+    CHECK(suggestPhoneFolders(QStringLiteral("/sdcard/DCIM/"), known) ==
+          QStringList{QStringLiteral("/sdcard/DCIM/Camera"), QStringLiteral("/sdcard/DCIM/Camera2")});
+    CHECK(suggestPhoneFolders(QStringLiteral("/sdcard/DCIM/Cam"), known) ==
+          QStringList{QStringLiteral("/sdcard/DCIM/Camera"), QStringLiteral("/sdcard/DCIM/Camera2")});
+    CHECK(suggestPhoneFolders(QStringLiteral("/sdcard/DCM"), known) ==
+          QStringList{QStringLiteral("/sdcard/DCIM"), QStringLiteral("/sdcard/Documents")});
+    // Without a folder typed, any known folder whose own name matches is offered, wherever it is.
+    const QStringList named = suggestPhoneFolders(QStringLiteral("cam"), known);
+    REQUIRE(named.size() == 2);
+    CHECK(named[0] == QStringLiteral("/sdcard/DCIM/Camera"));
+    CHECK(named[1] == QStringLiteral("/sdcard/DCIM/Camera2"));
+    // Nothing to do without text, nothing offered for a sibling that does not exist, and the limit
+    // is what decides how many are returned.
+    CHECK(suggestPhoneFolders(QString(), known).isEmpty());
+    CHECK(suggestPhoneFolders(QStringLiteral("/sdcard/Cam"), known).isEmpty());
+    CHECK(suggestPhoneFolders(QStringLiteral("/data/x"), known).isEmpty());
+    CHECK(suggestPhoneFolders(QStringLiteral("/sdcard/"), known, 2) ==
+          QStringList{QStringLiteral("/sdcard/DCIM"), QStringLiteral("/sdcard/Documents")});
+}
+
+TEST_CASE("phone files: the address field suggests listed folders and back retraces the way")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFolder("/sdcard/DCIM/Camera");
+    storage.addFolder("/sdcard/DCIM/Cloud");
+    storage.addFolder("/sdcard/Download");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    bool online = true;
+    PhoneFiles files(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"drag");
+    files.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !files.loading(); }));
+
+    const QStringList atRoot = files.addressSuggestions(QStringLiteral("/sdcard/Do"));
+    REQUIRE(atRoot.size() == 1);
+    CHECK(atRoot[0] == QStringLiteral("/sdcard/Download"));
+    CHECK(files.addressSuggestions(QStringLiteral("/sdcard/DCIM/Cam")).isEmpty());
+
+    // A folder that was never listed is listed in the background; the page is told when its
+    // children can be offered.
+    int notified = 0;
+    QObject::connect(&files, &PhoneFiles::suggestionsChanged, [&notified] { ++notified; });
+    CHECK(files.addressSuggestions(QStringLiteral("/sdcard/DCIM/Cam")).isEmpty());
+    REQUIRE(waitUntil([&] { return notified > 0; }));
+    const QStringList deep = files.addressSuggestions(QStringLiteral("/sdcard/DCIM/Cam"));
+    REQUIRE(deep.size() == 1);
+    CHECK(deep[0] == QStringLiteral("/sdcard/DCIM/Camera"));
+
+    // Back walks the folders visited, then steps up when the history runs out.
+    files.openFolder(QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/DCIM") && !files.loading(); }));
+    files.openFolder(QStringLiteral("/sdcard/DCIM/Camera"));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/DCIM/Camera") && !files.loading(); }));
+    files.openFolder(QStringLiteral("/sdcard/Download"));
+    REQUIRE(waitUntil([&] { return files.folder() == QStringLiteral("/sdcard/Download") && !files.loading(); }));
+    CHECK(files.canGoBack());
+    REQUIRE(files.back());
+    CHECK(files.folder() == QStringLiteral("/sdcard/DCIM/Camera"));
+    REQUIRE(waitUntil([&] { return !files.loading(); }));
+    REQUIRE(files.back());
+    CHECK(files.folder() == QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(files.back());
+    CHECK(files.folder() == QStringLiteral("/sdcard"));
+    CHECK_FALSE(files.canGoUp());
+    CHECK_FALSE(files.back());
+
+    // Opened on a remembered folder with no history at all, back is one level up.
+    PhoneFiles deepPhone(AdbClient(server.port()), transfers,
+                         {.availability = [](const QString&) {
+                              return FilesAvailability{.name = QStringLiteral("Pixel 8"), .online = true};
+                          },
+                          .lastFolder = [](const QString&) { return QStringLiteral("/sdcard/DCIM/Camera"); }},
+                         pathOf(temp) / L"deep");
+    deepPhone.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !deepPhone.loading(); }));
+    CHECK(deepPhone.folder() == QStringLiteral("/sdcard/DCIM/Camera"));
+    REQUIRE(deepPhone.back());
+    CHECK(deepPhone.folder() == QStringLiteral("/sdcard/DCIM"));
+}
+
+TEST_CASE("the staging area collects items from different folders and copies or moves them together")
+{
+    const FilesApplication application;
+    FakeStorage storage;
+    storage.addFile("/sdcard/A/x.txt", "one");
+    storage.addFile("/sdcard/B/y.txt", "two");
+    storage.addFolder("/sdcard/Target");
+    storage.addFolder("/sdcard/MoveTo");
+    FakeAdbServer server([&storage](FakeConnection& c) { storage.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    const bool online = true;
+    PhoneFiles first(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"s1");
+    PhoneFiles second(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"s2");
+    FileBookmarks memory(pathOf(temp) / L"staging.json");
+    FilePanes panes(memory);
+    panes.setPanes(&first, &second);
+    panes.setSplit(true);
+    first.open(QStringLiteral("emulator-5556"));
+    second.open(QStringLiteral("emulator-5556"));
+    REQUIRE(waitUntil([&] { return !first.loading() && !second.loading(); }));
+
+    first.enter(rowOf(first.model(), QStringLiteral("A")));
+    REQUIRE(waitUntil([&] { return first.folder() == QStringLiteral("/sdcard/A") && !first.loading(); }));
+    first.select(rowOf(first.model(), QStringLiteral("x.txt")), 0);
+    CHECK(panes.stageSelected(0) == 1);
+    CHECK(panes.stagingCount() == 1);
+    // The same file twice is still one entry.
+    CHECK(panes.stageSelected(0) == 0);
+    CHECK(panes.stagingCount() == 1);
+
+    second.openFolder(QStringLiteral("/sdcard/B"));
+    REQUIRE(waitUntil([&] { return second.folder() == QStringLiteral("/sdcard/B") && !second.loading(); }));
+    second.select(rowOf(second.model(), QStringLiteral("y.txt")), 0);
+    CHECK(panes.stageSelected(1) == 1);
+    REQUIRE(panes.stagingCount() == 2);
+    const QVariantList staged = panes.staging();
+    CHECK(staged[0].toMap().value(QStringLiteral("name")).toString() == QStringLiteral("x.txt"));
+    CHECK(staged[0].toMap().value(QStringLiteral("path")).toString() == QStringLiteral("/sdcard/A/x.txt"));
+    CHECK(staged[1].toMap().value(QStringLiteral("name")).toString() == QStringLiteral("y.txt"));
+
+    panes.unstage(0);
+    CHECK(panes.stagingCount() == 1);
+    CHECK(panes.stageSelected(0) == 1);
+    CHECK(panes.stagingCount() == 2);
+
+    // Copy everything into the folder the first pane shows: the originals stay.
+    first.openFolder(QStringLiteral("/sdcard/Target"));
+    REQUIRE(waitUntil([&] { return first.folder() == QStringLiteral("/sdcard/Target") && !first.loading(); }));
+    REQUIRE(panes.stagingToPane(0, false));
+    REQUIRE(waitUntil([&] {
+        return panes.stagingCount() == 0 && storage.exists("/sdcard/Target/x.txt")
+               && storage.exists("/sdcard/Target/y.txt");
+    }));
+    CHECK(storage.node("/sdcard/Target/x.txt")->content == "one");
+    CHECK(storage.node("/sdcard/Target/y.txt")->content == "two");
+    CHECK(storage.exists("/sdcard/A/x.txt"));
+    CHECK(storage.exists("/sdcard/B/y.txt"));
+
+    // Stage again, from both folders, and move them together: the originals go.
+    first.openFolder(QStringLiteral("/sdcard/A"));
+    REQUIRE(waitUntil([&] { return first.folder() == QStringLiteral("/sdcard/A") && !first.loading(); }));
+    first.select(rowOf(first.model(), QStringLiteral("x.txt")), 0);
+    CHECK(panes.stageSelected(0) == 1);
+    first.openFolder(QStringLiteral("/sdcard/B"));
+    REQUIRE(waitUntil([&] { return first.folder() == QStringLiteral("/sdcard/B") && !first.loading(); }));
+    first.select(rowOf(first.model(), QStringLiteral("y.txt")), 0);
+    CHECK(panes.stageSelected(0) == 1);
+    CHECK(panes.stagingCount() == 2);
+    first.openFolder(QStringLiteral("/sdcard/MoveTo"));
+    REQUIRE(waitUntil([&] { return first.folder() == QStringLiteral("/sdcard/MoveTo") && !first.loading(); }));
+    REQUIRE(panes.stagingToPane(0, true));
+    REQUIRE(waitUntil([&] {
+        return panes.stagingCount() == 0 && storage.exists("/sdcard/MoveTo/x.txt")
+               && storage.exists("/sdcard/MoveTo/y.txt");
+    }));
+    CHECK(storage.node("/sdcard/MoveTo/x.txt")->content == "one");
+    CHECK(storage.node("/sdcard/MoveTo/y.txt")->content == "two");
+    CHECK_FALSE(storage.exists("/sdcard/A/x.txt"));
+    CHECK_FALSE(storage.exists("/sdcard/B/y.txt"));
+
+    // An item already in the folder is copied beside itself under a new name, while a move into
+    // the same folder has nowhere to go and is refused without dropping the entry.
+    first.openFolder(QStringLiteral("/sdcard/Target"));
+    REQUIRE(waitUntil([&] { return first.folder() == QStringLiteral("/sdcard/Target") && !first.loading(); }));
+    first.select(rowOf(first.model(), QStringLiteral("x.txt")), 0);
+    CHECK(panes.stageSelected(0) == 1);
+    REQUIRE(panes.stagingToPane(0, false));
+    REQUIRE(waitUntil([&] {
+        return panes.stagingCount() == 0 && storage.exists("/sdcard/Target/x - copy.txt");
+    }));
+    CHECK(storage.node("/sdcard/Target/x - copy.txt")->content == "one");
+
+    first.select(rowOf(first.model(), QStringLiteral("y.txt")), 0);
+    CHECK(panes.stageSelected(0) == 1);
+    CHECK_FALSE(panes.stagingToPane(0, true));
+    CHECK(panes.stagingCount() == 1);
+    panes.clearStaging();
+    CHECK(panes.stagingCount() == 0);
+}
+
+TEST_CASE("files move and copy between two phones, and a move deletes the source only once it landed")
+{
+    const FilesApplication application;
+    FakeCluster cluster;
+    FakeStorage& source = cluster.device("emulator-5556");
+    FakeStorage& target = cluster.add("emulator-5558");
+    source.addFile("/sdcard/DCIM/a.jpg", "alpha");
+    source.addFile("/sdcard/DCIM/c.jpg", "gamma");
+    target.addFolder("/sdcard/backup");
+    FakeAdbServer server([&cluster](FakeConnection& c) { cluster.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    const bool online = true;
+    PhoneFiles there(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"t");
+    there.open(QStringLiteral("emulator-5558"));
+    REQUIRE(waitUntil([&] { return !there.loading(); }));
+    there.openFolder(QStringLiteral("/sdcard/backup"));
+    REQUIRE(waitUntil([&] { return there.folder() == QStringLiteral("/sdcard/backup") && !there.loading(); }));
+
+    QStringList landed;
+    bool finished = false;
+    const auto copyDone = [&](const QStringList& keys) {
+        landed = keys;
+        finished = true;
+    };
+    REQUIRE(there.importFromPhones(
+        {gs::app::PhoneImportItem{.serial = QStringLiteral("emulator-5556"), .path = QStringLiteral("/sdcard/DCIM/a.jpg")}},
+        false, copyDone));
+    REQUIRE(waitUntil([&] { return finished; }));
+    CHECK(landed == QStringList{QStringLiteral("emulator-5556\n/sdcard/DCIM/a.jpg")});
+    REQUIRE(target.node("/sdcard/backup/a.jpg").has_value());
+    CHECK(target.node("/sdcard/backup/a.jpg")->content == "alpha");
+    CHECK(source.exists("/sdcard/DCIM/a.jpg"));
+
+    // A move: the copy lands first and only then the original is removed.
+    landed.clear();
+    finished = false;
+    REQUIRE(there.importFromPhones(
+        {gs::app::PhoneImportItem{.serial = QStringLiteral("emulator-5556"), .path = QStringLiteral("/sdcard/DCIM/c.jpg")}},
+        true, copyDone));
+    REQUIRE(waitUntil([&] { return finished; }));
+    CHECK(landed == QStringList{QStringLiteral("emulator-5556\n/sdcard/DCIM/c.jpg")});
+    REQUIRE(target.node("/sdcard/backup/c.jpg").has_value());
+    CHECK(target.node("/sdcard/backup/c.jpg")->content == "gamma");
+    REQUIRE(waitUntil([&] { return !source.exists("/sdcard/DCIM/c.jpg"); }));
+
+    // A source that cannot be read changes nothing: the file that is there stays where it is.
+    landed.clear();
+    finished = false;
+    REQUIRE(there.importFromPhones(
+        {gs::app::PhoneImportItem{.serial = QStringLiteral("emulator-5556"), .path = QStringLiteral("/sdcard/DCIM/ghost.jpg")}},
+        true, copyDone));
+    REQUIRE(waitUntil([&] { return finished; }));
+    CHECK(landed.isEmpty());
+    CHECK(source.exists("/sdcard/DCIM/a.jpg"));
+    CHECK_FALSE(target.exists("/sdcard/backup/ghost.jpg"));
+}
+
+TEST_CASE("the split view carries files from one phone to the other as a pull and a push")
+{
+    const FilesApplication application;
+    FakeCluster cluster;
+    FakeStorage& source = cluster.device("emulator-5556");
+    FakeStorage& target = cluster.add("emulator-5558");
+    source.addFile("/sdcard/DCIM/a.jpg", "alpha");
+    target.addFolder("/sdcard/backup");
+    FakeAdbServer server([&cluster](FakeConnection& c) { cluster.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    const bool online = true;
+    PhoneFiles here(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"here");
+    PhoneFiles there(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"there");
+    FileBookmarks memory(pathOf(temp) / L"phones.json");
+    FilePanes panes(memory);
+    panes.setPanes(&here, &there);
+    panes.setSplit(true);
+    here.open(QStringLiteral("emulator-5556"));
+    there.open(QStringLiteral("emulator-5558"));
+    REQUIRE(waitUntil([&] { return !here.loading() && !there.loading(); }));
+    here.enter(rowOf(here.model(), QStringLiteral("DCIM")));
+    REQUIRE(waitUntil([&] { return here.folder() == QStringLiteral("/sdcard/DCIM") && !here.loading(); }));
+    there.openFolder(QStringLiteral("/sdcard/backup"));
+    REQUIRE(waitUntil([&] { return there.folder() == QStringLiteral("/sdcard/backup") && !there.loading(); }));
+
+    here.select(rowOf(here.model(), QStringLiteral("a.jpg")), 0);
+    // Both panes on the same path, but on different phones: the path is not "the same folder".
+    CHECK(panes.carryProblem(0).isEmpty());
+    CHECK(panes.canCarry(0));
+    panes.beginCarryPaths(0, QStringList{QStringLiteral("/sdcard/DCIM/a.jpg")});
+    CHECK(panes.canDropCarryIn(1, QString(), false));
+    CHECK_FALSE(panes.canDropCarryIn(1, QStringLiteral("/sdcard/DCIM/a.jpg"), false));
+    panes.endCarry();
+
+    REQUIRE(panes.carryBetween(0, true));
+    REQUIRE(waitUntil([&] { return target.exists("/sdcard/backup/a.jpg") && !source.exists("/sdcard/DCIM/a.jpg"); }));
+    CHECK(target.node("/sdcard/backup/a.jpg")->content == "alpha");
 }

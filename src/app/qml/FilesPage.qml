@@ -70,10 +70,24 @@ Item {
     }
 
     required property string serial
+    // The phone the page was opened for. The second split pane can instead be pointed at another
+    // phone; it then browses that phone, while the tab strip and favorites -- remembered per phone
+    // for the device the page was opened on -- stay out of its way.
+    property string primarySerial: ""
+    readonly property bool foreignPane: page.primarySerial !== "" && page.serial !== page.primarySerial
+    property bool attached: false
+    // The phones the split pane can be pointed at, this pane's own first so it is never lost.
+    readonly property var deviceSerials: {
+        const online = DeviceManager.onlineSerials
+        if (page.serial !== "" && online.indexOf(page.serial) < 0)
+            return [page.serial].concat(online)
+        return online
+    }
     // Which pane of the split this page is, and the back end it browses with. Both are handed over
     // by the file workspace, so the same page serves one pane or two.
     required property int pane
     required property PhoneFiles files
+    signal deviceRequested(string serial)
     // The second pane keeps the path bar, the tabs and the list, and drops the page chrome that
     // belongs to the view as a whole.
     property bool compact: false
@@ -91,6 +105,12 @@ Item {
     property bool addressEditing: false
     // The path the field opened with, so losing focus on an untouched field does not re-open it.
     property string addressInitial: ""
+    // The folders the address field can offer for what is typed, and the one the arrow keys are on.
+    property var addressSuggestions: []
+    property int suggestionIndex: -1
+    // Set while a suggestion is being pressed, so losing focus to the popup does not commit the
+    // half-typed text and close the list before the click lands.
+    property bool choosingSuggestion: false
     readonly property bool canChange: page.files.online && !page.files.busy
     readonly property int tabCount: page.pane === 0 ? FilePanes.count : FilePanes.countSecond
     readonly property int activeTab: page.pane === 0 ? FilePanes.activeIndex : FilePanes.activeIndexSecond
@@ -125,9 +145,18 @@ Item {
     // The buttons beside the path take the words when there is room for them and keep only their
     // icons when there is not. The width that decides is this pane's own, so a split narrows each
     // side only as far as that side actually is.
-    readonly property int pathLeftWidth: 2 * Theme.size.controlSmall + Theme.space.xs
+    readonly property int pathLeftWidth: 3 * Theme.size.controlSmall + 2 * Theme.space.xs
     readonly property int actionsFullWidth: Theme.size.fieldWidth
         + 4 * Theme.size.controlSmall + 4 * Theme.space.xxs
+    // What the "other pane" entries say: a different phone has to travel through this computer,
+    // while the same phone copies or renames directly.
+    readonly property bool otherPaneForeign: page.otherFiles !== null
+                                             && page.otherFiles.serial !== page.files.serial
+    readonly property string carryDescription: page.otherFiles === null ? ""
+        : page.otherPaneForeign
+          ? qsTr("From this phone to %1").arg(page.otherFiles.phoneName !== "" ? page.otherFiles.phoneName
+                                                                                : page.otherFiles.serial)
+          : qsTr("Into %1, without going through this computer").arg(page.otherFiles.folder)
     readonly property bool compactActions: pathBar.width < page.pathLeftWidth
         + Theme.size.crumbMinWidth + Theme.space.md + page.actionsFullWidth
     // A drag cannot be read for its modifier keys -- the drop event Qt hands over has none -- so the
@@ -163,9 +192,55 @@ Item {
     // from the field. An empty or unchanged path simply closes the field and stays put.
     function commitAddress() {
         const target = addressField.text.trim()
+        page.addressSuggestions = []
+        page.suggestionIndex = -1
+        page.choosingSuggestion = false
         if (target !== "" && target !== page.files.folder)
             page.files.openFolder(target)
         page.addressEditing = false
+    }
+
+    function refreshAddressSuggestions() {
+        if (!page.addressEditing)
+            return
+        if (addressField.text === page.addressInitial) {
+            page.addressSuggestions = []
+            page.suggestionIndex = -1
+            return
+        }
+        page.addressSuggestions = page.files.addressSuggestions(addressField.text)
+        if (page.suggestionIndex >= page.addressSuggestions.length)
+            page.suggestionIndex = -1
+    }
+
+    function moveAddressSuggestion(step: int) {
+        if (page.addressSuggestions.length === 0)
+            return
+        let next = page.suggestionIndex + step
+        if (next < 0)
+            next = page.addressSuggestions.length - 1
+        else if (next >= page.addressSuggestions.length)
+            next = 0
+        page.suggestionIndex = next
+    }
+
+    function chooseAddressSuggestion(index: int) {
+        if (index < 0 || index >= page.addressSuggestions.length)
+            return
+        const target = page.addressSuggestions[index]
+        page.addressSuggestions = []
+        page.suggestionIndex = -1
+        page.choosingSuggestion = false
+        page.addressEditing = false
+        if (target !== page.files.folder)
+            page.files.openFolder(target)
+    }
+
+    function confirmAddress() {
+        if (page.suggestionIndex >= 0 && page.suggestionIndex < page.addressSuggestions.length)
+            page.chooseAddressSuggestion(page.suggestionIndex)
+        else
+            page.commitAddress()
     }
 
     function askDelete() {
@@ -330,15 +405,23 @@ Item {
         }
     }
 
+    // Connects this pane to `target`: when it is the page's own phone, the tab strip and favorites
+    // follow it too; a pane pointed at another phone only opens that phone.
+    function attachDevice(target: string) {
+        const foreign = page.primarySerial !== "" && target !== page.primarySerial
+        if (!foreign) {
+            FileBookmarks.openDevice(target)
+            FilePanes.openDevice(target)
+        }
+        page.files.open(target)
+    }
     onSerialChanged: {
-        FileBookmarks.openDevice(serial)
-        FilePanes.openDevice(serial)
-        page.files.open(serial)
+        if (page.attached)
+            page.attachDevice(page.serial)
     }
     Component.onCompleted: {
-        FileBookmarks.openDevice(serial)
-        FilePanes.openDevice(serial)
-        page.files.open(serial)
+        page.attached = true
+        page.attachDevice(page.serial)
     }
     Component.onDestruction: page.files.close()
 
@@ -355,7 +438,26 @@ Item {
 
         function onFolderChanged() {
             page.lastRow = -1
-            FilePanes.syncFolderIn(page.pane, page.files.folder)
+            if (!page.foreignPane)
+                FilePanes.syncFolderIn(page.pane, page.files.folder)
+        }
+
+        function onSuggestionsChanged() {
+            page.refreshAddressSuggestions()
+        }
+    }
+
+    Connections {
+        target: FilePanes
+
+        function onNotice(text: string, tone: string) {
+            // Split view builds this page twice, but one staging area or one carry talks for both:
+            // only the pane that owns the keyboard shows the message.
+            if (FilePanes.split && page.pane !== FilePanes.focus)
+                return
+            notice.actionText = ""
+            notice.pendingFolder = ""
+            notice.show(text, tone)
         }
     }
 
@@ -574,6 +676,8 @@ Item {
                 }
                 MenuItem {
                     objectName: "filesFavoriteToggle"
+                    visible: !page.foreignPane
+                    height: visible ? implicitHeight : 0
                     iconName: "star"
                     text: FileBookmarks.contains(page.files.folder) ? qsTr("Remove from favorites")
                                                                     : qsTr("Add to favorites")
@@ -582,6 +686,8 @@ Item {
                 }
                 MenuItem {
                     objectName: "filesFavoritesOpen"
+                    visible: !page.foreignPane
+                    height: visible ? implicitHeight : 0
                     iconName: "folder-open"
                     text: qsTr("Favorites…")
                     description: FileBookmarks.favorites.length > 0
@@ -590,9 +696,13 @@ Item {
                     onTriggered: favoritesDialog.open()
                 }
                 MenuSeparator {
+                    visible: !page.foreignPane
+                    height: visible ? implicitHeight : 0
                 }
                 MenuItem {
                     objectName: "filesFavoritesPinned"
+                    visible: !page.foreignPane
+                    height: visible ? implicitHeight : 0
                     choice: true
                     chosen: FileBookmarks.pinned
                     iconName: "panel-top"
@@ -645,11 +755,28 @@ Item {
         visible: page.compact || (page.files.online && page.tabCount > 0)
         height: visible ? Theme.size.toolbar : 0
 
+        // The second split pane can be pointed at another phone. The list of phones sits where the
+        // tabs would be, so a second phone is one click away while the split is open.
+        Select {
+            id: paneDeviceSelect
+
+            objectName: "filesPaneDevice"
+            visible: page.pane === 1 && page.deviceSerials.length > 1
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(Theme.size.fieldWidth, parent.width - 2 * Theme.space.xs)
+            model: page.deviceSerials
+            currentIndex: Math.max(0, page.deviceSerials.indexOf(page.serial))
+            onActivated: index => page.deviceRequested(page.deviceSerials[index])
+        }
+
         ListView {
             id: tabList
 
             objectName: "filesTabs"
-            anchors.left: parent.left
+            visible: !page.foreignPane
+            anchors.left: paneDeviceSelect.visible ? paneDeviceSelect.right : parent.left
+            anchors.leftMargin: paneDeviceSelect.visible ? Theme.space.xs : 0
             anchors.right: addTabButton.left
             anchors.rightMargin: Theme.space.xs
             anchors.verticalCenter: parent.verticalCenter
@@ -768,6 +895,7 @@ Item {
             id: addTabButton
 
             objectName: "filesNewTab"
+            visible: !page.foreignPane
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             small: true
@@ -862,12 +990,31 @@ Item {
         anchors.rightMargin: Theme.size.panelPaddingH
         anchors.topMargin: Theme.space.lg
         height: Theme.size.control
+        // The address suggestions hang below the field; the bar has to sit above the list while the
+        // field is open so the popup is not painted underneath the rows.
+        z: page.addressEditing ? 20 : 0
+
+        Button {
+            id: backButton
+
+            objectName: "filesBackFolder"
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            small: true
+            tone: "ghost"
+            iconName: "arrow-left"
+            toolTip: qsTr("Back to the previous folder")
+            Accessible.name: qsTr("Back to the previous folder")
+            enabled: page.files.canGoBack
+            onClicked: page.files.back()
+        }
 
         Button {
             id: upButton
 
             objectName: "filesUp"
-            anchors.left: parent.left
+            anchors.left: backButton.right
+            anchors.leftMargin: Theme.space.xs
             anchors.verticalCenter: parent.verticalCenter
             small: true
             tone: "ghost"
@@ -984,21 +1131,126 @@ Item {
                 if (visible) {
                     page.addressInitial = page.files.folder
                     text = page.files.folder
+                    page.addressSuggestions = []
+                    page.suggestionIndex = -1
                     selectAll()
                     forceActiveFocus()
+                } else {
+                    page.addressSuggestions = []
+                    page.suggestionIndex = -1
                 }
             }
-            onAccepted: page.commitAddress()
+            onTextChanged: {
+                if (visible) {
+                    page.suggestionIndex = -1
+                    page.refreshAddressSuggestions()
+                }
+            }
+            onAccepted: page.confirmAddress()
             Keys.onEscapePressed: {
                 // Put the opening path back before closing, otherwise losing focus would commit the
                 // half-typed path and jump after all.
                 text = page.addressInitial
+                page.addressSuggestions = []
+                page.suggestionIndex = -1
+                page.choosingSuggestion = false
                 page.addressEditing = false
             }
+            Keys.onDownPressed: function(event) {
+                if (page.addressSuggestions.length > 0) {
+                    page.moveAddressSuggestion(1)
+                    event.accepted = true
+                }
+            }
+            Keys.onUpPressed: function(event) {
+                if (page.addressSuggestions.length > 0) {
+                    page.moveAddressSuggestion(-1)
+                    event.accepted = true
+                }
+            }
             onActiveFocusChanged: {
-                // Clicking away confirms the path, but only when it was changed.
-                if (!activeFocus && visible)
+                // Clicking away confirms the path, but only when it was changed and not while a
+                // suggestion is being pressed.
+                if (!activeFocus && visible && !page.choosingSuggestion)
                     page.commitAddress()
+            }
+        }
+
+        // What the address field can complete to while a path is being typed. The list hangs under
+        // the field; Up and Down move through it and Enter takes the highlighted folder.
+        Rectangle {
+            id: addressPopup
+
+            objectName: "filesAddressSuggestions"
+            visible: page.addressEditing && page.addressSuggestions.length > 0
+            anchors.left: addressField.left
+            anchors.right: addressField.right
+            anchors.top: addressField.bottom
+            anchors.topMargin: Theme.space.xxs
+            height: suggestionList.contentHeight + 2 * Theme.space.xxs
+            radius: Theme.radius.md
+            color: Theme.colors.bgOverlay
+            border.width: Theme.size.stroke
+            border.color: Theme.colors.strokeDefault
+
+            ListView {
+                id: suggestionList
+
+                objectName: "filesAddressSuggestionList"
+                anchors.fill: parent
+                anchors.margins: Theme.space.xxs
+                clip: true
+                interactive: false
+                boundsBehavior: Flickable.StopAtBounds
+                model: page.addressSuggestions
+
+                delegate: Rectangle {
+                    id: suggestionRow
+
+                    required property string modelData
+                    required property int index
+
+                    width: ListView.view.width
+                    height: Theme.size.controlSmall
+                    radius: Theme.radius.sm
+                    color: suggestionRow.index === page.suggestionIndex ? Theme.colors.stateSelected
+                         : suggestionMouse.containsMouse ? Theme.colors.stateHover : "transparent"
+
+                    Row {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: Theme.space.sm
+                        spacing: Theme.space.xs
+
+                        Icon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "folder-open"
+                            size: Theme.size.iconSmall
+                            color: Theme.colors.accentText
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
+                            text: suggestionRow.modelData
+                            color: Theme.colors.textPrimary
+                            font.pixelSize: Theme.type.caption.size
+                            elide: Text.ElideMiddle
+                            width: Math.min(implicitWidth,
+                                            suggestionRow.width - Theme.size.icon - 4 * Theme.space.sm)
+                        }
+                    }
+
+                    MouseArea {
+                        id: suggestionMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onPressed: page.choosingSuggestion = true
+                        onClicked: page.chooseAddressSuggestion(suggestionRow.index)
+                    }
+                }
             }
         }
 
@@ -1116,7 +1368,7 @@ Item {
         id: favoritesBar
 
         objectName: "filesFavoritesBar"
-        visible: FileBookmarks.pinned && page.files.online
+        visible: FileBookmarks.pinned && page.files.online && !page.foreignPane
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: alert.visible ? alert.bottom : pathBar.bottom
@@ -1236,11 +1488,13 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: columns.bottom
-        anchors.bottom: transfersPanel.visible ? transfersPanel.top : parent.bottom
+        anchors.bottom: stagingPanel.visible ? stagingPanel.top
+                                          : transfersPanel.visible ? transfersPanel.top : parent.bottom
         anchors.leftMargin: Theme.size.panelPaddingH
         anchors.rightMargin: Theme.size.panelPaddingH
         anchors.topMargin: Theme.space.xs
-        anchors.bottomMargin: transfersPanel.visible ? Theme.space.md : Theme.size.panelPaddingV
+        anchors.bottomMargin: stagingPanel.visible || transfersPanel.visible ? Theme.space.md
+                                                                               : Theme.size.panelPaddingV
         clip: true
         focus: true
         boundsBehavior: Flickable.StopAtBounds
@@ -1764,6 +2018,190 @@ Item {
         id: dragProxy
     }
 
+    // The staging area: files and folders dragged here -- from any folder, and from any phone -- are
+    // held until they are moved or copied together into the folder this pane shows. Drawn once, on
+    // the first pane, because it is shared across folders and phones.
+    Rectangle {
+        id: stagingPanel
+
+        objectName: "filesStaging"
+        visible: !page.compact && page.files.online
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: transfersPanel.visible ? transfersPanel.top : parent.bottom
+        anchors.leftMargin: Theme.size.panelPaddingH
+        anchors.rightMargin: Theme.size.panelPaddingH
+        anchors.bottomMargin: transfersPanel.visible ? Theme.space.xs : Theme.size.panelPaddingV
+        height: visible ? Theme.size.control + 2 * Theme.space.xs : 0
+        radius: Theme.radius.lg
+        color: stagingDrop.containsDrag ? Theme.colors.accentSubtle : Theme.colors.bgOverlay
+        border.width: Theme.size.stroke
+        border.color: stagingDrop.containsDrag ? Theme.colors.accentLine : Theme.colors.strokeSubtle
+        clip: true
+
+        DropArea {
+            id: stagingDrop
+
+            objectName: "filesStagingDrop"
+            anchors.fill: parent
+            // Only a drag that started on a phone row collects into staging: uploads from this
+            // computer and the drag-out chip still belong to the folder drop underneath.
+            enabled: stagingPanel.visible && FilePanes.dragPane >= 0
+            onEntered: drag => drag.accept(Qt.CopyAction)
+            onPositionChanged: drag => drag.accept(Qt.CopyAction)
+            onDropped: drop => {
+                drop.accept(Qt.CopyAction)
+                FilePanes.stageCarry()
+            }
+        }
+
+        Row {
+            id: stagingHeader
+
+            x: Theme.space.md
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Theme.space.xs
+
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "layers"
+                size: Theme.size.iconSmall
+                color: Theme.colors.accentText
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: qsTr("Staging area")
+                color: Theme.colors.textPrimary
+                font.pixelSize: Theme.type.label.size
+                font.weight: Font.Medium
+            }
+
+            Text {
+                visible: FilePanes.stagingCount === 0
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: qsTr("Drag files or folders here")
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.caption.size
+            }
+        }
+
+        ListView {
+            id: stagingList
+
+            objectName: "filesStagingList"
+            visible: FilePanes.stagingCount > 0
+            anchors.left: stagingHeader.right
+            anchors.leftMargin: Theme.space.md
+            anchors.right: stagingActions.left
+            anchors.rightMargin: Theme.space.sm
+            anchors.verticalCenter: parent.verticalCenter
+            height: Theme.size.chip
+            orientation: ListView.Horizontal
+            spacing: Theme.space.xs
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: FilePanes.staging
+
+            delegate: Rectangle {
+                id: stagedChip
+
+                required property var modelData
+                required property int index
+
+                width: Math.min(Theme.size.fieldWidth, stagedChipRow.implicitWidth + Theme.space.md)
+                height: Theme.size.chip
+                radius: height / 2
+                color: Theme.colors.bgElevated
+                border.width: Theme.size.stroke
+                border.color: Theme.colors.strokeDefault
+
+                Row {
+                    id: stagedChipRow
+
+                    x: Theme.space.sm
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.space.xs
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        text: stagedChip.modelData.name
+                        elide: Text.ElideMiddle
+                        width: Math.min(implicitWidth, Theme.size.fieldWidth / 2)
+                        color: Theme.colors.textPrimary
+                        font.pixelSize: Theme.type.caption.size
+                    }
+
+                    Item {
+                        width: Theme.size.iconSmall + Theme.space.xs
+                        height: width
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "x"
+                            size: Theme.size.iconSmall
+                            color: Theme.colors.textTertiary
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: FilePanes.unstage(stagedChip.index)
+                        }
+                    }
+                }
+            }
+        }
+
+        Row {
+            id: stagingActions
+
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.space.md
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Theme.space.xs
+
+            Button {
+                objectName: "filesStagingMove"
+                small: true
+                tone: "ghost"
+                iconName: "scissors"
+                text: qsTr("Move here")
+                toolTip: qsTr("Move everything staged into this folder")
+                Accessible.name: qsTr("Move here")
+                enabled: FilePanes.stagingCount > 0 && page.files.online
+                onClicked: FilePanes.stagingToPane(page.pane, true)
+            }
+
+            Button {
+                objectName: "filesStagingCopy"
+                small: true
+                tone: "ghost"
+                iconName: "copy"
+                text: qsTr("Copy here")
+                toolTip: qsTr("Copy everything staged into this folder")
+                Accessible.name: qsTr("Copy here")
+                enabled: FilePanes.stagingCount > 0 && page.files.online
+                onClicked: FilePanes.stagingToPane(page.pane, false)
+            }
+
+            Button {
+                objectName: "filesStagingClear"
+                small: true
+                tone: "ghost"
+                iconName: "x"
+                toolTip: qsTr("Clear the staging area")
+                Accessible.name: qsTr("Clear the staging area")
+                enabled: FilePanes.stagingCount > 0
+                onClicked: FilePanes.clearStaging()
+            }
+        }
+    }
+
     Rectangle {
         id: transfersPanel
 
@@ -1932,7 +2370,7 @@ Item {
         }
         MenuItem {
             objectName: "fileMenuFavorite"
-            visible: page.files.selectedFolder !== ""
+            visible: page.files.selectedFolder !== "" && !page.foreignPane
             height: visible ? implicitHeight : 0
             iconName: "star"
             text: FileBookmarks.contains(page.files.selectedFolder) ? qsTr("Remove from favorites")
@@ -1999,6 +2437,16 @@ Item {
             enabled: page.pasteAllowed
             onTriggered: FilePanes.pasteIn(page.pane, page.files.rowPath(page.lastRow))
         }
+        MenuItem {
+            objectName: "fileMenuStage"
+            visible: page.files.selectedCount > 0
+            height: visible ? implicitHeight : 0
+            iconName: "layers"
+            text: qsTr("Add to staging area")
+            description: qsTr("Collect it with files from other folders, then move or copy them together")
+            enabled: page.files.online
+            onTriggered: FilePanes.stageSelected(page.pane)
+        }
         // Offered whenever there are two panes, refused with the reason while there is nothing to
         // carry or nowhere to put it: an entry that disappears leaves the user guessing whether the
         // second pane can be used at all.
@@ -2011,7 +2459,7 @@ Item {
             text: qsTr("Copy to the other pane")
             description: page.carryProblem !== ""
                          ? page.carryProblem
-                         : qsTr("Into %1, without going through this computer").arg(page.otherFiles ? page.otherFiles.folder : "")
+                         : page.carryDescription
             onTriggered: FilePanes.carryBetween(page.pane, false)
         }
         MenuItem {
@@ -2023,7 +2471,7 @@ Item {
             text: qsTr("Move to the other pane")
             description: page.carryProblem !== ""
                          ? page.carryProblem
-                         : qsTr("Into %1, without going through this computer").arg(page.otherFiles ? page.otherFiles.folder : "")
+                         : page.carryDescription
             onTriggered: FilePanes.carryBetween(page.pane, true)
         }
         // The quick paths: named folders a selection goes to in one step. Offered whenever the list

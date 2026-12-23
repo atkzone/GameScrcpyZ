@@ -296,6 +296,14 @@ public:
             }, Qt::QueuedConnection);
             return;
         }
+        if (const auto* volume = std::get_if<protocol::PhoneVolume>(&message)) {
+            QMetaObject::invokeMethod(&m_controller, [controller = &m_controller, percent = volume->volumePercent] {
+                if (controller->m_statusReports) {
+                    emit controller->phoneVolumeArrived(percent);
+                }
+            }, Qt::QueuedConnection);
+            return;
+        }
         if (const auto* output = std::get_if<protocol::UhidOutput>(&message)) {
             QMetaObject::invokeMethod(
                 &m_controller,
@@ -1219,6 +1227,17 @@ void SessionController::setStatusReports(bool on)
     }
     m_statusReports = on;
     sendStatus();
+}
+
+void SessionController::setPhoneVolume(int percent)
+{
+    if (m_session == nullptr || m_phase != session::SessionPhase::Streaming ||
+        (m_capabilities & protocol::Welcome::kPhoneVolume) == 0) {
+        return;
+    }
+    protocol::SetPhoneVolume set;
+    set.volumePercent = static_cast<std::uint8_t>(std::clamp(percent, 0, 100));
+    m_session->send(set);
 }
 
 void SessionController::applyStatus()

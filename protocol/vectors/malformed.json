@@ -242,6 +242,41 @@
       "hex": "8305000000076501016d00e600"
     },
     {
+      "name": "set-phone-volume-out-of-range",
+      "channel": "control",
+      "direction": "toServer",
+      "error": "OutOfRange",
+      "hex": "030d0000000165"
+    },
+    {
+      "name": "set-phone-volume-truncated",
+      "channel": "control",
+      "direction": "toServer",
+      "error": "Truncated",
+      "hex": "030d00000000"
+    },
+    {
+      "name": "phone-volume-out-of-range",
+      "channel": "control",
+      "direction": "toClient",
+      "error": "OutOfRange",
+      "hex": "830700000001ff"
+    },
+    {
+      "name": "phone-volume-trailing",
+      "channel": "control",
+      "direction": "toClient",
+      "error": "TrailingBytes",
+      "hex": "8307000000023200"
+    },
+    {
+      "name": "phone-volume-on-bulk",
+      "channel": "bulk",
+      "direction": "toServer",
+      "error": "WrongDirection",
+      "hex": "83070000000132"
+    },
+    {
       "name": "subscribe-status-on-bulk",
       "channel": "bulk",
       "direction": "toServer",
@@ -407,7 +442,7 @@
       "channel": "handshake",
       "direction": "toClient",
       "error": "ReservedBitsSet",
-      "hex": "80030000000e00000000001c0000000000002000"
+      "hex": "80030000000e00000000001c0000000000004000"
     },
     {
       "name": "welcome-invalid-resumed",

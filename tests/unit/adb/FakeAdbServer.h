@@ -260,9 +260,28 @@ public:
         return m_sentTime;
     }
 
-    void serve(FakeConnection& c)
+    // The serial a client's first request names, or nothing when it does not name one of the
+    // forms this fake answers. Lets a cluster of fakes pick the storage the request belongs to.
+    [[nodiscard]] static std::optional<std::string> serialOf(std::string_view first)
     {
-        const std::string first = c.readRequest();
+        constexpr std::string_view kTransport = "host:transport:";
+        constexpr std::string_view kFeaturesPrefix = "host-serial:";
+        constexpr std::string_view kFeaturesSuffix = ":features";
+        if (first.starts_with(kTransport)) {
+            return std::string(first.substr(kTransport.size()));
+        }
+        if (first.starts_with(kFeaturesPrefix) && first.ends_with(kFeaturesSuffix) &&
+            first.size() > kFeaturesPrefix.size() + kFeaturesSuffix.size()) {
+            return std::string(first.substr(kFeaturesPrefix.size(),
+                                            first.size() - kFeaturesPrefix.size() - kFeaturesSuffix.size()));
+        }
+        return std::nullopt;
+    }
+
+    // Serves a connection whose first request has already been read. A cluster reads the request
+    // once to find the serial and then hands it here.
+    void serveFirst(FakeConnection& c, const std::string& first)
+    {
         std::string serial;
         std::string features;
         {
@@ -303,6 +322,12 @@ public:
             return;
         }
         c.write("FAIL" + FakeConnection::prefixed("not supported by the fake storage: " + service));
+    }
+
+    void serve(FakeConnection& c)
+    {
+        const std::string first = c.readRequest();
+        serveFirst(c, first);
     }
 
     static std::vector<std::string> words(std::string_view command)
@@ -661,6 +686,40 @@ private:
     std::vector<std::uint32_t> m_sentChunks;
     std::string m_sentTarget;
     std::uint32_t m_sentTime = 0;
+};
+
+// Several phones behind one fake adb server: each serial has its own FakeStorage, chosen by the
+// `host:transport:<serial>` the client sends first. Handy for moves and copies between phones.
+class FakeCluster
+{
+public:
+    FakeCluster() { add("emulator-5556"); }
+
+    FakeStorage& add(const std::string& serial)
+    {
+        return m_devices.try_emplace(serial, serial).first->second;
+    }
+
+    [[nodiscard]] FakeStorage& device(const std::string& serial) { return m_devices.at(serial); }
+
+    void serve(FakeConnection& c)
+    {
+        const std::string first = c.readRequest();
+        const std::optional<std::string> serial = FakeStorage::serialOf(first);
+        if (!serial) {
+            c.write("FAIL" + FakeConnection::prefixed("device not found"));
+            return;
+        }
+        const auto found = m_devices.find(*serial);
+        if (found == m_devices.end()) {
+            c.write("FAIL" + FakeConnection::prefixed("device not found"));
+            return;
+        }
+        found->second.serveFirst(c, first);
+    }
+
+private:
+    std::map<std::string, FakeStorage> m_devices;
 };
 
 inline std::uint16_t closedPort()

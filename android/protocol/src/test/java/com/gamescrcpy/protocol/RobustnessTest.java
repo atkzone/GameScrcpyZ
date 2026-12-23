@@ -134,8 +134,15 @@ class RobustnessTest {
         assertEncodeError(EncodeError.MALFORMED_UTF8, () -> Codec.encodeFrame(text));
 
         final Welcome reserved = new Welcome();
-        reserved.capabilities = 1L << 13;
+        reserved.capabilities = 1L << 14;
         assertEncodeError(EncodeError.VALUE_OUT_OF_RANGE, () -> Codec.encodeFrame(reserved));
+
+        final Messages.SetPhoneVolume loud = new Messages.SetPhoneVolume();
+        loud.volumePercent = 101;
+        assertEncodeError(EncodeError.VALUE_OUT_OF_RANGE, () -> Codec.encodeFrame(loud));
+        final Messages.PhoneVolume under = new Messages.PhoneVolume();
+        under.volumePercent = -1;
+        assertEncodeError(EncodeError.VALUE_OUT_OF_RANGE, () -> Codec.encodeFrame(under));
 
         final DeviceStatus overfull = new DeviceStatus();
         overfull.batteryPercent = 101;
@@ -350,6 +357,31 @@ class RobustnessTest {
         assertTrue(FrameContext.CONTROL.allows(MessageType.DEVICE_STATUS));
         assertFalse(FrameContext.COMPANION.allows(MessageType.DEVICE_STATUS));
         assertEquals(Constants.CAPABILITY_DEVICE_STATUS, Constants.CAPABILITY_MASK & Constants.CAPABILITY_DEVICE_STATUS);
+    }
+
+    @Test
+    void thePhonesOwnVolumeTravelsBothWaysAndNeedsItsCapabilityBit() {
+        final Messages.SetPhoneVolume set = new Messages.SetPhoneVolume();
+        set.volumePercent = 47;
+        final byte[] encoded = Codec.encodeFrame(set);
+        assertEquals("030d000000012f", Json.toHex(encoded));
+        final Messages.SetPhoneVolume decoded = (Messages.SetPhoneVolume) Codec.decodeFrame(FrameContext.CONTROL,
+                Direction.TO_SERVER, encoded, 0, encoded.length);
+        assertEquals(47, decoded.volumePercent);
+
+        final Messages.PhoneVolume report = new Messages.PhoneVolume();
+        report.volumePercent = 47;
+        final byte[] back = Codec.encodeFrame(report);
+        assertEquals("8307000000012f", Json.toHex(back));
+        final Messages.PhoneVolume read = (Messages.PhoneVolume) Codec.decodeFrame(FrameContext.CONTROL,
+                Direction.TO_CLIENT, back, 0, back.length);
+        assertEquals(47, read.volumePercent);
+
+        assertEquals(Constants.CAPABILITY_PHONE_VOLUME,
+                Constants.CAPABILITY_MASK & Constants.CAPABILITY_PHONE_VOLUME);
+        assertTrue(FrameContext.CONTROL.allows(MessageType.SET_PHONE_VOLUME));
+        assertTrue(FrameContext.CONTROL.allows(MessageType.PHONE_VOLUME));
+        assertFalse(FrameContext.COMPANION.allows(MessageType.PHONE_VOLUME));
     }
 
     @Test

@@ -28,7 +28,7 @@ using ToServerMessage = std::variant<
     ClientHello, ChannelOpen,
     TouchFrame, Key, Text, Scroll, BackOrScreenOn, UhidCreate, UhidInput, UhidDestroy, UhidFeature,
     ConfigureVideo, SetVideoBitrate, SetMaxFps, RequestKeyFrame, SetVideoPaused, ConfigureAudio,
-    SetClipboard, GetClipboard, SetDisplayPower, SetOrientation, StartApp, SystemPanel, ToggleScreen,
+    SetClipboard, GetClipboard, SetDisplayPower, SetOrientation, StartApp, SystemPanel, ToggleScreen, SetPhoneVolume,
     RequestAppList, RequestAppIcon, RequestScreenshot, SetShowTouches, SubscribeStatus,
     Ping, Goodbye, ReceiverReport,
     CompanionHello, CursorState,
@@ -38,7 +38,7 @@ using ToServerMessage = std::variant<
 
 using ToClientMessage = std::variant<
     ServerHello, Welcome, HandshakeError, ChannelAccepted,
-    UhidOutput, UhidStatus, ClipboardChanged, ClipboardAck, DisplayChanged, ForegroundAppChanged, DeviceStatus,
+    UhidOutput, UhidStatus, ClipboardChanged, ClipboardAck, DisplayChanged, ForegroundAppChanged, DeviceStatus, PhoneVolume,
     Pong, ServerGoodbye, Notice,
     AppList, AppIcon, Screenshot, RequestFailed,
     CompanionWelcome, OverlayChanged,

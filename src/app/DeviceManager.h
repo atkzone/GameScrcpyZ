@@ -720,6 +720,10 @@ private:
     [[nodiscard]] bool phoneStatusOn(const Row& row) const;
     void syncPhoneStatus(Row& row);
     void phoneStatusArrived(const QString& serial, const protocol::DeviceStatus& status);
+    // The phone reported its own media volume: the slider follows it while the computer leaves the
+    // sound on the phone.
+    void phoneVolumeArrived(const QString& serial, int percent);
+    [[nodiscard]] bool phoneVolumeNeeded(const Row& row);
     [[nodiscard]] CompanionLink::Listener companionListener(const QString& serial, quint64 ticket);
     void startCompanionLink(Row& row, quint64 ticket, std::unique_ptr<CompanionLink> link);
     void syncCompanionLan(Row& row);

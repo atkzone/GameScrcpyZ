@@ -701,14 +701,8 @@ QString FilePanes::carryProblem(int fromPane) const
     if (source->selectedCount() == 0) {
         return tr("nothing is selected here");
     }
-    if (target->folder() == source->folder()) {
+    if (target->serial() == source->serial() && target->folder() == source->folder()) {
         return tr("both panes are showing the same folder");
-    }
-    // Carrying runs cp or mv on the other pane's phone against paths that only exist on this one's:
-    // on a different phone that either fails or, worse, moves a file of the same name that happened
-    // to be there. A copy between phones has to go the long way round.
-    if (target->serial() != source->serial()) {
-        return tr("the other pane is showing another phone");
     }
     return {};
 }
@@ -725,9 +719,23 @@ bool FilePanes::carryBetween(int fromPane, bool cut)
     }
     PhoneFiles* const source = fromPane == 0 ? m_first : m_second;
     PhoneFiles* const target = fromPane == 0 ? m_second : m_first;
+    const QStringList paths = source->selectedPaths();
+    if (source->serial() != target->serial()) {
+        // Two phones: every item comes down to this computer and goes back up to the other phone.
+        std::vector<PhoneImportItem> items;
+        items.reserve(static_cast<std::size_t>(paths.size()));
+        for (const QString& path : paths) {
+            items.push_back(PhoneImportItem{.serial = source->serial(), .path = path});
+        }
+        return target->importFromPhones(items, cut, [source, cut](const QStringList&) {
+            if (cut) {
+                source->refresh();
+            }
+        });
+    }
     // A copy leaves the source as it was, so only a move has to be read back; the target lists
     // itself once the operation lands either way.
-    return target->receive(source->selectedPaths(), cut, [source, cut](bool ok) {
+    return target->receive(paths, cut, [source, cut](bool ok) {
         if (ok && cut) {
             source->refresh();
         }
@@ -788,6 +796,213 @@ QStringList FilePanes::carryPaths(const PhoneFiles* source) const
     return source != nullptr ? source->dragPaths() : QStringList();
 }
 
+QVariantList FilePanes::staging() const
+{
+    QVariantList list;
+    list.reserve(static_cast<qsizetype>(m_staging.size()));
+    for (const StagedFile& item : m_staging) {
+        list.append(QVariantMap{{QStringLiteral("serial"), item.serial},
+                                {QStringLiteral("path"), item.path},
+                                {QStringLiteral("name"), item.name},
+                                {QStringLiteral("key"), stagedKey(item)}});
+    }
+    return list;
+}
+
+QString FilePanes::stagedKey(const StagedFile& item)
+{
+    return item.serial + u'\n' + item.path;
+}
+
+int FilePanes::addStaged(const QString& serial, const QStringList& paths)
+{
+    if (serial.isEmpty() || paths.isEmpty()) {
+        return 0;
+    }
+    int added = 0;
+    for (const QString& raw : paths) {
+        const std::optional<QString> clean = phoneFolder(raw);
+        if (!clean) {
+            continue;
+        }
+        StagedFile item{.serial = serial, .path = *clean, .name = remoteName(*clean)};
+        if (std::ranges::find(m_staging, item) != m_staging.end()) {
+            continue;
+        }
+        m_staging.push_back(item);
+        ++added;
+    }
+    if (added > 0) {
+        emit stagingChanged();
+    }
+    return added;
+}
+
+void FilePanes::removeStagedKeys(const QStringList& keys)
+{
+    if (keys.isEmpty()) {
+        return;
+    }
+    const std::size_t before = m_staging.size();
+    std::erase_if(m_staging, [&keys](const StagedFile& item) { return keys.contains(stagedKey(item)); });
+    if (m_staging.size() != before) {
+        emit stagingChanged();
+    }
+}
+
+int FilePanes::stageSelected(int pane)
+{
+    PhoneFiles* const files = paneFiles(pane);
+    if (files == nullptr || !files->online()) {
+        return 0;
+    }
+    const QStringList paths = files->selectedPaths();
+    if (paths.isEmpty()) {
+        emit notice(tr("Nothing is selected"), QStringLiteral("warn"));
+        return 0;
+    }
+    const int added = addStaged(files->serial(), paths);
+    const auto total = static_cast<int>(paths.size());
+    if (added == 0) {
+        emit notice(tr("Already in the staging area"), QStringLiteral("info"));
+    } else if (added < total) {
+        emit notice(tr("Added %1 of %2 items to the staging area").arg(added).arg(total), QStringLiteral("ok"));
+    } else {
+        emit notice(tr("Added %n item(s) to the staging area", "", added), QStringLiteral("ok"));
+    }
+    return added;
+}
+
+bool FilePanes::stageCarry()
+{
+    PhoneFiles* const source = paneFiles(m_dragPane);
+    if (source == nullptr || !source->online()) {
+        return false;
+    }
+    const QStringList paths = carryPaths(source);
+    if (paths.isEmpty()) {
+        return false;
+    }
+    const int added = addStaged(source->serial(), paths);
+    if (m_dragPaths.isEmpty()) {
+        source->discardDragCopies();
+    }
+    m_dragPaths.clear();
+    m_dragPane = -1;
+    m_dragModifiers = 0;
+    emit dragPaneChanged();
+    emit dragModifiersChanged();
+    if (added > 0) {
+        emit notice(tr("Added %n item(s) to the staging area", "", added), QStringLiteral("ok"));
+    } else {
+        emit notice(tr("Already in the staging area"), QStringLiteral("info"));
+    }
+    return added > 0;
+}
+
+void FilePanes::unstage(int index)
+{
+    if (index < 0 || index >= static_cast<int>(m_staging.size())) {
+        return;
+    }
+    m_staging.erase(m_staging.begin() + index);
+    emit stagingChanged();
+}
+
+void FilePanes::clearStaging()
+{
+    if (m_staging.empty()) {
+        return;
+    }
+    m_staging.clear();
+    emit stagingChanged();
+}
+
+bool FilePanes::stagingToPane(int pane, bool cut)
+{
+    PhoneFiles* const target = paneFiles(pane);
+    if (target == nullptr || !target->online() || m_staging.empty()) {
+        return false;
+    }
+    const QString targetSerial = target->serial();
+    const QString folder = target->folder();
+    QStringList localPaths;
+    QStringList localKeys;
+    QStringList duplicatePaths;
+    QStringList duplicateKeys;
+    std::vector<PhoneImportItem> foreign;
+    QStringList foreignKeys;
+    for (const StagedFile& item : m_staging) {
+        const QString key = stagedKey(item);
+        if (item.serial == targetSerial) {
+            if (remoteParent(item.path) == folder) {
+                if (cut) {
+                    continue;
+                }
+                duplicatePaths.append(item.path);
+                duplicateKeys.append(key);
+            } else {
+                localPaths.append(item.path);
+                localKeys.append(key);
+            }
+        } else {
+            foreign.push_back(PhoneImportItem{.serial = item.serial, .path = item.path});
+            foreignKeys.append(key);
+        }
+    }
+    if (localPaths.isEmpty() && duplicatePaths.isEmpty() && foreign.empty()) {
+        emit notice(tr("The staged items are already in this folder"), QStringLiteral("warn"));
+        return false;
+    }
+    struct Run {
+        int pending = 0;
+        QStringList landed;
+    };
+    auto run = std::make_shared<Run>();
+    const auto finishGroup = [this, run](const QStringList& keys) {
+        run->landed.append(keys);
+        run->pending = std::max(0, run->pending - 1);
+        if (run->pending == 0) {
+            removeStagedKeys(run->landed);
+        }
+    };
+    if (!localPaths.isEmpty()) {
+        ++run->pending;
+        const bool started = target->carryInto(localPaths, folder, cut, [finishGroup, keys = localKeys](bool ok) {
+            finishGroup(ok ? keys : QStringList());
+        });
+        if (!started) {
+            --run->pending;
+        }
+    }
+    if (!duplicatePaths.isEmpty()) {
+        ++run->pending;
+        const bool started = target->duplicateInto(
+            duplicatePaths, [finishGroup, keys = duplicateKeys](bool ok) { finishGroup(ok ? keys : QStringList()); });
+        if (!started) {
+            --run->pending;
+        }
+    }
+    if (!foreign.empty()) {
+        ++run->pending;
+        const bool started = target->importFromPhones(
+            foreign, cut,
+            [finishGroup, foreignKeys](const QStringList& keys) {
+                QStringList landed;
+                for (const QString& key : keys) {
+                    if (foreignKeys.contains(key)) {
+                        landed.append(key);
+                    }
+                }
+                finishGroup(landed);
+            });
+        if (!started) {
+            --run->pending;
+        }
+    }
+    return run->pending > 0;
+}
+
 bool FilePanes::canDropCarryIn(int pane, const QString& folder, bool copy) const
 {
     const PhoneFiles* const source = paneFiles(m_dragPane);
@@ -810,9 +1025,9 @@ bool FilePanes::canDropCarryIn(int pane, const QString& folder, bool copy) const
     if (!folder.isEmpty() && paths.contains(folder)) {
         return false;
     }
-    // The two lists are normally the same phone, but a window can be pointed elsewhere while a
-    // drag is in flight; copying between phones is not a rename and needs the slow path.
-    return source->serial() == target->serial();
+    // Between two phones this is a pull and a push rather than a rename, but it is still a
+    // destination the cursor can offer.
+    return true;
 }
 
 bool FilePanes::canDropCarry(int pane) const
@@ -839,6 +1054,20 @@ bool FilePanes::dropCarryIn(int pane, bool cut, const QString& folder)
     m_dragModifiers = 0;
     emit dragPaneChanged();
     emit dragModifiersChanged();
+    if (source->serial() != target->serial()) {
+        std::vector<PhoneImportItem> items;
+        items.reserve(static_cast<std::size_t>(paths.size()));
+        for (const QString& path : paths) {
+            items.push_back(PhoneImportItem{.serial = source->serial(), .path = path});
+        }
+        return target->importFromPhones(items, cut,
+                                        [source, cut](const QStringList&) {
+                                            if (cut) {
+                                                source->refresh();
+                                            }
+                                        },
+                                        where);
+    }
     // A copy that lands in the folder the rows came from would paste onto itself, so it is a
     // duplicate under another name instead.
     if (!cut && target == source && where == source->folder()) {
