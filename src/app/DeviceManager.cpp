@@ -556,42 +556,32 @@ DeviceManager::DeviceManager(adb::AdbClient adb, std::filesystem::path adbExecut
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &DeviceManager::computerClipboardChanged);
     m_bookmarks = std::make_unique<FileBookmarks>(dataDirectory() / L"files.json");
     m_panes = std::make_unique<FilePanes>(*m_bookmarks);
-    const auto filesSource = [this](int pane) {
-        return PhoneFiles::Source{
-            .availability =
-                [this](const QString& serial) {
-                    const int index = indexOf(serial);
-                    if (index < 0) {
-                        return FilesAvailability{};
-                    }
-                    const Row& row = m_rows[static_cast<std::size_t>(index)];
-                    return FilesAvailability{.name = row.name(), .online = filesOnline(row)};
-                },
-            // The open tab wins: it is where the user was looking last, while the remembered
-            // folder only records the last listing. Each pane keeps its own tabs.
-            .lastFolder =
-                [this, pane](const QString& serial) {
-                    const QString fromTabs = m_panes->activePath(serial, pane);
-                    return fromTabs.isEmpty() ? m_bookmarks->lastFolderFor(serial) : fromTabs;
-                },
-            .rememberFolder = [this](const QString& serial, const QString& folder) {
-                m_bookmarks->rememberFolder(serial, folder);
-            },
-            // What this phone said about Android/data before. Shared by both panes: the phone
-            // answers per folder, not per pane.
-            .knownAccess = [this](const QString& serial, const QString& folder) {
-                return m_access.get(serial, folder);
-            },
-            .rememberAccess = [this](const QString& serial, const QString& folder, FolderAccess access) {
-                m_access.put(serial, folder, access);
-            }};
-    };
     const std::filesystem::path dragRoot =
         std::filesystem::path(QStandardPaths::writableLocation(QStandardPaths::TempLocation).toStdWString()) /
         L"GameScrcpy" / L"files-drag";
-    m_files = std::make_unique<PhoneFiles>(m_adb, *m_transfers, filesSource(0), dragRoot);
-    m_filesSecond = std::make_unique<PhoneFiles>(m_adb, *m_transfers, filesSource(1), dragRoot);
+    m_files = std::make_unique<PhoneFiles>(m_adb, *m_transfers, phoneFilesSource(0), dragRoot);
+    m_filesSecond = std::make_unique<PhoneFiles>(m_adb, *m_transfers, phoneFilesSource(1), dragRoot);
     m_panes->setPanes(m_files.get(), m_filesSecond.get());
+    m_panes->setDeviceName([this](const QString& serial) { return deviceName(serial); });
+    m_panes->setDeviceImporter([this](const QString& targetSerial, const QString& folder,
+                                      const std::vector<PhoneImportItem>& items, bool cut,
+                                      std::function<void(const QStringList&)> done) {
+        PhoneFiles* const target = filesForTarget(targetSerial);
+        if (target == nullptr) {
+            return false;
+        }
+        auto landed = [this, targetSerial, done = std::move(done)](const QStringList& keys) {
+            for (PhoneFiles* shown : {m_files.get(), m_filesSecond.get()}) {
+                if (shown != nullptr && shown->serial() == targetSerial) {
+                    shown->refresh();
+                }
+            }
+            if (done) {
+                done(keys);
+            }
+        };
+        return target->importFromPhones(items, cut, std::move(landed), folder);
+    });
     for (PhoneFiles* files : {m_files.get(), m_filesSecond.get()}) {
         const auto followFiles = [files] { files->refreshAvailability(); };
         connect(this, &QAbstractItemModel::dataChanged, files, followFiles);
@@ -9062,6 +9052,80 @@ bool DeviceManager::filesOnline(const Row& row) const
 {
     return m_adbReady && row.host.isEmpty() && row.demo == nullptr && !row.aoaOnly && row.listed &&
            row.state == adb::DeviceState::Device;
+}
+
+QString DeviceManager::deviceName(const QString& serial) const
+{
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return serial;
+    }
+    const QString name = m_rows[static_cast<std::size_t>(index)].name();
+    return name.isEmpty() ? serial : name;
+}
+
+PhoneFiles::Source DeviceManager::phoneFilesSource(int pane)
+{
+    return PhoneFiles::Source{
+        .availability =
+            [this](const QString& serial) {
+                const int index = indexOf(serial);
+                if (index < 0) {
+                    return FilesAvailability{};
+                }
+                const Row& row = m_rows[static_cast<std::size_t>(index)];
+                return FilesAvailability{.name = row.name(), .online = filesOnline(row)};
+            },
+        // The open tab wins: it is where the user was looking last, while the remembered
+        // folder only records the last listing. Each pane keeps its own tabs.
+        .lastFolder =
+            [this, pane](const QString& serial) {
+                const QString fromTabs = m_panes ? m_panes->activePath(serial, pane) : QString();
+                return fromTabs.isEmpty() ? m_bookmarks->lastFolderFor(serial) : fromTabs;
+            },
+        .rememberFolder = [this](const QString& serial, const QString& folder) {
+            m_bookmarks->rememberFolder(serial, folder);
+        },
+        // What this phone said about Android/data before. Shared by both panes: the phone
+        // answers per folder, not per pane.
+        .knownAccess = [this](const QString& serial, const QString& folder) {
+            return m_access.get(serial, folder);
+        },
+        .rememberAccess = [this](const QString& serial, const QString& folder, FolderAccess access) {
+            m_access.put(serial, folder, access);
+        }};
+}
+
+PhoneFiles* DeviceManager::filesForTarget(const QString& serial)
+{
+    if (serial.isEmpty()) {
+        return nullptr;
+    }
+    const int index = indexOf(serial);
+    if (index < 0 || !filesOnline(m_rows[static_cast<std::size_t>(index)])) {
+        return nullptr;
+    }
+    auto found = m_fileTargets.find(serial);
+    if (found == m_fileTargets.end()) {
+        const std::filesystem::path dragRoot =
+            std::filesystem::path(QStandardPaths::writableLocation(QStandardPaths::TempLocation).toStdWString()) /
+            L"GameScrcpy" / L"files-drag";
+        auto backend = std::make_unique<PhoneFiles>(m_adb, *m_transfers, phoneFilesSource(0), dragRoot);
+        PhoneFiles* const raw = backend.get();
+        found = m_fileTargets.emplace(serial, std::move(backend)).first;
+        connect(raw, &PhoneFiles::notice, m_panes.get(), &FilePanes::notice);
+        const auto followFiles = [raw] { raw->refreshAvailability(); };
+        connect(this, &QAbstractItemModel::dataChanged, raw, followFiles);
+        connect(this, &QAbstractItemModel::rowsInserted, raw, followFiles);
+        connect(this, &QAbstractItemModel::rowsRemoved, raw, followFiles);
+        connect(this, &QAbstractItemModel::modelReset, raw, followFiles);
+        connect(this, &DeviceManager::setupChanged, raw, followFiles);
+        raw->open(serial);
+    } else {
+        found->second->refreshAvailability();
+    }
+    PhoneFiles* const target = found->second.get();
+    return target->online() ? target : nullptr;
 }
 
 void DeviceManager::pushFiles(const QStringList& serials, const QStringList& localPaths, const QString& remoteDir)

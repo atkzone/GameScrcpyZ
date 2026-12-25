@@ -14,6 +14,7 @@
 #include "FilterBudget.h"
 #include "LatencyMeter.h"
 #include "PhoneFileBackend.h"
+#include "PhoneFiles.h"
 #include "PictureTouch.h"
 #include "ProvidedDevice.h"
 #include "ScriptWorkbenchConsole.h"
@@ -296,6 +297,8 @@ public:
     // The phone a settings row should browse: the one the row is scoped to, or the first connected
     // one when the setting is global. Empty when no phone can be browsed.
     [[nodiscard]] Q_INVOKABLE QString folderPhoneFor(const QString& deviceId) const;
+    // The name the device list shows for a phone, for the file manager's device menus.
+    [[nodiscard]] Q_INVOKABLE QString deviceName(const QString& serial) const;
     Q_INVOKABLE void installApk(const QStringList& serials, const QString& apkPath);
 
     Q_INVOKABLE void retryAdb();
@@ -814,6 +817,9 @@ private:
     [[nodiscard]] QImage recordingThumbnail(const QString& serial) const;
     void recordingExported(const QString& serial, bool ok, const QString& text, const QString& shown);
     [[nodiscard]] bool filesOnline(const Row& row) const;
+    [[nodiscard]] PhoneFiles::Source phoneFilesSource(int pane);
+    // A back end for a phone the files page is not showing, kept for copies and moves onto it.
+    PhoneFiles* filesForTarget(const QString& serial);
     void showDropNotice(const QString& serial, const DropNotice& notice);
     void dropFolderMade(const QString& serial, const QString& phone, const QString& folder,
                         const QStringList& toCopy);
@@ -996,6 +1002,8 @@ private:
     // The second pane of the split view. Made up front so turning the split on does not have to
     // build a back end while the user is waiting.
     std::unique_ptr<PhoneFiles> m_filesSecond;
+    // Back ends for phones that are only the far end of a copy or move, made when first needed.
+    std::map<QString, std::unique_ptr<PhoneFiles>> m_fileTargets;
     // Remembers which phones refused Android/data, so the files page can say so before listing.
     FileAccessMemo m_access;
     std::map<QString, DropFeedback> m_drops;

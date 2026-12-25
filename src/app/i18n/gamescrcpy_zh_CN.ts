@@ -8216,6 +8216,46 @@
         <source>Collect it with files from other folders, then move or copy them together</source>
         <translation>与其他文件夹中的文件一起收集，然后统一移动或复制</translation>
     </message>
+    <message>
+        <source>Open another phone in this pane</source>
+        <translation>在此窗格打开另一台手机</translation>
+    </message>
+    <message>
+        <source>Open another phone</source>
+        <translation>打开另一台手机</translation>
+    </message>
+    <message>
+        <source>Copy to another phone…</source>
+        <translation>复制到另一台手机…</translation>
+    </message>
+    <message>
+        <source>Send the selection straight to another connected phone</source>
+        <translation>将所选项目直接发送到另一台已连接的手机</translation>
+    </message>
+    <message>
+        <source>Move to another phone…</source>
+        <translation>移动到另一台手机…</translation>
+    </message>
+    <message>
+        <source>Move the selection straight to another connected phone</source>
+        <translation>将所选项目直接移动到另一台已连接的手机</translation>
+    </message>
+    <message>
+        <source>Move to another phone</source>
+        <translation>移动到另一台手机</translation>
+    </message>
+    <message>
+        <source>Copy to another phone</source>
+        <translation>复制到另一台手机</translation>
+    </message>
+    <message>
+        <source>Move</source>
+        <translation>移动</translation>
+    </message>
+    <message>
+        <source>No other phone is connected right now.</source>
+        <translation>当前没有连接其他手机。</translation>
+    </message>
 </context>
 <context>
     <name>FolderSetting</name>
@@ -24726,6 +24766,10 @@
     <message>
         <source>the other pane is showing another phone</source>
         <translation>另一个窗格显示的是另一台手机</translation>
+    </message>
+    <message>
+        <source>Could not send to %1</source>
+        <translation>无法发送到 %1</translation>
     </message>
 </context>
 <context>

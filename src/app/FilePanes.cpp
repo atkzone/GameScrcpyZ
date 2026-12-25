@@ -43,18 +43,6 @@ int activeOf(const FilePaneTabs& pane)
     return std::clamp(pane.active, 0, std::max(0, static_cast<int>(pane.tabs.size()) - 1));
 }
 
-QVariantList tabsOf(const FilePaneTabs& pane)
-{
-    const QString root = filesRoot();
-    QVariantList list;
-    for (const FileTab& tab : pane.tabs) {
-        list.append(QVariantMap{{QStringLiteral("id"), tab.id},
-                                {QStringLiteral("path"), tab.path},
-                                {QStringLiteral("title"), tabTitle(tab.path, root)}});
-    }
-    return list;
-}
-
 }
 
 double clampSplitRatio(double ratio)
@@ -85,15 +73,21 @@ void cleanFilePanes(FilePanesState& state, const QString& root)
         FilePaneTabs& pane = state.panes[index];
         std::vector<FileTab> kept;
         kept.reserve(std::min(pane.tabs.size(), kMostTabs));
+        QStringList seen;
         for (const FileTab& tab : pane.tabs) {
             if (kept.size() >= kMostTabs) {
                 break;
             }
             const std::optional<QString> clean = phoneFolder(tab.path);
-            if (!clean || std::ranges::find(kept, *clean, &FileTab::path) != kept.end()) {
+            if (!clean) {
                 continue;
             }
-            kept.push_back(FileTab{.path = *clean});
+            const QString key = tab.serial + u'\n' + *clean;
+            if (seen.contains(key)) {
+                continue;
+            }
+            seen.append(key);
+            kept.push_back(FileTab{.path = *clean, .serial = tab.serial});
         }
         if (kept.empty() && (index == 0 || state.split)) {
             // Only a pane that is actually drawn gets a start tab: the first one always, the second
@@ -113,7 +107,7 @@ void cleanFilePanes(FilePanesState& state, const QString& root)
     state.focus = state.split ? std::clamp(state.focus, 0, static_cast<int>(kPaneCount) - 1) : 0;
 }
 
-int addFileTab(FilePaneTabs& pane, const QString& path, bool reuse)
+int addFileTab(FilePaneTabs& pane, const QString& path, bool reuse, const QString& serial)
 {
     const std::optional<QString> clean = phoneFolder(path);
     if (!clean) {
@@ -121,7 +115,7 @@ int addFileTab(FilePaneTabs& pane, const QString& path, bool reuse)
     }
     if (reuse) {
         for (std::size_t i = 0; i < pane.tabs.size(); ++i) {
-            if (pane.tabs[i].path == *clean) {
+            if (pane.tabs[i].path == *clean && pane.tabs[i].serial == serial) {
                 pane.active = static_cast<int>(i);
                 return pane.active;
             }
@@ -130,7 +124,7 @@ int addFileTab(FilePaneTabs& pane, const QString& path, bool reuse)
     if (pane.tabs.size() >= kMostTabs) {
         return -1;
     }
-    pane.tabs.push_back(FileTab{.id = nextTabId(pane), .path = *clean});
+    pane.tabs.push_back(FileTab{.id = nextTabId(pane), .path = *clean, .serial = serial});
     pane.active = static_cast<int>(pane.tabs.size()) - 1;
     return pane.active;
 }
@@ -147,6 +141,7 @@ bool closeFileTab(FilePaneTabs& pane, int index, const QString& root)
         }
         // The last tab cannot be closed, so it goes back to the top of the storage instead.
         pane.tabs.front().path = root;
+        pane.tabs.front().serial.clear();
         pane.active = 0;
         return true;
     }
@@ -201,7 +196,13 @@ FilePanesState parseFilePanes(const QJsonValue& value, const QString& root)
         const QJsonObject pane = panes.at(i).toObject();
         FilePaneTabs& tabs = state.panes[static_cast<std::size_t>(i)];
         for (const QJsonValue& each : pane.value(QStringLiteral("tabs")).toArray()) {
-            tabs.tabs.push_back(FileTab{.path = each.toString()});
+            if (each.isObject()) {
+                const QJsonObject tab = each.toObject();
+                tabs.tabs.push_back(FileTab{.path = tab.value(QStringLiteral("path")).toString(),
+                                            .serial = tab.value(QStringLiteral("serial")).toString()});
+            } else {
+                tabs.tabs.push_back(FileTab{.path = each.toString()});
+            }
         }
         tabs.active = pane.value(QStringLiteral("active")).toInt(0);
     }
@@ -236,7 +237,12 @@ QJsonValue writeFilePanes(const FilePanesState& state, const QString& root)
         }
         QJsonArray tabs;
         for (const FileTab& tab : pane.tabs) {
-            tabs.append(tab.path);
+            if (tab.serial.isEmpty()) {
+                tabs.append(tab.path);
+            } else {
+                tabs.append(QJsonObject{{QStringLiteral("serial"), tab.serial},
+                                        {QStringLiteral("path"), tab.path}});
+            }
         }
         panes.append(QJsonObject{{QStringLiteral("tabs"), tabs}, {QStringLiteral("active"), pane.active}});
     }
@@ -280,6 +286,27 @@ FilePanes* FilePanes::create(QQmlEngine*, QJSEngine*)
     Q_ASSERT(s_instance != nullptr);
     QJSEngine::setObjectOwnership(s_instance, QJSEngine::CppOwnership);
     return s_instance;
+}
+
+QString FilePanes::effectiveSerial(const FileTab& tab) const
+{
+    return tab.serial.isEmpty() ? m_serial : tab.serial;
+}
+
+QVariantList FilePanes::tabsOf(const FilePaneTabs& pane) const
+{
+    const QString root = filesRoot();
+    QVariantList list;
+    for (const FileTab& tab : pane.tabs) {
+        const QString serial = effectiveSerial(tab);
+        const QString device = serial == m_serial || !m_deviceName ? QString() : m_deviceName(serial);
+        list.append(QVariantMap{{QStringLiteral("id"), tab.id},
+                                {QStringLiteral("path"), tab.path},
+                                {QStringLiteral("serial"), serial},
+                                {QStringLiteral("device"), device},
+                                {QStringLiteral("title"), tabTitle(tab.path, root)}});
+    }
+    return list;
 }
 
 QVariantList FilePanes::tabs() const
@@ -418,11 +445,23 @@ QString FilePanes::activePath(const QString& serial) const
 
 QString FilePanes::activePath(const QString& serial, int pane) const
 {
-    if (!usablePane(pane)) {
+    if (!usablePane(pane) || serial.isEmpty()) {
         return {};
     }
+    const FilePaneTabs& tabs = m_state.panes[static_cast<std::size_t>(pane)];
+    if (!tabs.tabs.empty()) {
+        const std::size_t active = static_cast<std::size_t>(activeOf(tabs));
+        if (effectiveSerial(tabs.tabs[active]) == serial) {
+            return tabs.tabs[active].path;
+        }
+        for (auto it = tabs.tabs.rbegin(); it != tabs.tabs.rend(); ++it) {
+            if (effectiveSerial(*it) == serial) {
+                return it->path;
+            }
+        }
+    }
     if (serial == m_serial) {
-        return activeTabPath(m_state.panes[static_cast<std::size_t>(pane)]);
+        return {};
     }
     const FilePanesState stored = m_memory.panesFor(serial);
     return activeTabPath(stored.panes[static_cast<std::size_t>(pane)]);
@@ -458,6 +497,187 @@ QString FilePanes::tabPathIn(int pane, int index) const
     return tabs.tabs[static_cast<std::size_t>(index)].path;
 }
 
+QString FilePanes::tabSerialIn(int pane, int index) const
+{
+    if (!usablePane(pane)) {
+        return {};
+    }
+    const FilePaneTabs& tabs = m_state.panes[static_cast<std::size_t>(pane)];
+    if (index < 0 || index >= static_cast<int>(tabs.tabs.size())) {
+        return {};
+    }
+    return effectiveSerial(tabs.tabs[static_cast<std::size_t>(index)]);
+}
+
+QString FilePanes::activeDeviceIn(int pane) const
+{
+    if (!usablePane(pane)) {
+        return {};
+    }
+    const FilePaneTabs& tabs = m_state.panes[static_cast<std::size_t>(pane)];
+    if (tabs.tabs.empty()) {
+        return m_serial;
+    }
+    return effectiveSerial(tabs.tabs[static_cast<std::size_t>(activeOf(tabs))]);
+}
+
+QString FilePanes::rememberedFolderFor(const QString& serial) const
+{
+    if (serial.isEmpty()) {
+        return {};
+    }
+    for (const FilePaneTabs& tabs : m_state.panes) {
+        if (tabs.tabs.empty()) {
+            continue;
+        }
+        const FileTab& active = tabs.tabs[static_cast<std::size_t>(activeOf(tabs))];
+        if (effectiveSerial(active) == serial) {
+            if (const std::optional<QString> clean = phoneFolder(active.path)) {
+                return *clean;
+            }
+        }
+    }
+    if (const std::optional<QString> clean = phoneFolder(activePath(serial, 0))) {
+        return *clean;
+    }
+    if (const std::optional<QString> clean = phoneFolder(m_memory.lastFolderFor(serial))) {
+        return *clean;
+    }
+    return {};
+}
+
+int FilePanes::openDeviceTab(int pane, const QString& serial)
+{
+    if (!usablePane(pane) || serial.isEmpty()) {
+        return -1;
+    }
+    FilePaneTabs& tabs = paneAt(pane);
+    for (std::size_t i = 0; i < tabs.tabs.size(); ++i) {
+        if (effectiveSerial(tabs.tabs[i]) == serial) {
+            return static_cast<int>(i);
+        }
+    }
+    if (tabs.tabs.size() >= kMostTabs) {
+        return -1;
+    }
+    const QString remembered = rememberedFolderFor(serial);
+    const std::optional<QString> folder = phoneFolder(remembered.isEmpty() ? filesRoot() : remembered);
+    tabs.tabs.push_back(FileTab{.id = nextTabId(tabs),
+                                .path = folder.value_or(filesRoot()),
+                                .serial = serial == m_serial ? QString() : serial});
+    store();
+    emit changed();
+    return static_cast<int>(tabs.tabs.size()) - 1;
+}
+
+QString FilePanes::activatePaneDevice(int pane, const QString& serial)
+{
+    if (!usablePane(pane) || serial.isEmpty()) {
+        return {};
+    }
+    m_paneSerial[static_cast<std::size_t>(pane)] = serial;
+    FilePaneTabs& tabs = paneAt(pane);
+    int found = -1;
+    for (std::size_t i = 0; i < tabs.tabs.size(); ++i) {
+        if (effectiveSerial(tabs.tabs[i]) == serial) {
+            found = static_cast<int>(i);
+            break;
+        }
+    }
+    bool touched = false;
+    if (found < 0) {
+        const QString remembered = rememberedFolderFor(serial);
+        const std::optional<QString> folder = phoneFolder(remembered.isEmpty() ? filesRoot() : remembered);
+        const QString path = folder.value_or(filesRoot());
+        const QString stored = serial == m_serial ? QString() : serial;
+        if (tabs.tabs.size() < kMostTabs) {
+            tabs.tabs.push_back(FileTab{.id = nextTabId(tabs), .path = path, .serial = stored});
+            found = static_cast<int>(tabs.tabs.size()) - 1;
+        } else if (!tabs.tabs.empty()) {
+            // The strip is full: this pane's active tab makes room for the phone being opened.
+            tabs.tabs[static_cast<std::size_t>(activeOf(tabs))] =
+                FileTab{.id = tabs.tabs[static_cast<std::size_t>(activeOf(tabs))].id, .path = path, .serial = stored};
+            found = activeOf(tabs);
+        }
+        touched = found >= 0;
+    }
+    if (found >= 0 && tabs.active != found) {
+        tabs.active = found;
+        touched = true;
+    }
+    if (touched) {
+        store();
+        emit changed();
+    }
+    return found >= 0 ? activeTabPath(tabs) : QString();
+}
+
+bool FilePanes::transferSelectionToDevice(int pane, const QString& targetSerial, bool cut)
+{
+    PhoneFiles* const source = paneFiles(pane);
+    if (source == nullptr || !source->online() || targetSerial.isEmpty()) {
+        return false;
+    }
+    if (targetSerial == source->serial()) {
+        emit notice(tr("Those files are already on this phone"), QStringLiteral("warn"));
+        return false;
+    }
+    const QStringList paths = source->selectedPaths();
+    if (paths.isEmpty()) {
+        emit notice(tr("Nothing is selected"), QStringLiteral("warn"));
+        return false;
+    }
+    const QString remembered = rememberedFolderFor(targetSerial);
+    const QString folder = remembered.isEmpty() ? filesRoot() : remembered;
+    const QString sourceSerial = source->serial();
+    std::vector<PhoneImportItem> items;
+    items.reserve(static_cast<std::size_t>(paths.size()));
+    for (const QString& path : paths) {
+        items.push_back(PhoneImportItem{.serial = sourceSerial, .path = path});
+    }
+    const auto total = static_cast<int>(items.size());
+    const auto done = [this, cut, total, targetSerial](const QStringList& keys) {
+        const QString name = m_deviceName ? m_deviceName(targetSerial) : targetSerial;
+        if (name.isEmpty()) {
+            return;
+        }
+        if (static_cast<int>(keys.size()) >= total) {
+            emit notice(cut ? tr("Moved %n item(s) to %1", "", total).arg(name)
+                            : tr("Copied %n item(s) to %1", "", total).arg(name),
+                        QStringLiteral("ok"));
+        } else {
+            emit notice(cut ? tr("Could not move every item to %1").arg(name)
+                            : tr("Could not copy every item to %1").arg(name),
+                        QStringLiteral("warn"));
+        }
+    };
+    if (m_importer) {
+        if (m_importer(targetSerial, folder, items, cut, done)) {
+            return true;
+        }
+        const QString targetName = m_deviceName ? m_deviceName(targetSerial) : targetSerial;
+        emit notice(tr("Could not send to %1").arg(targetName.isEmpty() ? targetSerial : targetName),
+                    QStringLiteral("warn"));
+        return false;
+    }
+    PhoneFiles* const other = pane == 0 ? m_second : m_first;
+    if (other != nullptr && other->serial() == targetSerial && other->online()) {
+        return other->importFromPhones(items, cut, done, folder);
+    }
+    emit notice(tr("%1 is not connected right now").arg(targetSerial), QStringLiteral("warn"));
+    return false;
+}
+
+void FilePanes::setDeviceImporter(DeviceImporter importer)
+{
+    m_importer = std::move(importer);
+}
+
+void FilePanes::setDeviceName(std::function<QString(const QString&)> lookup)
+{
+    m_deviceName = std::move(lookup);
+}
+
 void FilePanes::openDevice(const QString& serial)
 {
     if (serial == m_serial) {
@@ -478,6 +698,7 @@ void FilePanes::openDevice(const QString& serial)
         addFileTab(loaded.panes[1], filesRoot());
     }
     m_state = std::move(loaded);
+    m_paneSerial = {serial, serial};
     m_folder = activeTabPath(m_state.panes[0]);
     applySort();
     emit changed();
@@ -495,7 +716,13 @@ void FilePanes::addTab(const QString& path)
 
 void FilePanes::addTabIn(int pane, const QString& path)
 {
-    if (!usablePane(pane) || addFileTab(paneAt(pane), path) < 0) {
+    if (!usablePane(pane)) {
+        return;
+    }
+    const QString device = m_paneSerial[static_cast<std::size_t>(pane)].isEmpty()
+                               ? m_serial : m_paneSerial[static_cast<std::size_t>(pane)];
+    const QString stored = device == m_serial ? QString() : device;
+    if (addFileTab(paneAt(pane), path, false, stored) < 0) {
         return;
     }
     store();
@@ -537,7 +764,21 @@ void FilePanes::activate(int index)
 
 void FilePanes::activateIn(int pane, int index)
 {
-    if (!usablePane(pane) || !activateFileTab(paneAt(pane), index)) {
+    if (!usablePane(pane)) {
+        return;
+    }
+    FilePaneTabs& tabs = paneAt(pane);
+    if (index < 0 || index >= static_cast<int>(tabs.tabs.size())) {
+        return;
+    }
+    const bool moved = activateFileTab(tabs, index);
+    const QString device = effectiveSerial(tabs.tabs[static_cast<std::size_t>(index)]);
+    const bool switched = m_paneSerial[static_cast<std::size_t>(pane)] != device;
+    m_paneSerial[static_cast<std::size_t>(pane)] = device;
+    if (pane == 0) {
+        m_folder = tabs.tabs[static_cast<std::size_t>(index)].path;
+    }
+    if (!moved && !switched) {
         return;
     }
     store();
@@ -575,6 +816,15 @@ void FilePanes::syncFolderIn(int pane, const QString& path)
 {
     const std::optional<QString> clean = phoneFolder(path);
     if (!clean || !usablePane(pane)) {
+        return;
+    }
+    const QString device = m_paneSerial[static_cast<std::size_t>(pane)].isEmpty()
+                               ? m_serial : m_paneSerial[static_cast<std::size_t>(pane)];
+    const FilePaneTabs& tabs = paneAt(pane);
+    if (!tabs.tabs.empty() &&
+        effectiveSerial(tabs.tabs[static_cast<std::size_t>(activeOf(tabs))]) != device) {
+        // A folder change reported by a pane that is showing another phone must not rewrite the
+        // tab that belongs to the phone its strip happens to name.
         return;
     }
     if (pane == 0) {

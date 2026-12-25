@@ -607,3 +607,77 @@ TEST_CASE("the column order is clicked around and remembered per phone")
         CHECK_FALSE(panes.sortDescending());
     }
 }
+
+TEST_CASE("tabs remember which phone they browse")
+{
+    FilePanesState state;
+    state.panes[0].tabs.push_back(FileTab{.id = QStringLiteral("tab-1"),
+                                          .path = QStringLiteral("/sdcard/DCIM"),
+                                          .serial = QStringLiteral("A")});
+    state.panes[0].tabs.push_back(FileTab{.id = QStringLiteral("tab-2"),
+                                          .path = QStringLiteral("/sdcard/DCIM"),
+                                          .serial = QStringLiteral("B")});
+    state.panes[0].tabs.push_back(FileTab{.id = QStringLiteral("tab-3"),
+                                          .path = QStringLiteral("/sdcard/DCIM")});
+    state.panes[0].active = 1;
+
+    const QJsonValue written = gs::app::writeFilePanes(state, kRoot);
+    const FilePanesState read = gs::app::parseFilePanes(written, kRoot);
+    // The same folder on two phones is two tabs, not a repeat.
+    REQUIRE(read.panes[0].tabs.size() == 3);
+    CHECK(read.panes[0].tabs[0].serial == QStringLiteral("A"));
+    CHECK(read.panes[0].tabs[1].serial == QStringLiteral("B"));
+    CHECK(read.panes[0].tabs[2].serial.isEmpty());
+    CHECK(read.panes[0].active == 1);
+}
+
+TEST_CASE("a pane opens tabs for several phones at once")
+{
+    QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    const std::filesystem::path file = folder.filePath(QStringLiteral("files.json")).toStdWString();
+
+    FileBookmarks bookmarks(file);
+    bookmarks.openDevice(QStringLiteral("A"));
+    FilePanes panes(bookmarks);
+    panes.openDevice(QStringLiteral("A"));
+    panes.setDeviceName([](const QString& serial) { return QStringLiteral("Phone ") + serial; });
+    panes.syncFolder(QStringLiteral("/sdcard/DCIM"));
+    CHECK(panes.count() == 1);
+    CHECK(panes.activeDeviceIn(0) == QStringLiteral("A"));
+
+    // Opening the second phone adds a tab beside the first one and makes it active.
+    CHECK(panes.activatePaneDevice(0, QStringLiteral("B")) == kRoot);
+    CHECK(panes.count() == 2);
+    CHECK(panes.activeDeviceIn(0) == QStringLiteral("B"));
+    CHECK(panes.tabPath(0) == QStringLiteral("/sdcard/DCIM"));
+    CHECK(panes.tabSerialIn(0, 0) == QStringLiteral("A"));
+    CHECK(panes.tabSerialIn(0, 1) == QStringLiteral("B"));
+    const QVariantMap second = panes.tabs().at(1).toMap();
+    CHECK(second.value(QStringLiteral("serial")).toString() == QStringLiteral("B"));
+    CHECK(second.value(QStringLiteral("device")).toString() == QStringLiteral("Phone B"));
+    CHECK(panes.tabs().at(0).toMap().value(QStringLiteral("device")).toString().isEmpty());
+
+    // A folder change is written to the tab of the phone it came from, not the other one.
+    panes.syncFolderIn(0, QStringLiteral("/sdcard/Music"));
+    CHECK(panes.tabPath(1) == QStringLiteral("/sdcard/Music"));
+    CHECK(panes.tabPath(0) == QStringLiteral("/sdcard/DCIM"));
+
+    // Going back to the first phone restores its folder, and each phone keeps one tab.
+    panes.activateIn(0, 0);
+    CHECK(panes.activeDeviceIn(0) == QStringLiteral("A"));
+    CHECK(panes.activePath() == QStringLiteral("/sdcard/DCIM"));
+    panes.activateIn(0, 1);
+    CHECK(panes.activeDeviceIn(0) == QStringLiteral("B"));
+    CHECK(panes.activePath() == QStringLiteral("/sdcard/Music"));
+    CHECK(panes.rememberedFolderFor(QStringLiteral("B")) == QStringLiteral("/sdcard/Music"));
+    CHECK(panes.activatePaneDevice(0, QStringLiteral("B")) == QStringLiteral("/sdcard/Music"));
+    CHECK(panes.count() == 2);
+    CHECK(panes.openDeviceTab(0, QStringLiteral("B")) == 1);
+
+    // Closing the active tab moves the pane to the phone of the tab that takes its place.
+    panes.closeTabIn(0, 1);
+    CHECK(panes.count() == 1);
+    CHECK(panes.activeDeviceIn(0) == QStringLiteral("A"));
+    CHECK(panes.activePath() == QStringLiteral("/sdcard/DCIM"));
+}

@@ -2012,3 +2012,66 @@ TEST_CASE("the split view carries files from one phone to the other as a pull an
     REQUIRE(waitUntil([&] { return target.exists("/sdcard/backup/a.jpg") && !source.exists("/sdcard/DCIM/a.jpg"); }));
     CHECK(target.node("/sdcard/backup/a.jpg")->content == "alpha");
 }
+
+TEST_CASE("the files page sends a selection straight to another phone")
+{
+    const FilesApplication application;
+    FakeCluster cluster;
+    FakeStorage& source = cluster.device("emulator-5556");
+    FakeStorage& target = cluster.add("emulator-5558");
+    source.addFile("/sdcard/DCIM/a.jpg", "alpha");
+    target.addFolder("/sdcard/backup");
+    FakeAdbServer server([&cluster](FakeConnection& c) { cluster.serve(c); });
+    FileTransfers transfers{AdbClient(server.port())};
+    const QTemporaryDir temp;
+    const bool online = true;
+    PhoneFiles here(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"here");
+    PhoneFiles there(AdbClient(server.port()), transfers, onlinePhone(online), pathOf(temp) / L"there");
+    FileBookmarks memory(pathOf(temp) / L"phones.json");
+    memory.openDevice(QStringLiteral("emulator-5556"));
+    memory.rememberFolder(QStringLiteral("emulator-5558"), QStringLiteral("/sdcard/backup"));
+    FilePanes panes(memory);
+    panes.setPanes(&here, &there);
+    panes.openDevice(QStringLiteral("emulator-5556"));
+    panes.setSplit(true);
+    panes.setDeviceName([](const QString& serial) { return serial + QStringLiteral(" phone"); });
+    CHECK(panes.activatePaneDevice(1, QStringLiteral("emulator-5558")) == QStringLiteral("/sdcard/backup"));
+    CHECK(panes.activeDeviceIn(1) == QStringLiteral("emulator-5558"));
+
+    here.open(QStringLiteral("emulator-5556"));
+    there.open(QStringLiteral("emulator-5558"));
+    REQUIRE(waitUntil([&] { return !here.loading() && !there.loading(); }));
+    here.openFolder(QStringLiteral("/sdcard/DCIM"));
+    REQUIRE(waitUntil([&] { return here.folder() == QStringLiteral("/sdcard/DCIM") && !here.loading(); }));
+    here.select(rowOf(here.model(), QStringLiteral("a.jpg")), 0);
+
+    QStringList landed;
+    bool finished = false;
+    panes.setDeviceImporter([&](const QString& targetSerial, const QString& folder,
+                                const std::vector<gs::app::PhoneImportItem>& items, bool cut,
+                                std::function<void(const QStringList&)> done) {
+        CHECK(targetSerial == QStringLiteral("emulator-5558"));
+        CHECK(folder == QStringLiteral("/sdcard/backup"));
+        return there.importFromPhones(items, cut, [&](const QStringList& keys) {
+            landed = keys;
+            finished = true;
+            if (done) {
+                done(keys);
+            }
+        }, folder);
+    });
+    REQUIRE(panes.transferSelectionToDevice(0, QStringLiteral("emulator-5558"), true));
+    REQUIRE(waitUntil([&] { return finished; }));
+    CHECK(landed == QStringList{QStringLiteral("emulator-5556\n/sdcard/DCIM/a.jpg")});
+    const bool targetThere = target.exists("/sdcard/backup/a.jpg");
+    const bool sourceThere = source.exists("/sdcard/DCIM/a.jpg");
+    CHECK(targetThere);
+    CHECK_FALSE(sourceThere);
+    if (targetThere) {
+        CHECK(target.node("/sdcard/backup/a.jpg")->content == "alpha");
+    }
+
+    // Sending to the phone the list already shows is refused, with a reason.
+    panes.setDeviceImporter({});
+    CHECK_FALSE(panes.transferSelectionToDevice(0, QStringLiteral("emulator-5556"), false));
+}

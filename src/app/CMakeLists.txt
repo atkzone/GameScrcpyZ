@@ -162,6 +162,7 @@ qt_add_qml_module(GameScrcpy
         qml/extui/UiToolbarPanel.qml
         qml/ConvertExportDialog.qml
         qml/ConvertMenuItems.qml
+        qml/DeviceMenuItems.qml
     SOURCES
         AiAssistant.cpp
         AiAssistant.h

@@ -372,21 +372,58 @@ Item {
     function openTab(index: int) {
         if (index !== page.activeTab)
             FilePanes.activateIn(page.pane, index)
-        page.files.openFolder(FilePanes.tabPathIn(page.pane, index))
+        page.followActiveTab()
+    }
+
+    // Makes the back end and the list follow the phone the active tab belongs to. The tab strip
+    // can hold tabs from several phones, so switching tabs is switching phones.
+    function followActiveTab() {
+        const target = FilePanes.activeDeviceIn(page.pane)
+        const path = FilePanes.activePathIn(page.pane)
+        if (page.pane === 1 && target !== "" && page.serial !== target) {
+            page.deviceRequested(target)
+            return
+        }
+        if (target !== "" && page.files.serial !== target) {
+            page.files.open(target)
+            if (path !== "" && page.files.folder !== path)
+                page.files.openFolder(path)
+            return
+        }
+        if (path !== "" && page.files.folder !== path)
+            page.files.openFolder(path)
+    }
+
+    // Opens `serial` in this pane: the tab it already has becomes active, or a new tab opens at
+    // the folder that phone was last showing.
+    function openDeviceInPane(serial: string) {
+        if (serial === "")
+            return
+        if (page.pane === 1 && page.serial !== serial) {
+            page.deviceRequested(serial)
+            return
+        }
+        const target = FilePanes.activatePaneDevice(page.pane, serial)
+        if (target === "")
+            return
+        if (page.files.serial !== serial)
+            page.files.open(serial)
+        if (target !== page.files.folder)
+            page.files.openFolder(target)
     }
 
     function closeTabAt(index: int) {
         const wasActive = index === page.activeTab
         FilePanes.closeTabIn(page.pane, index)
         if (wasActive)
-            page.files.openFolder(FilePanes.activePathIn(page.pane))
+            page.followActiveTab()
     }
 
     function stepTab(step: int) {
         if (page.tabCount < 2)
             return
         FilePanes.nextIn(page.pane, step)
-        page.files.openFolder(FilePanes.activePathIn(page.pane))
+        page.followActiveTab()
     }
 
     function transferText(status: string, done: real, total: real, message: string): string {
@@ -406,14 +443,20 @@ Item {
     }
 
     // Connects this pane to `target`: when it is the page's own phone, the tab strip and favorites
-    // follow it too; a pane pointed at another phone only opens that phone.
+    // follow it too; a pane pointed at another phone opens a tab for that phone in its own strip.
     function attachDevice(target: string) {
-        const foreign = page.primarySerial !== "" && target !== page.primarySerial
-        if (!foreign) {
+        if (page.pane === 0 || page.primarySerial === "" || target === page.primarySerial) {
             FileBookmarks.openDevice(target)
             FilePanes.openDevice(target)
         }
+        if (page.pane === 0) {
+            page.files.open(target)
+            return
+        }
+        const folder = FilePanes.activatePaneDevice(page.pane, target)
         page.files.open(target)
+        if (folder !== "")
+            page.files.openFolder(folder)
     }
     onSerialChanged: {
         if (page.attached)
@@ -438,8 +481,7 @@ Item {
 
         function onFolderChanged() {
             page.lastRow = -1
-            if (!page.foreignPane)
-                FilePanes.syncFolderIn(page.pane, page.files.folder)
+            FilePanes.syncFolderIn(page.pane, page.files.folder)
         }
 
         function onSuggestionsChanged() {
@@ -755,28 +797,43 @@ Item {
         visible: page.compact || (page.files.online && page.tabCount > 0)
         height: visible ? Theme.size.toolbar : 0
 
-        // The second split pane can be pointed at another phone. The list of phones sits where the
-        // tabs would be, so a second phone is one click away while the split is open.
-        Select {
-            id: paneDeviceSelect
+        // Opens another connected phone in this pane. A phone gets a tab in the strip, so several
+        // phones can be listed side by side as tabs and switched between without leaving the page.
+        Button {
+            id: openDeviceButton
 
-            objectName: "filesPaneDevice"
-            visible: page.pane === 1 && page.deviceSerials.length > 1
+            objectName: "filesOpenDevice"
+            visible: page.deviceSerials.length > 1
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(Theme.size.fieldWidth, parent.width - 2 * Theme.space.xs)
-            model: page.deviceSerials
-            currentIndex: Math.max(0, page.deviceSerials.indexOf(page.serial))
-            onActivated: index => page.deviceRequested(page.deviceSerials[index])
+            small: true
+            tone: "ghost"
+            iconName: "smartphone"
+            description: qsTr("Open another phone in this pane")
+            toolTip: qsTr("Open another phone")
+            Accessible.name: qsTr("Open another phone")
+            onClicked: deviceMenu.popup(openDeviceButton, 0, openDeviceButton.height)
+        }
+
+        Menu {
+            id: deviceMenu
+
+            objectName: "filesDeviceMenu"
+        }
+
+        DeviceMenuItems {
+            menu: deviceMenu
+            serials: page.deviceSerials
+            current: page.files.serial
+            onPicked: serial => page.openDeviceInPane(serial)
         }
 
         ListView {
             id: tabList
 
             objectName: "filesTabs"
-            visible: !page.foreignPane
-            anchors.left: paneDeviceSelect.visible ? paneDeviceSelect.right : parent.left
-            anchors.leftMargin: paneDeviceSelect.visible ? Theme.space.xs : 0
+            anchors.left: openDeviceButton.visible ? openDeviceButton.right : parent.left
+            anchors.leftMargin: openDeviceButton.visible ? Theme.space.xs : 0
             anchors.right: addTabButton.left
             anchors.rightMargin: Theme.space.xs
             anchors.verticalCenter: parent.verticalCenter
@@ -843,7 +900,8 @@ Item {
                     anchors.rightMargin: Theme.space.xxs
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
-                    text: tab.modelData.title !== "" ? tab.modelData.title : qsTr("Phone storage")
+                    text: (tab.modelData.device ? tab.modelData.device + " · " : "")
+                          + (tab.modelData.title !== "" ? tab.modelData.title : qsTr("Phone storage"))
                     elide: Text.ElideMiddle
                     color: tab.current ? Theme.colors.textPrimary : Theme.colors.textSecondary
                     font.pixelSize: Theme.type.label.size
@@ -895,7 +953,6 @@ Item {
             id: addTabButton
 
             objectName: "filesNewTab"
-            visible: !page.foreignPane
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             small: true
@@ -2447,6 +2504,28 @@ Item {
             enabled: page.files.online
             onTriggered: FilePanes.stageSelected(page.pane)
         }
+        // Straight from one phone to another, with the target chosen in a small list: the list can
+        // hold several phones at once, and the destination folder is the one that phone last showed.
+        MenuItem {
+            objectName: "fileMenuTransferCopy"
+            visible: page.files.selectedCount > 0 && page.deviceSerials.length > 1
+            height: visible ? implicitHeight : 0
+            iconName: "copy"
+            text: qsTr("Copy to another phone…")
+            description: qsTr("Send the selection straight to another connected phone")
+            enabled: page.files.online && !page.files.busy
+            onTriggered: transferTargetDialog.start(false)
+        }
+        MenuItem {
+            objectName: "fileMenuTransferMove"
+            visible: page.files.selectedCount > 0 && page.deviceSerials.length > 1
+            height: visible ? implicitHeight : 0
+            iconName: "scissors"
+            text: qsTr("Move to another phone…")
+            description: qsTr("Move the selection straight to another connected phone")
+            enabled: page.files.online && !page.files.busy
+            onTriggered: transferTargetDialog.start(true)
+        }
         // Offered whenever there are two panes, refused with the reason while there is nothing to
         // carry or nowhere to put it: an entry that disappears leaves the user guessing whether the
         // second pane can be used at all.
@@ -2686,6 +2765,113 @@ Item {
         onChosen: name => {
             if (page.files.rename(renameDialog.current, name))
                 renameDialog.close()
+        }
+    }
+
+    // Copy or move what is selected to another connected phone without leaving this list. The
+    // folder there is the one that phone was last showing, printed beside the phone.
+    Dialog {
+        id: transferTargetDialog
+
+        objectName: "transferTargetDialog"
+        property bool cut: false
+        property string chosen: ""
+        readonly property var targets: {
+            const current = page.files.serial
+            return page.deviceSerials.filter(entry => entry !== current)
+        }
+        title: transferTargetDialog.cut ? qsTr("Move to another phone") : qsTr("Copy to another phone")
+
+        function start(cutMode: bool) {
+            transferTargetDialog.cut = cutMode
+            transferTargetDialog.chosen = transferTargetDialog.targets.length > 0
+                    ? transferTargetDialog.targets[0] : ""
+            transferTargetDialog.open()
+        }
+
+        footer: Item {
+            implicitHeight: transferButtons.implicitHeight + 2 * Theme.space.xl
+
+            Row {
+                id: transferButtons
+
+                anchors.right: parent.right
+                anchors.rightMargin: Theme.space.xxl
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.space.sm
+
+                Button {
+                    objectName: "transferCancel"
+                    text: qsTr("Cancel")
+                    onClicked: transferTargetDialog.reject()
+                }
+
+                Button {
+                    objectName: "transferAccept"
+                    tone: "primary"
+                    text: transferTargetDialog.cut ? qsTr("Move") : qsTr("Copy")
+                    enabled: transferTargetDialog.chosen !== ""
+                    onClicked: {
+                        if (FilePanes.transferSelectionToDevice(page.pane, transferTargetDialog.chosen,
+                                                                transferTargetDialog.cut))
+                            transferTargetDialog.close()
+                    }
+                }
+            }
+        }
+
+        Column {
+            width: transferTargetDialog.availableWidth
+            spacing: Theme.space.xs
+
+            Text {
+                width: parent.width
+                visible: transferTargetDialog.targets.length === 0
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                text: qsTr("No other phone is connected right now.")
+                color: Theme.colors.textTertiary
+                font.pixelSize: Theme.type.caption.size
+            }
+
+            Repeater {
+                model: transferTargetDialog.targets
+
+                delegate: Item {
+                    id: targetRow
+
+                    required property var modelData
+                    readonly property bool current: targetRow.modelData === transferTargetDialog.chosen
+
+                    width: parent ? parent.width : 0
+                    height: Theme.size.controlSmall + Theme.space.sm
+
+                    Button {
+                        id: targetButton
+
+                        objectName: "transferTarget"
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        small: true
+                        tone: targetRow.current ? "primary" : "ghost"
+                        iconName: targetRow.current ? "check" : "smartphone"
+                        text: DeviceManager.deviceName(targetRow.modelData)
+                        onClicked: transferTargetDialog.chosen = targetRow.modelData
+                    }
+
+                    Text {
+                        anchors.left: targetButton.right
+                        anchors.leftMargin: Theme.space.sm
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        text: FilePanes.rememberedFolderFor(targetRow.modelData)
+                        elide: Text.ElideMiddle
+                        color: Theme.colors.textTertiary
+                        font.pixelSize: Theme.type.caption.size
+                    }
+                }
+            }
         }
     }
 

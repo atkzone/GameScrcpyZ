@@ -14,6 +14,7 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 class QJSEngine;
@@ -28,6 +29,9 @@ class FileBookmarks;
 struct FileTab {
     QString id;
     QString path;
+    // The phone this tab browses; empty means the phone the workspace belongs to. Tabs from
+    // different phones sit in one strip, so a pane can hold several phones at once.
+    QString serial;
 
     friend bool operator==(const FileTab&, const FileTab&) = default;
 };
@@ -82,7 +86,7 @@ void cleanFilePanes(FilePanesState& state, const QString& root);
 // Appends a tab and makes it active. Returns its index, or -1 when the path is unusable or the pane
 // is full. With reuse an already open folder is activated instead of being opened twice, which is
 // what "open in a new tab" wants; a plain new tab copies the current folder and may repeat it.
-int addFileTab(FilePaneTabs& pane, const QString& path, bool reuse = false);
+int addFileTab(FilePaneTabs& pane, const QString& path, bool reuse = false, const QString& serial = {});
 // Closing the last tab leaves the root behind rather than an empty strip.
 bool closeFileTab(FilePaneTabs& pane, int index, const QString& root);
 bool activateFileTab(FilePaneTabs& pane, int index);
@@ -190,6 +194,27 @@ public:
     Q_INVOKABLE void syncFolderIn(int pane, const QString& path);
     Q_INVOKABLE QString activePathIn(int pane) const;
     Q_INVOKABLE QString tabPathIn(int pane, int index) const;
+    // The phone a tab belongs to, empty when the tab is the workspace's own phone, and the phone a
+    // pane's active tab browses.
+    Q_INVOKABLE QString tabSerialIn(int pane, int index) const;
+    Q_INVOKABLE QString activeDeviceIn(int pane) const;
+    // Adds a tab for `serial` to `pane` unless the pane already has one, and returns its index.
+    // The folder comes from what that phone was last showing; the tab only becomes active when the
+    // page opens it.
+    Q_INVOKABLE int openDeviceTab(int pane, const QString& serial);
+    // Tells FilePanes which phone `pane` is about to show, makes its tab active (opening one at the
+    // phone's last folder when there is none) and returns the folder the page should open.
+    Q_INVOKABLE QString activatePaneDevice(int pane, const QString& serial);
+    // The folder a phone was last showing, for descriptions and for opening another device's tab.
+    Q_INVOKABLE QString rememberedFolderFor(const QString& serial) const;
+    // Moves or copies this pane's selection to `targetSerial`, into the folder that phone was last
+    // showing, through whatever backend the device manager installed.
+    Q_INVOKABLE bool transferSelectionToDevice(int pane, const QString& targetSerial, bool cut);
+    using DeviceImporter = std::function<bool(const QString& targetSerial, const QString& folder,
+                                              const std::vector<PhoneImportItem>& items, bool cut,
+                                              std::function<void(const QStringList&)> done)>;
+    void setDeviceImporter(DeviceImporter importer);
+    void setDeviceName(std::function<QString(const QString&)> lookup);
 
     Q_INVOKABLE void setSplit(bool on);
     // Carries what one pane has selected into the folder the other pane shows. False exactly when
@@ -278,6 +303,8 @@ private:
     // ones the prepared copies stand for.
     [[nodiscard]] QStringList carryPaths(const PhoneFiles* source) const;
     [[nodiscard]] static QString stagedKey(const StagedFile& item);
+    [[nodiscard]] QString effectiveSerial(const FileTab& tab) const;
+    [[nodiscard]] QVariantList tabsOf(const FilePaneTabs& pane) const;
     int addStaged(const QString& serial, const QStringList& paths);
     void removeStagedKeys(const QStringList& keys);
     // The pane's own list, or nothing when that pane is not on screen.
@@ -297,6 +324,11 @@ private:
     QString m_folder;
     PhoneFiles* m_first = nullptr;
     PhoneFiles* m_second = nullptr;
+    // The phone each pane is showing. Tabs carry their own phone; this is the one the pane's list
+    // was opened for, so a folder change only rewrites the tab that belongs to it.
+    std::array<QString, kPaneCount> m_paneSerial;
+    DeviceImporter m_importer;
+    std::function<QString(const QString&)> m_deviceName;
     // The pane a drag started on, or -1 when nothing is being dragged.
     int m_dragPane = -1;
     int m_dragModifiers = 0;
