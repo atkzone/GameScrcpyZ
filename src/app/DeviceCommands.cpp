@@ -706,7 +706,7 @@ void addFileCommands(CommandTable& table, DeviceCommandHost& host, const UiReque
     addPageCommand(table, request, "files.selectAll", GS_TRANSLATE_NOOP("Commands", "Select every entry"),
                    GS_TRANSLATE_NOOP("Commands", "select all everything file folder"), "check",
                    CommandScope::Files, QKeyCombination(Qt::ControlModifier, Qt::Key_A), open);
-    addPageCommand(table, request, "files.filter", GS_TRANSLATE_NOOP("Commands", "Narrow the list"),
+    addPageCommand(table, request, "files.filter", GS_TRANSLATE_NOOP("Commands", "Search this folder"),
                    GS_TRANSLATE_NOOP("Commands", "filter find search file folder"), "search", CommandScope::Files,
                    QKeyCombination(Qt::ControlModifier, Qt::Key_F), open);
     addPageCommand(table, request, "files.up", GS_TRANSLATE_NOOP("Commands", "Go up one folder"),

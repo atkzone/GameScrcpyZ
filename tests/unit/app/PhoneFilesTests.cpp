@@ -1277,6 +1277,26 @@ TEST_CASE("phone files: the filter narrows the list without hiding what a Delete
     CHECK(shownNames(model) == QStringList{QStringLiteral("report.pdf")});
 }
 
+TEST_CASE("phone files: the filter reads alternatives, negation, phrases and Chinese punctuation")
+{
+    PhoneFileModel model;
+    model.reset(QStringLiteral("/sdcard"),
+                {file("年度报告.pdf"), file("报告草稿.pdf"), file("my file.txt"), file("video.mp4")});
+
+    model.setFilter(QStringLiteral("报告 not 草稿"));
+    CHECK(shownNames(model) == QStringList{QStringLiteral("年度报告.pdf")});
+
+    model.setFilter(QStringLiteral("报告｜视频"));
+    CHECK(shownNames(model).size() == 2);
+    CHECK(shownNames(model).contains(QStringLiteral("报告草稿.pdf")));
+
+    model.setFilter(QStringLiteral("“my file”"));
+    CHECK(shownNames(model) == QStringList{QStringLiteral("my file.txt")});
+
+    model.setFilter(QStringLiteral("报告 or video"));
+    CHECK(shownNames(model).size() == 3);
+}
+
 TEST_CASE("phone files: a column head reorders the folder, and folders stay on top")
 {
     PhoneFileModel model;

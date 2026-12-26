@@ -497,7 +497,7 @@ Item {
                                     Layout.fillWidth: true
                                     textFormat: Text.PlainText
                                     text: rowItem.modelData.enabled
-                                          ? rowItem.modelData.serial + " · "
+                                          ? DeviceManager.deviceName(rowItem.modelData.serial) + " · "
                                             + page.directionLabel(rowItem.modelData.direction)
                                           : qsTr("Switched off")
                                     color: Theme.colors.textTertiary

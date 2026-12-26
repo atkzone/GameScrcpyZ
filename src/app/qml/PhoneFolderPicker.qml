@@ -23,8 +23,25 @@ Dialog {
     property string problem: ""
     property int ticket: 0
     property bool busy: false
+    // Searching the folder list uses the files page syntax; a query that names nothing keeps all.
+    property string query: ""
+    // Folder sync can point a pair at any connected phone, so it lets the walk change phones here.
+    property bool allowDeviceChange: false
 
     readonly property bool atRoot: path === "/" || path === ""
+    readonly property var serials: {
+        const online = DeviceManager.onlineSerials
+        if (picker.serial === "" || online.indexOf(picker.serial) >= 0)
+            return online
+        return [picker.serial].concat(online)
+    }
+    readonly property var devices: picker.serials.map(each => ({
+        serial: each,
+        label: DeviceManager.deviceName(each)
+    }))
+    readonly property var shownFolders: picker.query.trim() === ""
+            ? picker.folders
+            : picker.folders.filter(entry => FileSearch.matches(picker.query, entry.name))
 
     signal folderChosen(string folder)
 
@@ -32,6 +49,7 @@ Dialog {
         picker.serial = phone
         picker.problem = phone === "" ? qsTr("Connect the phone first") : ""
         picker.folders = []
+        picker.query = ""
         picker.open()
         picker.browse(folder === "" ? "/sdcard" : folder)
     }
@@ -39,10 +57,23 @@ Dialog {
     function browse(folder) {
         if (picker.serial === "")
             return
+        if (folder !== picker.path)
+            picker.query = ""
         picker.path = folder
         picker.busy = true
         picker.problem = ""
         picker.ticket = DeviceManager.listPhoneFolders(picker.serial, folder)
+    }
+
+    function switchDevice(serial) {
+        if (serial === "" || serial === picker.serial)
+            return
+        picker.serial = serial
+        picker.problem = ""
+        picker.folders = []
+        picker.query = ""
+        const remembered = FilePanes.rememberedFolderFor(serial)
+        picker.browse(remembered !== "" ? remembered : "/sdcard")
     }
 
     function up() {
@@ -124,6 +155,40 @@ Dialog {
             }
         }
 
+        Text {
+            width: parent.width
+            visible: picker.allowDeviceChange && picker.serials.length > 1
+            textFormat: Text.PlainText
+            text: qsTr("Phone")
+            color: Theme.colors.textSecondary
+            font.pixelSize: Theme.type.caption.size
+        }
+
+        Select {
+            objectName: "phoneFolderDevice"
+            width: parent.width
+            visible: picker.allowDeviceChange && picker.serials.length > 1
+            model: picker.devices
+            textRole: "label"
+            currentIndex: Math.max(0, picker.serials.indexOf(picker.serial))
+            onActivated: index => picker.switchDevice(picker.devices[index].serial)
+        }
+
+        SearchField {
+            objectName: "phoneFolderSearch"
+            width: parent.width
+            placeholderText: qsTr("Search folders")
+            text: picker.query
+            onTextChanged: picker.query = text
+            Keys.onEscapePressed: {
+                if (text !== "") {
+                    picker.query = ""
+                } else {
+                    picker.reject()
+                }
+            }
+        }
+
         InlineAlert {
             width: parent.width
             visible: picker.problem !== ""
@@ -141,7 +206,7 @@ Dialog {
             clip: true
             spacing: Theme.space.xxs
             boundsBehavior: Flickable.StopAtBounds
-            model: picker.folders
+            model: picker.shownFolders
 
             delegate: Item {
                 id: cell
@@ -194,8 +259,10 @@ Dialog {
         Text {
             width: parent.width
             textFormat: Text.PlainText
-            visible: !picker.busy && picker.folders.length === 0 && picker.problem === ""
-            text: qsTr("No folder inside this one. Use it, or go up.")
+            visible: !picker.busy && picker.shownFolders.length === 0 && picker.problem === ""
+            text: picker.query.trim() !== "" && picker.folders.length > 0
+                  ? qsTr("No folder matches this search.")
+                  : qsTr("No folder inside this one. Use it, or go up.")
             color: Theme.colors.textTertiary
             font.pixelSize: Theme.type.micro.size
             wrapMode: Text.WordWrap

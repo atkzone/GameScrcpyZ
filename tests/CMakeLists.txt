@@ -444,6 +444,7 @@ if(GS_BUILD_APP)
             unit/app/FileAccessTests.cpp
             unit/app/FileBookmarksTests.cpp
             unit/app/FilePanesTests.cpp
+            unit/app/FileSearchTests.cpp
             unit/app/FilterBudgetTests.cpp
             unit/app/FolderSyncBatchTests.cpp
             unit/app/FolderSyncConfigTests.cpp
@@ -736,6 +737,8 @@ if(GS_BUILD_APP)
             "${PROJECT_SOURCE_DIR}/src/app/FileBookmarks.h"
             "${PROJECT_SOURCE_DIR}/src/app/FilePanes.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/FilePanes.h"
+            "${PROJECT_SOURCE_DIR}/src/app/FileSearch.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/FileSearch.h"
             "${PROJECT_SOURCE_DIR}/src/app/FolderSync.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/FolderSync.h"
             "${PROJECT_SOURCE_DIR}/src/app/FolderSyncBatch.cpp"

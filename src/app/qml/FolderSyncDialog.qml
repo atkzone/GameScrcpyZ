@@ -39,6 +39,10 @@ Dialog {
             return online
         return [dialog.serial].concat(online)
     }
+    readonly property var devices: dialog.serials.map(each => ({
+        serial: each,
+        label: DeviceManager.deviceName(each)
+    }))
     readonly property bool ready: localFolder !== "" && serial !== "" && remoteFolder.trim() !== ""
 
     function start() {
@@ -128,10 +132,11 @@ Dialog {
         Select {
             objectName: "syncPhone"
             width: parent.width
-            model: dialog.serials
+            model: dialog.devices
+            textRole: "label"
             enabled: dialog.serials.length > 0
             currentIndex: Math.max(0, dialog.serials.indexOf(dialog.serial))
-            onActivated: index => dialog.serial = dialog.serials[index]
+            onActivated: index => dialog.serial = dialog.devices[index].serial
         }
 
         InlineAlert {
@@ -267,7 +272,10 @@ Dialog {
     PhoneFolderPicker {
         id: remotePicker
 
+        allowDeviceChange: true
         onFolderChosen: folder => {
+            // The walk can switch phones, and the pair follows the phone the folder was found on.
+            dialog.serial = remotePicker.serial
             dialog.remoteFolder = folder
             dialog.problem = ""
         }

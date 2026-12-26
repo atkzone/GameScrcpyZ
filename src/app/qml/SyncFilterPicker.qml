@@ -24,6 +24,8 @@ Dialog {
     // Where the list is now, as a path below the pair's root; empty at the top.
     property string path: ""
     property var items: []
+    // Same search syntax as the files page, read against the entry names of this folder.
+    property string query: ""
     // rel -> whether it is a folder, for everything ticked so far. Kept across folders so that a
     // folder and a file two levels apart can be picked in one go.
     property var checked: ({})
@@ -31,11 +33,15 @@ Dialog {
 
     readonly property int chosenCount: Object.keys(picker.checked).length
     readonly property string here: picker.path === "" ? qsTr("the whole folder") : picker.path
+    readonly property var shownItems: picker.query.trim() === ""
+            ? picker.items
+            : picker.items.filter(entry => FileSearch.matches(picker.query, entry.name))
 
     function start(id: string, include: bool) {
         picker.pairId = id
         picker.forInclude = include
         picker.path = ""
+        picker.query = ""
         picker.checked = ({})
         picker.problem = ""
         picker.reload()
@@ -48,6 +54,7 @@ Dialog {
 
     function openFolder(rel: string) {
         picker.path = rel
+        picker.query = ""
         picker.reload()
     }
 
@@ -55,6 +62,7 @@ Dialog {
     function goUp() {
         const cut = picker.path.lastIndexOf("/")
         picker.path = cut < 0 ? "" : picker.path.slice(0, cut)
+        picker.query = ""
         picker.reload()
     }
 
@@ -168,13 +176,28 @@ Dialog {
             }
         }
 
+        SearchField {
+            objectName: "syncFilterSearch"
+            Layout.fillWidth: true
+            placeholderText: qsTr("Search this folder")
+            text: picker.query
+            onTextChanged: picker.query = text
+            Keys.onEscapePressed: {
+                if (text !== "") {
+                    picker.query = ""
+                } else {
+                    picker.reject()
+                }
+            }
+        }
+
         ListView {
             id: rows
 
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(contentHeight, 320)
             clip: true
-            model: picker.items
+            model: picker.shownItems
             spacing: Theme.space.xxs
 
             delegate: Rectangle {
@@ -271,7 +294,9 @@ Dialog {
                 anchors.centerIn: parent
                 visible: rows.count === 0
                 textFormat: Text.PlainText
-                text: qsTr("Nothing in here")
+                text: picker.query.trim() !== "" && picker.items.length > 0
+                      ? qsTr("No item matches this search.")
+                      : qsTr("Nothing in here")
                 color: Theme.colors.textTertiary
                 font.pixelSize: Theme.type.caption.size
             }

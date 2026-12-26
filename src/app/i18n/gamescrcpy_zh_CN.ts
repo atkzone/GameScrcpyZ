@@ -5871,6 +5871,10 @@
         <source>paste clipboard insert</source>
         <translation>粘贴 剪切板 插入</translation>
     </message>
+    <message>
+        <source>Search this folder</source>
+        <translation>搜索此文件夹</translation>
+    </message>
 </context>
 <context>
     <name>CompanionQrBlock</name>
@@ -8255,6 +8259,10 @@
     <message>
         <source>No other phone is connected right now.</source>
         <translation>当前没有连接其他手机。</translation>
+    </message>
+    <message>
+        <source>Search this folder</source>
+        <translation>搜索此文件夹</translation>
     </message>
 </context>
 <context>
@@ -13119,6 +13127,18 @@
     <message>
         <source>No folder inside this one. Use it, or go up.</source>
         <translation>这里没有子文件夹。可以直接用这个，或者往上一层。</translation>
+    </message>
+    <message>
+        <source>Phone</source>
+        <translation>手机</translation>
+    </message>
+    <message>
+        <source>Search folders</source>
+        <translation>搜索文件夹</translation>
+    </message>
+    <message>
+        <source>No folder matches this search.</source>
+        <translation>没有匹配此搜索的文件夹。</translation>
     </message>
 </context>
 <context>
@@ -21511,6 +21531,14 @@
         <translation>
             <numerusform>已选 %n 项</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Search this folder</source>
+        <translation>搜索此文件夹</translation>
+    </message>
+    <message>
+        <source>No item matches this search.</source>
+        <translation>没有匹配此搜索的项目。</translation>
     </message>
 </context>
 <context>

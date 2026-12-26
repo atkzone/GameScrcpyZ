@@ -2,6 +2,7 @@
 #include "PhoneFiles.h"
 
 #include "ClipboardFiles.h"
+#include "FileSearch.h"
 
 #include <QCollator>
 #include <QCoreApplication>
@@ -336,10 +337,10 @@ bool fileSortStartsDescending(FileSortKey key)
 
 void PhoneFileModel::rebuildRows()
 {
-    const QString needle = m_filter.trimmed();
+    const FileSearchQuery query(m_filter);
     m_shown.clear();
     for (std::size_t i = 0; i < m_entries.size(); ++i) {
-        if (needle.isEmpty() || m_entries[i].name.contains(needle, Qt::CaseInsensitive)) {
+        if (query.isEmpty() || query.matches(m_entries[i].name)) {
             m_shown.push_back(i);
         }
     }

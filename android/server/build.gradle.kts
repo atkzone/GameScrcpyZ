@@ -13,8 +13,8 @@ android {
         applicationId = "com.gamescrcpy.server"
         minSdk = 28
         targetSdk = 36
-        versionCode = 26122501
-        versionName = "2.2.0.Modify26122501"
+        versionCode = 26122601
+        versionName = "2.2.0.Modify26122601"
     }
 
     buildTypes {

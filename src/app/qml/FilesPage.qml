@@ -75,12 +75,14 @@ Item {
     // for the device the page was opened on -- stay out of its way.
     property string primarySerial: ""
     readonly property bool foreignPane: page.primarySerial !== "" && page.serial !== page.primarySerial
+    // The phone the active tab browses; a tab of another phone outlives page.serial.
+    readonly property string activeSerial: page.files.serial !== "" ? page.files.serial : page.serial
     property bool attached: false
     // The phones the split pane can be pointed at, this pane's own first so it is never lost.
     readonly property var deviceSerials: {
         const online = DeviceManager.onlineSerials
-        if (page.serial !== "" && online.indexOf(page.serial) < 0)
-            return [page.serial].concat(online)
+        if (page.activeSerial !== "" && online.indexOf(page.activeSerial) < 0)
+            return [page.activeSerial].concat(online)
         return online
     }
     // Which pane of the split this page is, and the back end it browses with. Both are handed over
@@ -147,7 +149,7 @@ Item {
     // side only as far as that side actually is.
     readonly property int pathLeftWidth: 3 * Theme.size.controlSmall + 2 * Theme.space.xs
     readonly property int actionsFullWidth: Theme.size.fieldWidth
-        + 4 * Theme.size.controlSmall + 4 * Theme.space.xxs
+        + 5 * Theme.size.controlSmall + 5 * Theme.space.xxs
     // What the "other pane" entries say: a different phone has to travel through this computer,
     // while the same phone copies or renames directly.
     readonly property bool otherPaneForeign: page.otherFiles !== null
@@ -709,7 +711,7 @@ Item {
                     description: qsTr("Keep it in step with a folder on this computer")
                     enabled: page.files.online
                     onTriggered: {
-                        syncPairDialog.presetSerial = page.serial
+                        syncPairDialog.presetSerial = page.activeSerial
                         syncPairDialog.presetRemote = page.files.folder
                         syncPairDialog.start()
                     }
@@ -1097,7 +1099,7 @@ Item {
             toolTip: qsTr("Browse for a folder on the phone")
             Accessible.name: qsTr("Browse for a folder on the phone")
             enabled: page.files.online
-            onClicked: folderPicker.start(page.serial, page.files.folder)
+            onClicked: folderPicker.start(page.activeSerial, page.files.folder)
         }
 
         ListView {
@@ -1318,9 +1320,24 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.space.xxs
 
-            // A folder of a thousand photos has no other way to find one file. The field appears
-            // while it is in use and goes away with Escape, so a pane that is not filtering keeps its
-            // full width for the path.
+            // A folder of a thousand photos has no other way to find one file. The button keeps
+            // the way in explicit; the field itself appears while it is in use and goes away with
+            // Escape, so a pane that is not searching keeps its full width for the path.
+            Button {
+                objectName: "filesSearch"
+                anchors.verticalCenter: parent.verticalCenter
+                small: true
+                tone: "ghost"
+                iconName: "search"
+                toolTip: qsTr("Search this folder")
+                Accessible.name: qsTr("Search this folder")
+                enabled: page.files.online
+                onClicked: {
+                    filterField.forceActiveFocus()
+                    filterField.selectAll()
+                }
+            }
+
             SearchField {
                 id: filterField
 
@@ -1333,7 +1350,7 @@ Item {
                                            - page.actionsFullWidth - Theme.size.crumbMinWidth))
                        : Theme.size.fieldWidth
                 visible: page.files.filter !== "" || filterField.activeFocus
-                placeholderText: qsTr("Filter this folder")
+                placeholderText: qsTr("Search this folder")
                 // Follows the command: the key on this hint used to be written here, and would have
                 // gone on saying Ctrl+F after the command was rebound.
                 shortcut: Commands.shortcutText("files.filter")
@@ -2444,7 +2461,7 @@ Item {
             description: qsTr("Keep it in step with a folder on this computer")
             enabled: page.files.online
             onTriggered: {
-                syncPairDialog.presetSerial = page.serial
+                syncPairDialog.presetSerial = page.activeSerial
                 syncPairDialog.presetRemote = page.files.selectedFolder
                 syncPairDialog.start()
             }
