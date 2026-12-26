@@ -22,7 +22,7 @@ namespace gs::app {
 namespace {
 
 constexpr auto kFormat = "gamescrcpy.folder-sync";
-constexpr int kVersion = 2;
+constexpr int kVersion = 3;
 constexpr qsizetype kMostConfigBytes = 4 * 1024 * 1024;
 constexpr qsizetype kMostPairId = 64;
 
@@ -92,6 +92,25 @@ bool matchSegments(const QStringList& pattern, qsizetype step, const QStringList
     return at == parts.size();
 }
 
+}
+
+QString syncEndpointKindName(SyncEndpointKind kind)
+{
+    return kind == SyncEndpointKind::Phone ? QStringLiteral("phone") : QStringLiteral("local");
+}
+
+QString syncPairPlaceKey(const SyncPair& pair)
+{
+    const auto side = [](const SyncEndpoint& endpoint) {
+        return syncEndpointKindName(endpoint.kind) + u'\n' + endpoint.serial + u'\n' + endpoint.path;
+    };
+    return side(pair.left) + u'\x1e' + side(pair.right);
+}
+
+bool syncPairTouchesPhone(const SyncPair& pair, const QString& serial)
+{
+    return (pair.left.kind == SyncEndpointKind::Phone && pair.left.serial == serial) ||
+           (pair.right.kind == SyncEndpointKind::Phone && pair.right.serial == serial);
 }
 
 SyncDirection parseSyncDirection(const QString& text)
@@ -550,28 +569,76 @@ FolderSyncConfig parseFolderSyncConfig(const QByteArray& json, QString* problem)
         if (pair.id.isEmpty() || pair.id.size() > kMostPairId || !ids.insert(pair.id).second) {
             continue;
         }
-        pair.serial = stored.value(QStringLiteral("serial")).toString().trimmed();
-        if (pair.serial.isEmpty()) {
+        // The current file stores both sides as endpoint objects. Files written before phone-to-phone
+        // sync carry the old `serial`/`local`/`remote` triple instead; that triple always meant
+        // "a local folder on the left, a phone folder on the right".
+        const auto readEndpoint = [](const QJsonValue& value, bool rightSide, SyncEndpoint* out) -> bool {
+            if (!value.isObject()) {
+                return false;
+            }
+            const QJsonObject side = value.toObject();
+            const QString kind = side.value(QStringLiteral("kind")).toString().trimmed();
+            SyncEndpoint endpoint;
+            if (kind == QLatin1String("phone")) {
+                endpoint.kind = SyncEndpointKind::Phone;
+                endpoint.serial = side.value(QStringLiteral("serial")).toString().trimmed();
+                if (endpoint.serial.isEmpty()) {
+                    return false;
+                }
+                const std::optional<QString> path =
+                    cleanSyncRemoteRoot(side.value(QStringLiteral("path")).toString());
+                if (!path) {
+                    return false;
+                }
+                endpoint.path = *path;
+            } else if (rightSide) {
+                // The right side is always a phone folder; a local right side is not a shape any
+                // version of this program stores.
+                return false;
+            } else {
+                endpoint.kind = SyncEndpointKind::Local;
+                const std::optional<QString> path =
+                    cleanSyncLocalRoot(side.value(QStringLiteral("path")).toString());
+                if (!path) {
+                    return false;
+                }
+                endpoint.path = *path;
+            }
+            *out = endpoint;
+            return true;
+        };
+        if (stored.contains(QStringLiteral("left")) || stored.contains(QStringLiteral("right"))) {
+            if (!readEndpoint(stored.value(QStringLiteral("left")), false, &pair.left) ||
+                !readEndpoint(stored.value(QStringLiteral("right")), true, &pair.right)) {
+                continue;
+            }
+        } else {
+            const QString serial = stored.value(QStringLiteral("serial")).toString().trimmed();
+            if (serial.isEmpty()) {
+                continue;
+            }
+            const std::optional<QString> local =
+                cleanSyncLocalRoot(stored.value(QStringLiteral("local")).toString());
+            const std::optional<QString> remote =
+                cleanSyncRemoteRoot(stored.value(QStringLiteral("remote")).toString());
+            if (!local || !remote) {
+                continue;
+            }
+            pair.left = SyncEndpoint{SyncEndpointKind::Local, QString(), *local};
+            pair.right = SyncEndpoint{SyncEndpointKind::Phone, serial, *remote};
+        }
+        if (pair.left == pair.right) {
             continue;
         }
-        const std::optional<QString> local =
-            cleanSyncLocalRoot(stored.value(QStringLiteral("local")).toString());
-        const std::optional<QString> remote =
-            cleanSyncRemoteRoot(stored.value(QStringLiteral("remote")).toString());
-        if (!local || !remote) {
-            continue;
-        }
-        pair.local = *local;
-        pair.remote = *remote;
         // Two pairs over the same two folders would fight over the same files and both would look
         // wrong in the report. The first one wins; the repeat is dropped like any other bad entry.
-        const QString place = pair.serial + u'\n' + pair.local + u'\n' + pair.remote;
+        const QString place = syncPairPlaceKey(pair);
         if (!places.insert(place).second) {
             continue;
         }
         pair.name = stored.value(QStringLiteral("name")).toString().trimmed();
         if (pair.name.isEmpty()) {
-            pair.name = pair.local.section(u'/', -1);
+            pair.name = pair.left.path.section(u'/', -1);
         }
         if (pair.name.isEmpty()) {
             pair.name = pair.id;
@@ -653,9 +720,24 @@ QByteArray writeFolderSyncConfig(const FolderSyncConfig& config)
         QJsonObject out;
         out.insert(QStringLiteral("id"), pair.id);
         out.insert(QStringLiteral("name"), pair.name);
-        out.insert(QStringLiteral("serial"), pair.serial);
-        out.insert(QStringLiteral("local"), pair.local);
-        out.insert(QStringLiteral("remote"), pair.remote);
+        const auto writeEndpoint = [](const SyncEndpoint& endpoint) {
+            QJsonObject side;
+            side.insert(QStringLiteral("kind"), syncEndpointKindName(endpoint.kind));
+            if (endpoint.kind == SyncEndpointKind::Phone) {
+                side.insert(QStringLiteral("serial"), endpoint.serial);
+            }
+            side.insert(QStringLiteral("path"), endpoint.path);
+            return side;
+        };
+        out.insert(QStringLiteral("left"), writeEndpoint(pair.left));
+        out.insert(QStringLiteral("right"), writeEndpoint(pair.right));
+        if (pair.left.kind == SyncEndpointKind::Local && pair.right.kind == SyncEndpointKind::Phone) {
+            // Older builds only know this triple; keeping it makes a local-to-phone pair readable by
+            // them even though the endpoint objects are the canonical spelling.
+            out.insert(QStringLiteral("serial"), pair.right.serial);
+            out.insert(QStringLiteral("local"), pair.left.path);
+            out.insert(QStringLiteral("remote"), pair.right.path);
+        }
         out.insert(QStringLiteral("direction"), syncDirectionName(pair.direction));
         out.insert(QStringLiteral("enabled"), pair.enabled);
         out.insert(QStringLiteral("preserveAttributes"), pair.preserveAttributes);

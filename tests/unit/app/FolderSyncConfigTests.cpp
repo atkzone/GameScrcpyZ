@@ -23,9 +23,10 @@ SyncPair samplePair()
     SyncPair pair;
     pair.id = QStringLiteral("p-01HX9Z3K7Q");
     pair.name = QStringLiteral("Screenshots");
-    pair.serial = QStringLiteral("R58M12345AB");
-    pair.local = QStringLiteral("D:/PhoneSync/Screenshots");
-    pair.remote = QStringLiteral("/sdcard/DCIM/Screenshots");
+    pair.left = SyncEndpoint{SyncEndpointKind::Local, QString(),
+                             QStringLiteral("D:/PhoneSync/Screenshots")};
+    pair.right = SyncEndpoint{SyncEndpointKind::Phone, QStringLiteral("R58M12345AB"),
+                              QStringLiteral("/sdcard/DCIM/Screenshots")};
     pair.direction = SyncDirection::TwoWay;
     pair.deletePolicy = SyncDeletePolicy::Quarantine;
     pair.ignore = {QStringLiteral(".thumbnails/"), QStringLiteral("*.tmp")};
@@ -135,6 +136,67 @@ TEST_CASE("direction and delete policy survive a round trip and never guess wild
     CHECK(parseSyncDeletePolicy(QStringLiteral("nonsense")) == SyncDeletePolicy::Quarantine);
 }
 
+TEST_CASE("a phone-to-phone pair survives a round trip and old files still load")
+{
+    SyncPair pair = samplePair();
+    pair.id = QStringLiteral("p-phones");
+    pair.name = QStringLiteral("Phones");
+    pair.left = SyncEndpoint{SyncEndpointKind::Phone, QStringLiteral("PHONE-A"),
+                             QStringLiteral("/sdcard/DCIM")};
+    pair.right = SyncEndpoint{SyncEndpointKind::Phone, QStringLiteral("PHONE-B"),
+                              QStringLiteral("/sdcard/Backup/DCIM")};
+    const FolderSyncConfig config{{pair}};
+    const QByteArray json = writeFolderSyncConfig(config);
+
+    // The legacy triple is left out for a phone-to-phone pair: an older build must skip the entry
+    // rather than mistake the left phone's path for a folder on this computer.
+    const QJsonObject stored = QJsonDocument::fromJson(json).object()
+                                   .value(QStringLiteral("pairs")).toArray().first().toObject();
+    CHECK_FALSE(stored.contains(QStringLiteral("serial")));
+
+    QString problem;
+    const FolderSyncConfig back = parseFolderSyncConfig(json, &problem);
+    CHECK(problem.isEmpty());
+    REQUIRE(back.pairs.size() == 1);
+    CHECK(back.pairs.front().left == pair.left);
+    CHECK(back.pairs.front().right == pair.right);
+    CHECK(back == config);
+
+    // The old `serial`/`local`/`remote` triple maps to a local left side and a phone right side.
+    const QByteArray old = R"({
+        "format": "gamescrcpy.folder-sync",
+        "version": 2,
+        "pairs": [{
+            "id": "old", "serial": "PHONE-B",
+            "local": "D:/PhoneSync", "remote": "/sdcard/DCIM"
+        }]
+    })";
+    const FolderSyncConfig legacy = parseFolderSyncConfig(old, &problem);
+    REQUIRE(legacy.pairs.size() == 1);
+    CHECK(legacy.pairs.front().left ==
+          SyncEndpoint{SyncEndpointKind::Local, QString(), QStringLiteral("D:/PhoneSync")});
+    CHECK(legacy.pairs.front().right ==
+          SyncEndpoint{SyncEndpointKind::Phone, QStringLiteral("PHONE-B"), QStringLiteral("/sdcard/DCIM")});
+
+    // Two pairs pointing at the same two endpoints, and a pair whose two sides are identical, are
+    // dropped on their own.
+    const QByteArray repeats = R"({
+        "format": "gamescrcpy.folder-sync",
+        "version": 3,
+        "pairs": [
+            {"id": "one", "left": {"kind": "phone", "serial": "A", "path": "/sdcard/x"},
+             "right": {"kind": "phone", "serial": "B", "path": "/sdcard/y"}},
+            {"id": "two", "left": {"kind": "phone", "serial": "A", "path": "/sdcard/x/"},
+             "right": {"kind": "phone", "serial": "B", "path": "/sdcard/y/"}},
+            {"id": "same", "left": {"kind": "phone", "serial": "A", "path": "/sdcard/z"},
+             "right": {"kind": "phone", "serial": "A", "path": "/sdcard/z"}}
+        ]
+    })";
+    const FolderSyncConfig deduped = parseFolderSyncConfig(repeats, &problem);
+    REQUIRE(deduped.pairs.size() == 1);
+    CHECK(deduped.pairs.front().id == QStringLiteral("one"));
+}
+
 TEST_CASE("the configuration file survives being written and read")
 {
     const FolderSyncConfig config{{samplePair()}};
@@ -182,7 +244,7 @@ TEST_CASE("a broken file is refused whole, a broken pair only in part")
     CHECK(problem.contains(QStringLiteral("not a folder sync file")));
 
     problem.clear();
-    const QByteArray newer = R"({"format":"gamescrcpy.folder-sync","version":3,"pairs":[]})";
+    const QByteArray newer = R"({"format":"gamescrcpy.folder-sync","version":4,"pairs":[]})";
     CHECK(parseFolderSyncConfig(newer, &problem).pairs.empty());
     CHECK(problem.contains(QStringLiteral("newer")));
 
@@ -208,7 +270,7 @@ TEST_CASE("a broken file is refused whole, a broken pair only in part")
     const FolderSyncConfig config = parseFolderSyncConfig(mixed, &problem);
     REQUIRE(config.pairs.size() == 1);
     CHECK(config.pairs.front().id == QStringLiteral("good"));
-    CHECK(config.pairs.front().local == QStringLiteral("D:/x"));
+    CHECK(config.pairs.front().left.path == QStringLiteral("D:/x"));
     CHECK(problem.isEmpty()); // dropped pairs are not a broken file
 }
 
@@ -248,8 +310,8 @@ TEST_CASE("the configuration file is replaced, never half written")
     SyncPair other = samplePair();
     other.id = QStringLiteral("p-second");
     other.name = QStringLiteral("Documents");
-    other.local = QStringLiteral("D:/PhoneSync/Documents");
-    other.remote = QStringLiteral("/sdcard/Documents");
+    other.left.path = QStringLiteral("D:/PhoneSync/Documents");
+    other.right.path = QStringLiteral("/sdcard/Documents");
     const FolderSyncConfig two{{other}};
     REQUIRE(saveFolderSyncConfig(file, two));
 
@@ -731,9 +793,8 @@ TEST_CASE("a copy of a pair keeps its settings and arrives switched off")
     CHECK(copy.lastRunAt == 0);
     CHECK(copy.name == pair.name + QStringLiteral(" (copy)"));
     // Everything the user set on the original travels with the copy.
-    CHECK(copy.local == pair.local);
-    CHECK(copy.remote == pair.remote);
-    CHECK(copy.serial == pair.serial);
+    CHECK(copy.left == pair.left);
+    CHECK(copy.right == pair.right);
     CHECK(copy.direction == SyncDirection::Up);
     CHECK(copy.conflictPolicy == SyncConflictPolicy::RemoteWins);
     CHECK(copy.ignore == pair.ignore);

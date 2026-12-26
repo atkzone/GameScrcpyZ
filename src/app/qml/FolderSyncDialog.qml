@@ -22,8 +22,12 @@ Dialog {
     property string editingId: ""
     readonly property bool editing: editingId !== ""
 
-    property string serial: ""
+    // Left side: either this computer's folder or a folder on a second phone. Right side: always a
+    // folder on a phone. `localFolder` is the left path in both cases.
+    property bool leftIsPhone: false
+    property string leftSerial: ""
     property string localFolder: ""
+    property string serial: ""
     property string remoteFolder: "/sdcard/DCIM"
     property string pairLabel: ""
     property string problem: ""
@@ -39,21 +43,38 @@ Dialog {
             return online
         return [dialog.serial].concat(online)
     }
+    readonly property var leftSerials: {
+        const online = DeviceManager.onlineSerials
+        if (dialog.leftSerial === "" || online.indexOf(dialog.leftSerial) >= 0)
+            return online
+        return [dialog.leftSerial].concat(online)
+    }
     readonly property var devices: dialog.serials.map(each => ({
         serial: each,
         label: DeviceManager.deviceName(each)
     }))
-    readonly property bool ready: localFolder !== "" && serial !== "" && remoteFolder.trim() !== ""
+    readonly property var leftDevices: dialog.leftSerials.map(each => ({
+        serial: each,
+        label: DeviceManager.deviceName(each)
+    }))
+    readonly property bool ready: (dialog.leftIsPhone
+                                   ? dialog.leftSerial !== "" && dialog.localFolder.trim() !== ""
+                                   : dialog.localFolder !== "")
+                                  && dialog.serial !== "" && dialog.remoteFolder.trim() !== ""
 
     function start() {
         dialog.problem = ""
         dialog.editingId = ""
+        dialog.leftIsPhone = false
         dialog.localFolder = ""
+        dialog.leftSerial = ""
         dialog.pairLabel = ""
         dialog.remoteFolder = dialog.presetRemote !== "" ? dialog.presetRemote : "/sdcard/DCIM"
+        const online = DeviceManager.onlineSerials
         dialog.serial = dialog.presetSerial !== ""
                           ? dialog.presetSerial
-                          : (dialog.serials.length > 0 ? dialog.serials[0] : "")
+                          : (online.length > 0 ? online[0] : "")
+        dialog.leftSerial = online.length > 0 ? online[0] : ""
         dialog.open()
     }
 
@@ -66,9 +87,11 @@ Dialog {
         const pair = FolderSync.pairs[index]
         dialog.problem = ""
         dialog.editingId = id
-        dialog.serial = pair.serial
-        dialog.localFolder = pair.local
-        dialog.remoteFolder = pair.remote
+        dialog.leftIsPhone = (pair.leftKind ?? "local") === "phone"
+        dialog.leftSerial = pair.leftSerial ?? ""
+        dialog.localFolder = pair.leftPath ?? pair.local ?? ""
+        dialog.serial = pair.rightSerial ?? pair.serial ?? ""
+        dialog.remoteFolder = pair.rightPath ?? pair.remote ?? "/sdcard/DCIM"
         dialog.pairLabel = pair.name
         dialog.open()
     }
@@ -76,12 +99,15 @@ Dialog {
     function submit() {
         if (!dialog.ready)
             return
+        const leftKind = dialog.leftIsPhone ? "phone" : "local"
         const message = dialog.editing
-                          ? FolderSync.updatePairTarget(dialog.editingId, dialog.pairLabel,
-                                                       dialog.localFolder, dialog.remoteFolder,
-                                                       dialog.serial)
-                          : FolderSync.addPair(dialog.localFolder, dialog.remoteFolder, dialog.pairLabel,
-                                               dialog.serial)
+                          ? FolderSync.updatePairTargetEndpoints(dialog.editingId, dialog.pairLabel,
+                                                                 leftKind, dialog.leftSerial,
+                                                                 dialog.localFolder, dialog.serial,
+                                                                 dialog.remoteFolder)
+                          : FolderSync.addPairEndpoints(leftKind, dialog.leftSerial, dialog.localFolder,
+                                                        dialog.serial, dialog.remoteFolder,
+                                                        dialog.pairLabel)
         if (message === "") {
             dialog.close()
             dialog.added("")
@@ -124,6 +150,123 @@ Dialog {
         Text {
             width: parent.width
             textFormat: Text.PlainText
+            text: qsTr("Left folder")
+            color: Theme.colors.textSecondary
+            font.pixelSize: Theme.type.caption.size
+        }
+
+        Select {
+            objectName: "syncLeftKind"
+            width: parent.width
+            model: [
+                { key: "local", label: qsTr("This computer") },
+                { key: "phone", label: qsTr("Phone") }
+            ]
+            textRole: "label"
+            currentIndex: dialog.leftIsPhone ? 1 : 0
+            onActivated: index => {
+                const wantPhone = index === 1
+                if (wantPhone !== dialog.leftIsPhone) {
+                    dialog.leftIsPhone = wantPhone
+                    dialog.localFolder = ""
+                    if (wantPhone && dialog.leftSerial === "") {
+                        const online = DeviceManager.onlineSerials
+                        dialog.leftSerial = online.length > 0 ? online[0] : ""
+                    }
+                }
+            }
+        }
+
+        // This computer's folder on the left.
+        Row {
+            width: parent.width
+            spacing: Theme.space.sm
+            visible: !dialog.leftIsPhone
+
+            TextField {
+                id: localField
+
+                objectName: "syncLocalFolder"
+                width: parent.width - chooseLocal.width - parent.spacing
+                readOnly: true
+                text: dialog.localFolder
+                placeholderText: qsTr("Choose a folder")
+                Accessible.name: qsTr("Left folder")
+            }
+
+            Button {
+                id: chooseLocal
+
+                objectName: "syncChooseLocal"
+                text: qsTr("Choose")
+                onClicked: folderPicker.open()
+            }
+        }
+
+        // Phone folder on the left: device plus the folder walk.
+        Column {
+            width: parent.width
+            spacing: Theme.space.sm
+            visible: dialog.leftIsPhone
+
+            Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: qsTr("Phone")
+                color: Theme.colors.textSecondary
+                font.pixelSize: Theme.type.caption.size
+            }
+
+            Select {
+                objectName: "syncLeftPhone"
+                width: parent.width
+                model: dialog.leftDevices
+                textRole: "label"
+                enabled: dialog.leftSerials.length > 0
+                currentIndex: Math.max(0, dialog.leftSerials.indexOf(dialog.leftSerial))
+                onActivated: index => {
+                    dialog.leftSerial = dialog.leftDevices[index].serial
+                    dialog.problem = ""
+                }
+            }
+
+            Row {
+                width: parent.width
+                spacing: Theme.space.sm
+
+                TextField {
+                    objectName: "syncLeftFolder"
+                    width: parent.width - chooseLeftPhone.width - parent.spacing
+                    readOnly: true
+                    text: dialog.localFolder
+                    placeholderText: qsTr("Choose a folder")
+                    Accessible.name: qsTr("Left folder")
+                }
+
+                Button {
+                    id: chooseLeftPhone
+
+                    objectName: "syncChooseLeftPhone"
+                    text: qsTr("Choose")
+                    enabled: dialog.leftSerial !== ""
+                    onClicked: leftPicker.start(dialog.leftSerial,
+                                                dialog.localFolder !== "" ? dialog.localFolder
+                                                                          : "/sdcard/DCIM")
+                }
+            }
+        }
+
+        Text {
+            width: parent.width
+            textFormat: Text.PlainText
+            text: qsTr("Right folder")
+            color: Theme.colors.textSecondary
+            font.pixelSize: Theme.type.caption.size
+        }
+
+        Text {
+            width: parent.width
+            textFormat: Text.PlainText
             text: qsTr("Phone")
             color: Theme.colors.textSecondary
             font.pixelSize: Theme.type.caption.size
@@ -142,49 +285,10 @@ Dialog {
         InlineAlert {
             width: parent.width
             visible: dialog.serials.length === 0
+                     || (dialog.leftIsPhone && dialog.leftSerials.length === 0)
             tone: "warn"
             title: qsTr("No phone is connected")
             detail: qsTr("Connect or pair a phone in Devices first; a pair belongs to one phone.")
-        }
-
-        Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            text: qsTr("Folder on this computer")
-            color: Theme.colors.textSecondary
-            font.pixelSize: Theme.type.caption.size
-        }
-
-        Row {
-            width: parent.width
-            spacing: Theme.space.sm
-
-            TextField {
-                id: localField
-
-                objectName: "syncLocalFolder"
-                width: parent.width - chooseLocal.width - parent.spacing
-                readOnly: true
-                text: dialog.localFolder
-                placeholderText: qsTr("Choose a folder")
-                Accessible.name: qsTr("Folder on this computer")
-            }
-
-            Button {
-                id: chooseLocal
-
-                objectName: "syncChooseLocal"
-                text: qsTr("Choose")
-                onClicked: folderPicker.open()
-            }
-        }
-
-        Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            text: qsTr("Folder on the phone")
-            color: Theme.colors.textSecondary
-            font.pixelSize: Theme.type.caption.size
         }
 
         Row {
@@ -197,7 +301,7 @@ Dialog {
                 readOnly: true
                 text: dialog.remoteFolder
                 placeholderText: qsTr("Choose a folder")
-                Accessible.name: qsTr("Folder on the phone")
+                Accessible.name: qsTr("Right folder")
             }
 
             Button {
@@ -205,6 +309,7 @@ Dialog {
 
                 objectName: "syncChooseRemote"
                 text: qsTr("Change…")
+                enabled: dialog.serial !== ""
                 onClicked: remotePicker.start(dialog.serial, dialog.remoteFolder)
             }
         }
@@ -265,6 +370,18 @@ Dialog {
             if (path.startsWith("file:///"))
                 path = path.slice(8)
             dialog.localFolder = decodeURIComponent(path)
+            dialog.problem = ""
+        }
+    }
+
+    PhoneFolderPicker {
+        id: leftPicker
+
+        allowDeviceChange: true
+        onFolderChosen: folder => {
+            // The walk can switch phones, and the pair follows the phone the folder was found on.
+            dialog.leftSerial = leftPicker.serial
+            dialog.localFolder = folder
             dialog.problem = ""
         }
     }

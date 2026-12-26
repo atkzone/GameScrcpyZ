@@ -27,9 +27,10 @@ SyncPair pairOf(SyncDirection direction = SyncDirection::TwoWay,
     SyncPair pair;
     pair.id = QStringLiteral("p");
     pair.name = QStringLiteral("Screenshots");
-    pair.serial = QStringLiteral("SERIAL");
-    pair.local = QStringLiteral("D:/PhoneSync/Screenshots");
-    pair.remote = QStringLiteral("/sdcard/DCIM/Screenshots");
+    pair.left = SyncEndpoint{SyncEndpointKind::Local, QString(),
+                             QStringLiteral("D:/PhoneSync/Screenshots")};
+    pair.right = SyncEndpoint{SyncEndpointKind::Phone, QStringLiteral("SERIAL"),
+                              QStringLiteral("/sdcard/DCIM/Screenshots")};
     pair.direction = direction;
     pair.deletePolicy = policy;
     return pair;

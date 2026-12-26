@@ -47,9 +47,14 @@ struct SyncRunItem {
     friend bool operator==(const SyncRunItem&, const SyncRunItem&) = default;
 };
 
-// What a run needs from the phone. Handed over as functions so a test can stand in for adb: no unit
+// What a run needs from the phones. Handed over as functions so a test can stand in for adb: no unit
 // test may need a device, and the run itself then has one obvious seam. Every call returns an empty
 // string on success and a readable reason otherwise.
+//
+// The first block talks to the right-hand phone. When the left side is a phone too (phone-to-phone
+// sync), the `*Left` block talks to that phone: `pushLeft`/`pullLeft` have the same local/remote
+// argument order as their right-side twins, and `stagingRoot` names a local folder the run may use
+// to pull one phone's file down before pushing it up to the other.
 struct SyncTransport {
     std::function<QString(const QString& localPath, const QString& remotePath, std::stop_token stop)> push;
     std::function<QString(const QString& remotePath, const QString& localPath, std::stop_token stop)> pull;
@@ -59,7 +64,17 @@ struct SyncTransport {
     std::function<QString(const QString& remotePath)> removeRemote;
     std::function<QString(const QString& from, const QString& to)> renameRemote;
 
+    // Left-hand phone, used only when the pair's left endpoint is a phone.
+    std::function<QString(const QString& localPath, const QString& remotePath, std::stop_token stop)> pushLeft;
+    std::function<QString(const QString& remotePath, const QString& localPath, std::stop_token stop)> pullLeft;
+    std::function<QString(const QString& command)> shellLeft;
+    std::function<QString(const QString& remoteFolder)> makeLeftFolder;
+    std::function<QString(const QString& remotePath)> removeLeft;
+    std::function<QString(const QString& from, const QString& to)> renameLeft;
+    std::filesystem::path stagingRoot;
+
     [[nodiscard]] bool complete() const noexcept;
+    [[nodiscard]] bool completeLeft() const noexcept;
 };
 
 struct SyncRunContext {

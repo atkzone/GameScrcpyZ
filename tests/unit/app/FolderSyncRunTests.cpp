@@ -87,7 +87,9 @@ struct Fixture {
         root = std::filesystem::path(folder.path().toStdWString());
         context.pair.id = QStringLiteral("p-1");
         context.pair.name = QStringLiteral("Pictures");
-        context.pair.remote = QStringLiteral("/sdcard/DCIM");
+        context.pair.left = SyncEndpoint{SyncEndpointKind::Local, QString(), QString()};
+        context.pair.right = SyncEndpoint{SyncEndpointKind::Phone, QStringLiteral("SERIAL"),
+                                          QStringLiteral("/sdcard/DCIM")};
         context.localRoot = root;
         context.now = 1795817700;
     }
@@ -701,4 +703,170 @@ TEST_CASE("a trash sweep says what it could not do and keeps going")
     listings = 0;
     CHECK(sweepRemoteSyncTrash(QString(), 3, 1764260000, lister, fake.transport).ok());
     CHECK(listings == 0);
+}
+
+TEST_CASE("two phones copy through the staging folder and use each phone's own commands")
+{
+    QTemporaryDir anchor;
+    QTemporaryDir staging;
+    REQUIRE(anchor.isValid());
+    REQUIRE(staging.isValid());
+
+    SyncRunContext context;
+    context.pair.id = QStringLiteral("p-phones");
+    context.pair.name = QStringLiteral("Phones");
+    context.pair.left = SyncEndpoint{SyncEndpointKind::Phone, QStringLiteral("PHONE-A"),
+                                     QStringLiteral("/sdcard/left")};
+    context.pair.right = SyncEndpoint{SyncEndpointKind::Phone, QStringLiteral("PHONE-B"),
+                                      QStringLiteral("/sdcard/right")};
+    context.localRoot = std::filesystem::path(anchor.path().toStdWString());
+    context.now = 1795817700;
+
+    struct Calls {
+        QStringList list;
+        QStringList order;
+        SyncTransport transport;
+
+        explicit Calls(const QString& stagePath)
+        {
+            transport.push = [this](const QString& local, const QString& remote, std::stop_token) {
+                list << QStringLiteral("push %1 %2").arg(local, remote);
+                return QString();
+            };
+            transport.pull = [this](const QString& remote, const QString& local, std::stop_token) {
+                list << QStringLiteral("pull %1 %2").arg(remote, local);
+                return QString();
+            };
+            transport.shell = [this](const QString& command) {
+                list << QStringLiteral("shell %1").arg(command);
+                return QString();
+            };
+            transport.makeRemoteFolder = [this](const QString& folder) {
+                list << QStringLiteral("mkdir %1").arg(folder);
+                return QString();
+            };
+            transport.removeRemote = [this](const QString& path) {
+                list << QStringLiteral("rm %1").arg(path);
+                return QString();
+            };
+            transport.renameRemote = [this](const QString& from, const QString& to) {
+                list << QStringLiteral("mv %1 %2").arg(from, to);
+                return QString();
+            };
+            transport.pullLeft = [this](const QString& remote, const QString& local, std::stop_token) {
+                list << QStringLiteral("lpull %1 %2").arg(remote, local);
+                return QString();
+            };
+            transport.pushLeft = [this](const QString& local, const QString& remote, std::stop_token) {
+                list << QStringLiteral("lpush %1 %2").arg(local, remote);
+                return QString();
+            };
+            transport.shellLeft = [this](const QString& command) {
+                list << QStringLiteral("lshell %1").arg(command);
+                return QString();
+            };
+            transport.makeLeftFolder = [this](const QString& folder) {
+                list << QStringLiteral("lmkdir %1").arg(folder);
+                return QString();
+            };
+            transport.removeLeft = [this](const QString& path) {
+                list << QStringLiteral("lrm %1").arg(path);
+                return QString();
+            };
+            transport.renameLeft = [this](const QString& from, const QString& to) {
+                list << QStringLiteral("lmv %1 %2").arg(from, to);
+                return QString();
+            };
+            transport.stagingRoot = std::filesystem::path(stagePath.toStdWString());
+        }
+    };
+
+    {
+        Calls calls(staging.path());
+        context.local[QStringLiteral("a.txt")] =
+            SyncEntry{.size = 2, .mtime = 1795817600, .mode = 0644, .directory = false};
+        const SyncRunResult result =
+            executeSyncPlan(context,
+                            {SyncStep{.rel = QStringLiteral("a.txt"),
+                                      .action = SyncAction::Push,
+                                      .reason = SyncReason::NewLocal}},
+                            calls.transport);
+        CHECK(result.ok());
+        REQUIRE(result.items.size() == 1);
+        CHECK(result.items[0].outcome == SyncOutcome::Done);
+        CHECK(calls.list.size() == 4);
+        CHECK(calls.list[0].startsWith(QStringLiteral("lpull /sdcard/left/a.txt ")));
+        CHECK(calls.list[1].contains(QStringLiteral("stage-1")));
+        CHECK(calls.list[1].endsWith(QStringLiteral(" /sdcard/right/a.txt")));
+        CHECK(calls.list[2].startsWith(QStringLiteral("shell chmod 0644 ")));
+        CHECK(calls.list[3].startsWith(QStringLiteral("shell TZ=UTC touch -t ")));
+        // The staging file does not stay behind.
+        CHECK(QDir(staging.path()).entryList(QDir::Files).isEmpty());
+    }
+
+    {
+        Calls calls(staging.path());
+        context.remote[QStringLiteral("b.txt")] =
+            SyncEntry{.size = 2, .mtime = 1795817600, .mode = 0644, .directory = false};
+        const SyncRunResult result =
+            executeSyncPlan(context,
+                            {SyncStep{.rel = QStringLiteral("b.txt"),
+                                      .action = SyncAction::Pull,
+                                      .reason = SyncReason::NewRemote}},
+                            calls.transport);
+        CHECK(result.ok());
+        REQUIRE(result.items.size() == 1);
+        CHECK(result.items[0].outcome == SyncOutcome::Done);
+        CHECK(calls.list.size() == 4);
+        CHECK(calls.list[0].startsWith(QStringLiteral("pull /sdcard/right/b.txt ")));
+        CHECK(calls.list[1].contains(QStringLiteral("stage-1")));
+        CHECK(calls.list[1].endsWith(QStringLiteral(" /sdcard/left/b.txt")));
+        CHECK(calls.list[2].startsWith(QStringLiteral("lshell chmod 0644 ")));
+        CHECK(calls.list[3].startsWith(QStringLiteral("lshell TZ=UTC touch -t ")));
+    }
+
+    {
+        Calls calls(staging.path());
+        context.local[QStringLiteral("gone.txt")] =
+            SyncEntry{.size = 1, .mtime = 1, .mode = 0644, .directory = false};
+        const SyncRunResult result =
+            executeSyncPlan(context,
+                            {SyncStep{.rel = QStringLiteral("gone.txt"),
+                                      .action = SyncAction::QuarantineLocal,
+                                      .reason = SyncReason::DeletedRemote}},
+                            calls.transport);
+        CHECK(result.ok());
+        const QString trashPath =
+            QStringLiteral("/sdcard/left/") + syncTrashPath(QStringLiteral("gone.txt"), context.now);
+        bool moved = false;
+        for (const QString& call : calls.list) {
+            if (call == QStringLiteral("lmv /sdcard/left/gone.txt ") + trashPath) {
+                moved = true;
+            }
+        }
+        CHECK(moved);
+    }
+
+    {
+        Calls calls(staging.path());
+        context.local[QStringLiteral("dropped.txt")] =
+            SyncEntry{.size = 1, .mtime = 1, .mode = 0644, .directory = false};
+        const SyncRunResult result =
+            executeSyncPlan(context,
+                            {SyncStep{.rel = QStringLiteral("dropped.txt"),
+                                      .action = SyncAction::DeleteLocal,
+                                      .reason = SyncReason::DeletedRemote}},
+                            calls.transport);
+        CHECK(result.ok());
+        CHECK(calls.list.contains(QStringLiteral("lrm /sdcard/left/dropped.txt")));
+    }
+
+    // A left phone whose functions are missing is refused before anything runs.
+    {
+        Calls calls(staging.path());
+        calls.transport.pullLeft = {};
+        const SyncRunResult result = executeSyncPlan(context, {}, calls.transport);
+        CHECK_FALSE(result.ok());
+        CHECK(result.problem == QStringLiteral("the left phone is not connected"));
+    }
 }

@@ -39,7 +39,15 @@ Item {
     readonly property bool ready: board.preview.pairId === board.pairId && board.pairId !== ""
     readonly property bool compares: FolderSync.compareTool !== ""
     readonly property bool showing: board.pairId !== ""
+    readonly property bool leftIsPhone: board.preview.leftKind === "phone"
     readonly property int selectedCount: Object.keys(board.selected).length
+
+    function sideTitle(kind, serial, path) {
+        if (kind !== "phone")
+            return path
+        const device = DeviceManager.deviceName(serial)
+        return device !== "" ? device + " · " + path : path
+    }
 
     readonly property int gap: Theme.space.xs
     readonly property int inset: Theme.space.lg
@@ -249,9 +257,9 @@ Item {
     function optionLabel(name) {
         switch (name) {
         case "push":
-            return qsTr("Copy to the phone")
+            return board.leftIsPhone ? qsTr("Copy to the right") : qsTr("Copy to the phone")
         case "pull":
-            return qsTr("Copy here")
+            return board.leftIsPhone ? qsTr("Copy to the left") : qsTr("Copy here")
         case "delete-both":
             return qsTr("Delete both copies")
         case "skip":
@@ -262,13 +270,14 @@ Item {
     }
 
     // What the action column says before the user changes anything, worded the way the plan reads:
-    // "Copy to the phone" rather than "Push", with an arrow that points the way the bytes go.
+    // "Copy to the phone" rather than "Push", with an arrow that points the way the bytes go. A pair
+    // of two phones names the sides instead.
     function actionText(item) {
         switch (item.action) {
         case "push":
-            return qsTr("Copy to the phone")
+            return board.leftIsPhone ? qsTr("Copy to the right") : qsTr("Copy to the phone")
         case "pull":
-            return qsTr("Copy here")
+            return board.leftIsPhone ? qsTr("Copy to the left") : qsTr("Copy here")
         case "adopt":
             // Both sides already hold the same file; the run only records the baseline and moves
             // nothing, so this reads as "same" rather than "copy".
@@ -277,10 +286,10 @@ Item {
             return qsTr("Conflict")
         case "quarantine-local":
         case "delete-local":
-            return qsTr("Delete here")
+            return board.leftIsPhone ? qsTr("Delete on the left") : qsTr("Delete here")
         case "trash-remote":
         case "delete-remote":
-            return qsTr("Delete on the phone")
+            return board.leftIsPhone ? qsTr("Delete on the right") : qsTr("Delete on the phone")
         case "skipped":
             return qsTr("Skipped")
         case "forget":
@@ -532,7 +541,8 @@ Item {
             Text {
                 width: board.nameWidth + board.sizeWidth + board.timeWidth + board.gap * 2
                 textFormat: Text.PlainText
-                text: board.preview.local
+                text: board.sideTitle(board.preview.leftKind ?? "local",
+                                      board.preview.leftSerial ?? "", board.preview.local)
                 color: Theme.colors.textSecondary
                 font.pixelSize: Theme.type.caption.size
                 font.weight: Font.DemiBold
@@ -552,7 +562,8 @@ Item {
             Text {
                 width: board.nameWidth + board.sizeWidth + board.timeWidth + board.extWidth + board.gap * 2
                 textFormat: Text.PlainText
-                text: board.preview.remote
+                text: board.sideTitle(board.preview.rightKind ?? "phone",
+                                      board.preview.rightSerial ?? "", board.preview.remote)
                 color: Theme.colors.textSecondary
                 font.pixelSize: Theme.type.caption.size
                 font.weight: Font.DemiBold

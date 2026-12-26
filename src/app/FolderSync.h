@@ -12,10 +12,27 @@
 
 namespace gs::app {
 
-// Folder sync keeps one folder on this computer equal to one folder on a phone. The name is spelled
+// Folder sync keeps two folders equal. Either side is either a folder on this computer or a folder
+// on a phone; the left side can also be a phone, which gives phone-to-phone sync. The name is spelled
 // out everywhere because the program already uses "sync" for something else: SyncGroups runs one
 // action on several phones at once. Confusing the two in code or in a settings file would be easy
 // and expensive, so the manual (chapter 9) fixes the names.
+
+// Which machine an endpoint lives on. The right endpoint is always a phone; the left endpoint is
+// either this computer or a second phone.
+enum class SyncEndpointKind : std::uint8_t { Local, Phone };
+
+[[nodiscard]] QString syncEndpointKindName(SyncEndpointKind kind);
+
+// One side of a pair: a local folder (path is an absolute path with '/' separators) or a folder on a
+// phone (serial names the device, path is /sdcard/... on it).
+struct SyncEndpoint {
+    SyncEndpointKind kind = SyncEndpointKind::Local;
+    QString serial; // phone serial when kind == Phone, empty otherwise
+    QString path;
+
+    friend bool operator==(const SyncEndpoint&, const SyncEndpoint&) = default;
+};
 
 enum class SyncDirection : std::uint8_t { TwoWay, Up, Down };
 enum class SyncDeletePolicy : std::uint8_t {
@@ -71,13 +88,13 @@ inline constexpr qsizetype kMostSyncRel = 1024;
 // The one pattern that matches everything. A pair carrying it alone is what the page shows as an
 // empty "Only sync" field, and an empty include list means the same thing to syncPathWanted.
 inline const QString kEverythingPattern = QStringLiteral("**");
-// One sync pair: which folder on which phone, which folder here, and how far to bend.
+// One sync pair: which folder on the left, which folder on the right, and how far to bend.
 struct SyncPair {
     QString id;
     QString name;
-    QString serial;
-    QString local;  // absolute folder on this computer, '/' separators
-    QString remote; // absolute folder on the phone, always under /sdcard
+    // Left folder: this computer or a phone. The right folder is always a phone folder.
+    SyncEndpoint left;
+    SyncEndpoint right{SyncEndpointKind::Phone, QString(), QString()};
     SyncDirection direction = SyncDirection::TwoWay;
     bool enabled = true;
     bool preserveAttributes = true;
@@ -92,6 +109,11 @@ struct SyncPair {
 
     friend bool operator==(const SyncPair&, const SyncPair&) = default;
 };
+
+// A stable spelling of both endpoints, used to keep two pairs from pointing at the same place.
+[[nodiscard]] QString syncPairPlaceKey(const SyncPair& pair);
+// Whether the pair touches this phone on either side: a phone-to-phone pair belongs to both phones.
+[[nodiscard]] bool syncPairTouchesPhone(const SyncPair& pair, const QString& serial);
 
 // `**` crosses folders, `*` and `?` stop at a separator. A pattern without '/' is compared with the
 // file name alone, so "*.tmp" catches temporary files wherever they sit, which is what people mean.

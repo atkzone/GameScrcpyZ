@@ -13,9 +13,8 @@ SyncPair pairOf(const QString& id, const QString& serial, bool enabled = true)
     SyncPair pair;
     pair.id = id;
     pair.name = id;
-    pair.serial = serial;
-    pair.remote = QStringLiteral("/sdcard/DCIM");
-    pair.local = QStringLiteral("C:/pictures");
+    pair.left = SyncEndpoint{SyncEndpointKind::Local, QString(), QStringLiteral("C:/pictures")};
+    pair.right = SyncEndpoint{SyncEndpointKind::Phone, serial, QStringLiteral("/sdcard/DCIM")};
     pair.enabled = enabled;
     return pair;
 }

@@ -268,6 +268,11 @@ std::filesystem::path FolderSyncService::logFolder() const
     return m_data / L"folder-sync" / L"logs";
 }
 
+std::filesystem::path FolderSyncService::workFolder(const QString& pairId) const
+{
+    return m_data / L"folder-sync" / L"work" / syncStateFileName(pairId).toStdWString();
+}
+
 void FolderSyncService::reload()
 {
     QString problem;
@@ -290,9 +295,18 @@ QVariantList FolderSyncService::pairs() const
         QVariantMap one;
         one.insert(QStringLiteral("id"), pair.id);
         one.insert(QStringLiteral("name"), pair.name);
-        one.insert(QStringLiteral("serial"), pair.serial);
-        one.insert(QStringLiteral("local"), pair.local);
-        one.insert(QStringLiteral("remote"), pair.remote);
+        // Old keys keep one meaning: "serial" is the right phone, "local" the left folder, "remote"
+        // the right folder. "left*" and "right*" spell both endpoints out for the phone-to-phone case.
+        one.insert(QStringLiteral("serial"), pair.right.kind == SyncEndpointKind::Phone ? pair.right.serial
+                                                                                        : pair.left.serial);
+        one.insert(QStringLiteral("local"), pair.left.path);
+        one.insert(QStringLiteral("remote"), pair.right.path);
+        one.insert(QStringLiteral("leftKind"), syncEndpointKindName(pair.left.kind));
+        one.insert(QStringLiteral("leftSerial"), pair.left.serial);
+        one.insert(QStringLiteral("leftPath"), pair.left.path);
+        one.insert(QStringLiteral("rightKind"), syncEndpointKindName(pair.right.kind));
+        one.insert(QStringLiteral("rightSerial"), pair.right.serial);
+        one.insert(QStringLiteral("rightPath"), pair.right.path);
         one.insert(QStringLiteral("direction"), syncDirectionName(pair.direction));
         one.insert(QStringLiteral("enabled"), pair.enabled);
         one.insert(QStringLiteral("preserveAttributes"), pair.preserveAttributes);
@@ -309,7 +323,7 @@ int FolderSyncService::enabledPairCount(const QString& serial) const
 {
     std::lock_guard lock(m_mutex);
     return static_cast<int>(std::ranges::count_if(m_config.pairs, [&serial](const SyncPair& pair) {
-        return pair.enabled && pair.serial == serial;
+        return pair.enabled && syncPairTouchesPhone(pair, serial);
     }));
 }
 
@@ -509,40 +523,69 @@ QString FolderSyncService::compareFile(const QString& pairId, const QString& rel
 QString FolderSyncService::addPair(const QString& local, const QString& remote, const QString& name,
                                    const QString& serial)
 {
-    if (serial.trimmed().isEmpty()) {
+    return addPairEndpoints(QStringLiteral("local"), QString(), local, serial, remote, name);
+}
+
+QString FolderSyncService::addPairEndpoints(const QString& leftKind, const QString& leftSerial,
+                                            const QString& leftPath, const QString& rightSerial,
+                                            const QString& rightPath, const QString& name)
+{
+    const QString rightPhone = rightSerial.trimmed();
+    if (rightPhone.isEmpty()) {
         return tr("no phone is chosen");
     }
-    const std::optional<QString> localRoot = cleanSyncLocalRoot(local);
-    if (!localRoot) {
-        return tr("the local folder is not a full path");
-    }
-    std::error_code error;
-    if (!std::filesystem::is_directory(std::filesystem::path(localRoot->toStdWString()), error)) {
-        return tr("the local folder does not exist");
-    }
-    const std::optional<QString> remoteRoot = cleanSyncRemoteRoot(remote);
-    if (!remoteRoot) {
+    const std::optional<QString> rightRoot = cleanSyncRemoteRoot(rightPath);
+    if (!rightRoot) {
         return tr("the phone folder must be under /sdcard");
+    }
+    SyncEndpoint left;
+    if (leftKind == QLatin1String("phone")) {
+        const QString leftPhone = leftSerial.trimmed();
+        if (leftPhone.isEmpty()) {
+            return tr("no phone is chosen");
+        }
+        const std::optional<QString> leftRemote = cleanSyncRemoteRoot(leftPath);
+        if (!leftRemote) {
+            return tr("the phone folder must be under /sdcard");
+        }
+        left = SyncEndpoint{SyncEndpointKind::Phone, leftPhone, *leftRemote};
+    } else {
+        const std::optional<QString> localRoot = cleanSyncLocalRoot(leftPath);
+        if (!localRoot) {
+            return tr("the local folder is not a full path");
+        }
+        std::error_code error;
+        if (!std::filesystem::is_directory(std::filesystem::path(localRoot->toStdWString()), error)) {
+            return tr("the local folder does not exist");
+        }
+        left = SyncEndpoint{SyncEndpointKind::Local, QString(), *localRoot};
+    }
+    const SyncEndpoint right{SyncEndpointKind::Phone, rightPhone, *rightRoot};
+    if (left == right) {
+        return tr("the two folders are the same");
     }
 
     QString label = name.trimmed();
     if (label.isEmpty()) {
-        label = QDir(*localRoot).dirName();
+        label = left.path.section(u'/', -1);
     }
 
     {
         std::lock_guard lock(m_mutex);
+        SyncPair candidate;
+        candidate.left = left;
+        candidate.right = right;
+        const QString place = syncPairPlaceKey(candidate);
         for (const SyncPair& pair : m_config.pairs) {
-            if (pair.serial == serial && pair.local == *localRoot && pair.remote == *remoteRoot) {
+            if (syncPairPlaceKey(pair) == place) {
                 return tr("this pair is already set up");
             }
         }
         SyncPair pair;
         pair.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         pair.name = label;
-        pair.serial = serial;
-        pair.local = *localRoot;
-        pair.remote = *remoteRoot;
+        pair.left = left;
+        pair.right = right;
         m_config.pairs.push_back(pair);
     }
     storeConfig();
@@ -749,7 +792,11 @@ QVariantList FolderSyncService::browsePair(const QString& id, const QString& rel
         std::lock_guard lock(m_mutex);
         for (const SyncPair& pair : m_config.pairs) {
             if (pair.id == id) {
-                root = pair.local;
+                // The rule picker walks a folder on this computer; a phone on the left has no local
+                // tree to walk without another adb round trip, so it is left empty here.
+                if (pair.left.kind == SyncEndpointKind::Local) {
+                    root = pair.left.path;
+                }
                 break;
             }
         }
@@ -843,24 +890,51 @@ QString FolderSyncService::removeIgnore(const QString& id, const QString& line)
 QString FolderSyncService::updatePairTarget(const QString& id, const QString& name, const QString& local,
                                             const QString& remote, const QString& serial)
 {
-    if (serial.trimmed().isEmpty()) {
+    return updatePairTargetEndpoints(id, name, QStringLiteral("local"), QString(), local, serial, remote);
+}
+
+QString FolderSyncService::updatePairTargetEndpoints(const QString& id, const QString& name,
+                                                     const QString& leftKind, const QString& leftSerial,
+                                                     const QString& leftPath, const QString& rightSerial,
+                                                     const QString& rightPath)
+{
+    const QString rightPhone = rightSerial.trimmed();
+    if (rightPhone.isEmpty()) {
         return tr("no phone is chosen");
     }
-    const std::optional<QString> localRoot = cleanSyncLocalRoot(local);
-    if (!localRoot) {
-        return tr("the local folder is not a full path");
-    }
-    std::error_code error;
-    if (!std::filesystem::is_directory(std::filesystem::path(localRoot->toStdWString()), error)) {
-        return tr("the local folder does not exist");
-    }
-    const std::optional<QString> remoteRoot = cleanSyncRemoteRoot(remote);
-    if (!remoteRoot) {
+    const std::optional<QString> rightRoot = cleanSyncRemoteRoot(rightPath);
+    if (!rightRoot) {
         return tr("the phone folder must be under /sdcard");
+    }
+    SyncEndpoint left;
+    if (leftKind == QLatin1String("phone")) {
+        const QString leftPhone = leftSerial.trimmed();
+        if (leftPhone.isEmpty()) {
+            return tr("no phone is chosen");
+        }
+        const std::optional<QString> leftRemote = cleanSyncRemoteRoot(leftPath);
+        if (!leftRemote) {
+            return tr("the phone folder must be under /sdcard");
+        }
+        left = SyncEndpoint{SyncEndpointKind::Phone, leftPhone, *leftRemote};
+    } else {
+        const std::optional<QString> localRoot = cleanSyncLocalRoot(leftPath);
+        if (!localRoot) {
+            return tr("the local folder is not a full path");
+        }
+        std::error_code error;
+        if (!std::filesystem::is_directory(std::filesystem::path(localRoot->toStdWString()), error)) {
+            return tr("the local folder does not exist");
+        }
+        left = SyncEndpoint{SyncEndpointKind::Local, QString(), *localRoot};
+    }
+    const SyncEndpoint right{SyncEndpointKind::Phone, rightPhone, *rightRoot};
+    if (left == right) {
+        return tr("the two folders are the same");
     }
     QString label = name.trimmed();
     if (label.isEmpty()) {
-        label = QDir(*localRoot).dirName();
+        label = left.path.section(u'/', -1);
     }
 
     bool moved = false;
@@ -873,17 +947,19 @@ QString FolderSyncService::updatePairTarget(const QString& id, const QString& na
         }
         // Another pair already keeping these two folders in step would run the same files twice and
         // fight over the same trash folder, so the same check as adding one applies here too.
+        SyncPair candidate;
+        candidate.left = left;
+        candidate.right = right;
+        const QString place = syncPairPlaceKey(candidate);
         for (const SyncPair& pair : m_config.pairs) {
-            if (pair.id != id && pair.serial == serial && pair.local == *localRoot &&
-                pair.remote == *remoteRoot) {
+            if (pair.id != id && syncPairPlaceKey(pair) == place) {
                 return tr("this pair is already set up");
             }
         }
-        moved = found->local != *localRoot || found->remote != *remoteRoot;
+        moved = found->left != left || found->right != right;
         found->name = label;
-        found->serial = serial;
-        found->local = *localRoot;
-        found->remote = *remoteRoot;
+        found->left = left;
+        found->right = right;
     }
     // The baseline describes the two folders this pair used to keep in step. Carried over to a new
     // folder it would read as "everything on that side was deleted", and the first run would then
@@ -1207,9 +1283,16 @@ void FolderSyncService::runPair(const Job& job)
     // it did not reach the disk. Kept apart from `problem` so it cannot hide a failure from the plan.
     QString recordProblem;
 
-    const std::filesystem::path localRoot(pair.local.toStdWString());
+    const bool leftPhone = pair.left.kind == SyncEndpointKind::Phone;
+    const std::filesystem::path localRoot =
+        leftPhone ? workFolder(pair.id) : std::filesystem::path(pair.left.path.toStdWString());
     std::error_code error;
-    if (!std::filesystem::is_directory(localRoot, error)) {
+    if (leftPhone) {
+        // The left side is a phone: the local work folder holds the run lock, parked versions and
+        // the staging files a copy goes through. It is created on demand.
+        std::filesystem::create_directories(localRoot, error);
+        error.clear();
+    } else if (!std::filesystem::is_directory(localRoot, error)) {
         problem = QStringLiteral("the local folder is missing");
     }
 
@@ -1230,11 +1313,15 @@ void FolderSyncService::runPair(const Job& job)
     }
 
     if (problem.isEmpty()) {
-        const SyncScanResult local = scanLocalFolder(localRoot, pair);
-        const QString serial = pair.serial;
-        const SyncScanResult remote = scanRemoteFolder(pair.remote, pair, [this, serial](const QString& folder) {
-            return listRemoteFolder(m_adb, serial, folder);
-        });
+        const auto listerFor = [this](const QString& serial) {
+            return [this, serial](const QString& folder) {
+                return listRemoteFolder(m_adb, serial, folder);
+            };
+        };
+        const SyncScanResult local = leftPhone
+                                         ? scanRemoteFolder(pair.left.path, pair, listerFor(pair.left.serial))
+                                         : scanLocalFolder(localRoot, pair);
+        const SyncScanResult remote = scanRemoteFolder(pair.right.path, pair, listerFor(pair.right.serial));
         if (!local.ok()) {
             problem = local.problem;
         } else if (!remote.ok()) {
@@ -1259,25 +1346,53 @@ void FolderSyncService::runPair(const Job& job)
                                          .lockRetries = tuning.lockRetries,
                                          .versioning = tuning.versioning,
                                          .keepVersions = tuning.keepVersions};
-            const SyncTransport transport = makeAdbSyncTransport(m_adb, pair.serial);
+            SyncTransport transport = makeAdbSyncTransport(m_adb, pair.right.serial);
+            if (leftPhone) {
+                attachLeftAdbSyncTransport(transport, m_adb, pair.left.serial);
+                const std::filesystem::path staging = localRoot / L"staging";
+                std::error_code stagingError;
+                std::filesystem::create_directories(staging, stagingError);
+                transport.stagingRoot = staging;
+            }
             result = executeSyncPlan(context, steps, transport, stop);
 
-            // The phone keeps a trash too. Sweeping it needs one more look at the phone, so it only
-            // happens when a window was actually set. `test -d` with its own exit code separates "the
-            // folder has never been made" (the usual case, worth no line in the report) from a real
-            // failure, which the report has to carry.
+            // The right phone keeps a trash too. Sweeping it needs one more look at the phone, so it
+            // only happens when a window was actually set. `test -d` with its own exit code separates
+            // "the folder has never been made" (the usual case, worth no line in the report) from a
+            // real failure, which the report has to carry.
             if (tuning.quarantineDays > 0) {
-                const QString trashRoot = remoteOf(pair.remote, syncTrashRoot());
+                const QString trashRoot = remoteOf(pair.right.path, syncTrashRoot());
                 const QString quoted = QString::fromStdString(adb::shellQuote(trashRoot.toStdString()));
                 const QString probe = transport.shell(QStringLiteral("test -d %1 || exit 3").arg(quoted));
                 if (probe.isEmpty()) {
                     swept = sweepRemoteSyncTrash(trashRoot, tuning.quarantineDays, startedAt,
-                                                 [this, serial](const QString& folder) {
-                                                     return listRemoteFolder(m_adb, serial, folder);
-                                                 },
-                                                 transport);
+                                                 listerFor(pair.right.serial), transport);
                 } else if (probe != QLatin1String(kNoTrashExit)) {
                     swept.problem = probe;
+                }
+                if (leftPhone) {
+                    const QString leftTrashRoot = remoteOf(pair.left.path, syncTrashRoot());
+                    const QString leftQuoted =
+                        QString::fromStdString(adb::shellQuote(leftTrashRoot.toStdString()));
+                    const QString leftProbe =
+                        transport.shellLeft(QStringLiteral("test -d %1 || exit 3").arg(leftQuoted));
+                    SyncTransport leftSweeper = transport;
+                    leftSweeper.removeRemote = transport.removeLeft;
+                    if (leftProbe.isEmpty()) {
+                        const SyncTrashSweep leftSwept = sweepRemoteSyncTrash(
+                            leftTrashRoot, tuning.quarantineDays, startedAt, listerFor(pair.left.serial),
+                            leftSweeper);
+                        swept.removed += leftSwept.removed;
+                        if (!leftSwept.problem.isEmpty()) {
+                            swept.problem = swept.problem.isEmpty()
+                                                ? leftSwept.problem
+                                                : swept.problem + QStringLiteral("; ") + leftSwept.problem;
+                        }
+                    } else if (leftProbe != QLatin1String(kNoTrashExit)) {
+                        swept.problem = swept.problem.isEmpty()
+                                            ? leftProbe
+                                            : swept.problem + QStringLiteral("; ") + leftProbe;
+                    }
                 }
             }
 
@@ -1398,8 +1513,12 @@ void FolderSyncService::previewPairOnWorker(const Job& job)
     QVariantMap out;
     out.insert(QStringLiteral("pairId"), pair.id);
     out.insert(QStringLiteral("pairName"), pair.name);
-    out.insert(QStringLiteral("local"), pair.local);
-    out.insert(QStringLiteral("remote"), pair.remote);
+    out.insert(QStringLiteral("local"), pair.left.path);
+    out.insert(QStringLiteral("remote"), pair.right.path);
+    out.insert(QStringLiteral("leftKind"), syncEndpointKindName(pair.left.kind));
+    out.insert(QStringLiteral("leftSerial"), pair.left.serial);
+    out.insert(QStringLiteral("rightKind"), syncEndpointKindName(pair.right.kind));
+    out.insert(QStringLiteral("rightSerial"), pair.right.serial);
     QVariantList items;
     QVariantMap counts;
     QString problem;
@@ -1408,17 +1527,23 @@ void FolderSyncService::previewPairOnWorker(const Job& job)
     QString baselineProblem;
     bool truncated = false;
 
-    const std::filesystem::path localRoot(pair.local.toStdWString());
+    const bool leftPhone = pair.left.kind == SyncEndpointKind::Phone;
+    const std::filesystem::path localRoot =
+        leftPhone ? workFolder(pair.id) : std::filesystem::path(pair.left.path.toStdWString());
     std::error_code error;
-    if (!std::filesystem::is_directory(localRoot, error)) {
+    if (!leftPhone && !std::filesystem::is_directory(localRoot, error)) {
         problem = tr("the local folder is missing");
     }
     if (problem.isEmpty()) {
-        const SyncScanResult local = scanLocalFolder(localRoot, pair);
-        const QString serial = pair.serial;
-        const SyncScanResult remote = scanRemoteFolder(pair.remote, pair, [this, serial](const QString& folder) {
-            return listRemoteFolder(m_adb, serial, folder);
-        });
+        const auto listerFor = [this](const QString& serial) {
+            return [this, serial](const QString& folder) {
+                return listRemoteFolder(m_adb, serial, folder);
+            };
+        };
+        const SyncScanResult local = leftPhone
+                                         ? scanRemoteFolder(pair.left.path, pair, listerFor(pair.left.serial))
+                                         : scanLocalFolder(localRoot, pair);
+        const SyncScanResult remote = scanRemoteFolder(pair.right.path, pair, listerFor(pair.right.serial));
         if (!local.ok()) {
             problem = local.problem;
         } else if (!remote.ok()) {
@@ -1625,9 +1750,9 @@ void FolderSyncService::compareOnWorker(const Job& job)
         return;
     }
 
-    // The comparison program wants two files on this computer, so the phone's copy comes down beside
-    // the pair's own folder: same relative path flattened into a name, so two files with the same
-    // name in two folders do not overwrite each other.
+    // The comparison program wants two files on this computer, so every phone copy comes down into
+    // the scratch folder beside the pair's own folder: same relative path flattened into a name, so
+    // two files with the same name in two folders do not overwrite each other.
     const std::filesystem::path scratch = m_data / "folder-sync" / "compare" / pair.id.toStdString();
     std::error_code error;
     std::filesystem::create_directories(scratch, error);
@@ -1637,15 +1762,28 @@ void FolderSyncService::compareOnWorker(const Job& job)
     }
     QString flat = job.rel;
     flat.replace(u'/', u'_');
+
+    QString localPath;
+    if (pair.left.kind == SyncEndpointKind::Local) {
+        localPath = pair.left.path + u'/' + job.rel;
+    } else {
+        localPath = text(scratch / (flat + QStringLiteral(".left")).toStdWString());
+        const SyncTransport leftTransport = makeAdbSyncTransport(m_adb, pair.left.serial);
+        const QString pulledLeft = leftTransport.pull(pair.left.path + u'/' + job.rel, localPath, std::stop_token{});
+        if (!pulledLeft.isEmpty()) {
+            report(pulledLeft);
+            return;
+        }
+    }
+
     const QString copy = text(scratch / flat.toStdWString());
-    const QString remotePath = pair.remote + u'/' + job.rel;
-    const SyncTransport transport = makeAdbSyncTransport(m_adb, pair.serial);
+    const QString remotePath = pair.right.path + u'/' + job.rel;
+    const SyncTransport transport = makeAdbSyncTransport(m_adb, pair.right.serial);
     const QString pulled = transport.pull(remotePath, copy, std::stop_token{});
     if (!pulled.isEmpty()) {
         report(pulled);
         return;
     }
-    const QString localPath = pair.local + u'/' + job.rel;
     if (!QProcess::startDetached(tool, {localPath, copy})) {
         report(tr("the comparison program did not start"));
     }

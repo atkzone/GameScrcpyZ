@@ -40,6 +40,7 @@ Item {
     }
 
     readonly property string detailSerial: page.pairField(page.detailId, "serial", "")
+    readonly property bool detailLeftPhone: page.pairField(page.detailId, "leftKind", "local") === "phone"
 
     // The rules as separate lines, which is what the chips show and what a click takes back off.
     // A '#' line is a note to the reader, so it is not something to remove.
@@ -145,9 +146,9 @@ Item {
     function conflictLabel(name) {
         switch (name) {
         case "local-wins":
-            return qsTr("This computer wins")
+            return page.detailLeftPhone ? qsTr("The left side wins") : qsTr("This computer wins")
         case "remote-wins":
-            return qsTr("The phone wins")
+            return page.detailLeftPhone ? qsTr("The right side wins") : qsTr("The phone wins")
         case "newer-wins":
             return qsTr("Newer wins")
         default:
@@ -497,7 +498,12 @@ Item {
                                     Layout.fillWidth: true
                                     textFormat: Text.PlainText
                                     text: rowItem.modelData.enabled
-                                          ? DeviceManager.deviceName(rowItem.modelData.serial) + " · "
+                                          ? (rowItem.modelData.leftKind === "phone"
+                                             ? DeviceManager.deviceName(rowItem.modelData.leftSerial)
+                                               + "  →  "
+                                               + DeviceManager.deviceName(rowItem.modelData.serial)
+                                             : DeviceManager.deviceName(rowItem.modelData.serial))
+                                            + " · "
                                             + page.directionLabel(rowItem.modelData.direction)
                                           : qsTr("Switched off")
                                     color: Theme.colors.textTertiary
@@ -579,7 +585,13 @@ Item {
                             if (page.indexOf(page.detailId) < 0)
                                 return ""
                             const pair = page.rows[page.indexOf(page.detailId)]
-                            return pair.local + "  →  " + pair.remote
+                            const left = pair.leftKind === "phone"
+                                         ? DeviceManager.deviceName(pair.leftSerial) + " · " + pair.leftPath
+                                         : pair.leftPath
+                            const right = pair.rightKind === "phone"
+                                          ? DeviceManager.deviceName(pair.rightSerial) + " · " + pair.rightPath
+                                          : pair.rightPath
+                            return left + "  →  " + right
                         }
                         color: Theme.colors.textSecondary
                         font.pixelSize: Theme.type.caption.size
@@ -593,7 +605,7 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Theme.space.sm
-                        visible: page.indexOf(page.detailId) >= 0
+                        visible: page.indexOf(page.detailId) >= 0 && !page.detailLeftPhone
 
                         Text {
                             Layout.minimumWidth: 0

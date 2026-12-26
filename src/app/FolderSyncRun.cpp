@@ -81,15 +81,19 @@ bool overwritesLocal(const SyncRunContext& context, const QString& rel)
 // Park the copy a run is about to overwrite, if the pair asked for versioning. Returns empty on
 // success (or when versioning is off), a readable reason otherwise. The parked copy lives under the
 // sync folder's versions tree, which is ignored by the scan, so it never travels.
-QString parkLocalVersion(const SyncRunContext& context, const QString& rel)
+QString parkLeftVersion(const SyncRunContext& context, const QString& rel, const SyncTransport& transport,
+                        std::stop_token stop)
 {
-    const std::filesystem::path source = localOf(context.localRoot, rel);
     const std::filesystem::path target = localOf(context.localRoot, syncVersionPath(rel, context.now));
     std::error_code error;
     std::filesystem::create_directories(target.parent_path(), error);
     if (error) {
         return QStringLiteral("cannot park the old version: %1").arg(QString::fromStdString(error.message()));
     }
+    if (context.pair.left.kind == SyncEndpointKind::Phone) {
+        return transport.pullLeft(remoteOf(context.pair.left.path, rel), pathText(target), stop);
+    }
+    const std::filesystem::path source = localOf(context.localRoot, rel);
     std::filesystem::copy_file(source, target, std::filesystem::copy_options::overwrite_existing, error);
     if (error) {
         return QStringLiteral("cannot park the old version: %1").arg(QString::fromStdString(error.message()));
@@ -97,8 +101,8 @@ QString parkLocalVersion(const SyncRunContext& context, const QString& rel)
     return QString();
 }
 
-// The phone's copy of a file a Push is about to overwrite. Pulled into the versions tree so the old
-// phone copy survives too, not just the local one.
+// The right phone's copy of a file a Push is about to overwrite. Pulled into the versions tree so the
+// old phone copy survives too, not just the other side's.
 QString parkRemoteVersion(const SyncRunContext& context, const QString& rel, const SyncTransport& transport,
                           std::stop_token stop)
 {
@@ -108,7 +112,7 @@ QString parkRemoteVersion(const SyncRunContext& context, const QString& rel, con
     if (error) {
         return QStringLiteral("cannot park the old version: %1").arg(QString::fromStdString(error.message()));
     }
-    return transport.pull(remoteOf(context.pair.remote, rel), pathText(target), stop);
+    return transport.pull(remoteOf(context.pair.right.path, rel), pathText(target), stop);
 }
 
 // The plan already decided to skip; the report still has to say why, in words a person can read.
@@ -158,11 +162,11 @@ bool waitForUnlock(const std::filesystem::path& path, int retries)
     return !localFileBusy(path);
 }
 
-bool applyRemoteAttributes(const SyncTransport& transport, const QString& remotePath, const SyncEntry& entry,
-                           QString* problem)
+bool applyPhoneAttributes(const std::function<QString(const QString&)>& shell, const QString& remotePath,
+                          const SyncEntry& entry, QString* problem)
 {
     const std::int32_t mode = entry.mode != 0 ? entry.mode : (entry.directory ? 0755 : 0644);
-    const QString chmodProblem = transport.shell(syncChmodCommand(remotePath, mode));
+    const QString chmodProblem = shell(syncChmodCommand(remotePath, mode));
     if (!chmodProblem.isEmpty()) {
         if (problem != nullptr) {
             *problem = chmodProblem;
@@ -172,7 +176,7 @@ bool applyRemoteAttributes(const SyncTransport& transport, const QString& remote
     if (entry.mtime <= 0) {
         return true;
     }
-    const QString touchProblem = transport.shell(syncTouchCommand(remotePath, entry.mtime));
+    const QString touchProblem = shell(syncTouchCommand(remotePath, entry.mtime));
     if (!touchProblem.isEmpty()) {
         if (problem != nullptr) {
             *problem = touchProblem;
@@ -180,6 +184,12 @@ bool applyRemoteAttributes(const SyncTransport& transport, const QString& remote
         return false;
     }
     return true;
+}
+
+bool applyRemoteAttributes(const SyncTransport& transport, const QString& remotePath, const SyncEntry& entry,
+                           QString* problem)
+{
+    return applyPhoneAttributes(transport.shell, remotePath, entry, problem);
 }
 
 bool applyLocalAttributes(const std::filesystem::path& path, const SyncEntry& entry, QString* problem)
@@ -296,6 +306,11 @@ bool SyncTransport::complete() const noexcept
     return push && pull && shell && makeRemoteFolder && removeRemote && renameRemote;
 }
 
+bool SyncTransport::completeLeft() const noexcept
+{
+    return pushLeft && pullLeft && shellLeft && makeLeftFolder && removeLeft && renameLeft && !stagingRoot.empty();
+}
+
 SyncCounts countSyncItems(const std::vector<SyncRunItem>& items)
 {
     SyncCounts counts;
@@ -354,15 +369,100 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
                               const SyncTransport& transport, std::stop_token stop)
 {
     SyncRunResult result;
+    const bool leftPhone = context.pair.left.kind == SyncEndpointKind::Phone;
+    if (context.pair.right.kind != SyncEndpointKind::Phone) {
+        result.problem = QStringLiteral("the right folder is not on a phone");
+        return result;
+    }
     if (!transport.complete()) {
         result.problem = QStringLiteral("the phone side is not connected");
         return result;
     }
+    if (leftPhone && !transport.completeLeft()) {
+        result.problem = QStringLiteral("the left phone is not connected");
+        return result;
+    }
     std::error_code rootError;
-    if (!std::filesystem::is_directory(context.localRoot, rootError)) {
+    if (!leftPhone && !std::filesystem::is_directory(context.localRoot, rootError)) {
         result.problem = QStringLiteral("local folder is missing");
         return result;
     }
+
+    const QString leftRoot = leftPhone ? context.pair.left.path : QString();
+    const QString rightRoot = context.pair.right.path;
+    const std::filesystem::path stagingRoot = transport.stagingRoot;
+
+    const auto leftFullOf = [&](const QString& rel) -> QString {
+        return leftPhone ? remoteOf(leftRoot, rel) : pathText(localOf(context.localRoot, rel));
+    };
+    const auto rightFullOf = [&](const QString& rel) -> QString {
+        return remoteOf(rightRoot, rel);
+    };
+
+    int stageSeq = 0;
+    const auto freshStage = [&]() -> std::filesystem::path {
+        std::error_code ignored;
+        std::filesystem::create_directories(stagingRoot, ignored);
+        return stagingRoot / (L"stage-" + std::to_wstring(++stageSeq));
+    };
+    const auto transferLeftToRight = [&](const QString& source, const QString& target,
+                                         std::stop_token stop) -> QString {
+        if (!leftPhone) {
+            return transport.push(source, target, stop);
+        }
+        // Two phones cannot be copied between directly: pull the file to the staging folder first,
+        // push it to the other phone, then drop the local copy.
+        const std::filesystem::path stage = freshStage();
+        QString problem = transport.pullLeft(source, pathText(stage), stop);
+        if (problem.isEmpty()) {
+            problem = transport.push(pathText(stage), target, stop);
+        }
+        std::error_code ignored;
+        std::filesystem::remove(stage, ignored);
+        return problem;
+    };
+    const auto transferRightToLeft = [&](const QString& source, const QString& target,
+                                         std::stop_token stop) -> QString {
+        if (!leftPhone) {
+            return transport.pull(source, target, stop);
+        }
+        const std::filesystem::path stage = freshStage();
+        QString problem = transport.pull(source, pathText(stage), stop);
+        if (problem.isEmpty()) {
+            problem = transport.pushLeft(pathText(stage), target, stop);
+        }
+        std::error_code ignored;
+        std::filesystem::remove(stage, ignored);
+        return problem;
+    };
+    const auto makeLeftFolder = [&](const QString& path) -> QString {
+        if (leftPhone) {
+            return transport.makeLeftFolder(path);
+        }
+        std::error_code error;
+        std::filesystem::create_directories(std::filesystem::path(path.toStdWString()), error);
+        if (error) {
+            return QStringLiteral("cannot create folder: %1").arg(QString::fromStdString(error.message()));
+        }
+        return QString();
+    };
+    const auto removeLeft = [&](const QString& path) -> QString {
+        if (leftPhone) {
+            return transport.removeLeft(path);
+        }
+        std::error_code error;
+        std::filesystem::remove_all(std::filesystem::path(path.toStdWString()), error);
+        if (error) {
+            return QStringLiteral("cannot delete: %1").arg(QString::fromStdString(error.message()));
+        }
+        return QString();
+    };
+    const auto applyLeftAttributes = [&](const QString& path, const SyncEntry& entry, QString* detail) -> bool {
+        if (leftPhone) {
+            return applyPhoneAttributes(transport.shellLeft, path, entry, detail);
+        }
+        return applyLocalAttributes(std::filesystem::path(path.toStdWString()), entry, detail);
+    };
 
     // Folders go in before their children, and go out after them: removing a folder first would take
     // the children with it and leave their steps talking about paths that no longer exist.
@@ -388,20 +488,17 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
     // so setting it earlier would simply be undone.
     struct PendingAttribute {
         std::size_t item = 0;
-        bool remote = false;
-        QString remotePath;
-        std::filesystem::path localPath;
+        bool left = false;
+        QString path;
         SyncEntry entry;
     };
     std::vector<PendingAttribute> pending;
 
-    const auto notePending = [&pending, &result](const SyncEntry& entry, const QString& remotePath,
-                                                const std::filesystem::path& localPath, bool remote) {
+    const auto notePending = [&pending, &result](const SyncEntry& entry, const QString& path, bool left) {
         PendingAttribute each;
         each.item = result.items.size();
-        each.remote = remote;
-        each.remotePath = remotePath;
-        each.localPath = localPath;
+        each.left = left;
+        each.path = path;
         each.entry = entry;
         pending.push_back(each);
     };
@@ -429,7 +526,8 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
         const SyncEntry* here = lookup(context.local, step->rel);
         const SyncEntry* there = lookup(context.remote, step->rel);
         const bool directory = (here != nullptr && here->directory) || (there != nullptr && there->directory);
-        const QString remotePath = remoteOf(context.pair.remote, step->rel);
+        const QString rightPath = rightFullOf(step->rel);
+        const QString leftPath = leftFullOf(step->rel);
         const std::filesystem::path localPath = localOf(context.localRoot, step->rel);
 
         switch (step->action) {
@@ -441,24 +539,24 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
 
         case SyncAction::Push: {
             if (directory) {
-                const QString problem = transport.makeRemoteFolder(remotePath);
+                const QString problem = transport.makeRemoteFolder(rightPath);
                 if (!problem.isEmpty()) {
                     item.outcome = SyncOutcome::Failed;
                     item.detail = problem;
                     break;
                 }
                 if (context.pair.preserveAttributes && here != nullptr) {
-                    notePending(*here, remotePath, {}, true);
+                    notePending(*here, rightPath, false);
                 }
                 break;
             }
-            if (!waitForUnlock(localPath, context.lockRetries)) {
+            if (!leftPhone && !waitForUnlock(localPath, context.lockRetries)) {
                 item.outcome = SyncOutcome::Locked;
                 item.detail = QStringLiteral("open in another program");
                 break;
             }
-            // A Push over a copy the phone already holds is the one overwrite that would lose the
-            // phone's version; park it first when the pair keeps versions.
+            // A Push over a copy the right phone already holds is the one overwrite that would lose
+            // its version; park it first when the pair keeps versions.
             if (overwritesRemote(context, step->rel)) {
                 const QString parked = parkRemoteVersion(context, step->rel, transport, stop);
                 if (!parked.isEmpty()) {
@@ -467,7 +565,7 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
                     break;
                 }
             }
-            const QString problem = transport.push(pathText(localPath), remotePath, stop);
+            const QString problem = transferLeftToRight(leftPath, rightPath, stop);
             if (!problem.isEmpty()) {
                 item.outcome = SyncOutcome::Failed;
                 item.detail = problem;
@@ -475,7 +573,7 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
             }
             if (context.pair.preserveAttributes && here != nullptr) {
                 QString detail;
-                if (!applyRemoteAttributes(transport, remotePath, *here, &detail)) {
+                if (!applyRemoteAttributes(transport, rightPath, *here, &detail)) {
                     item.attributeSkipped = true;
                     item.detail = detail;
                 }
@@ -486,34 +584,37 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
         case SyncAction::Pull: {
             std::error_code error;
             if (directory) {
-                std::filesystem::create_directories(localPath, error);
-                if (error) {
+                const QString problem = makeLeftFolder(leftPath);
+                if (!problem.isEmpty()) {
                     item.outcome = SyncOutcome::Failed;
-                    item.detail = QStringLiteral("cannot create folder: %1").arg(QString::fromStdString(error.message()));
+                    item.detail = problem;
                     break;
                 }
                 if (context.pair.preserveAttributes && there != nullptr) {
-                    notePending(*there, {}, localPath, false);
+                    notePending(*there, leftPath, true);
                 }
                 break;
             }
-            std::filesystem::create_directories(localPath.parent_path(), error);
-            if (error) {
-                item.outcome = SyncOutcome::Failed;
-                item.detail = QStringLiteral("cannot create folder: %1").arg(QString::fromStdString(error.message()));
-                break;
+            if (!leftPhone) {
+                std::filesystem::create_directories(localPath.parent_path(), error);
+                if (error) {
+                    item.outcome = SyncOutcome::Failed;
+                    item.detail =
+                        QStringLiteral("cannot create folder: %1").arg(QString::fromStdString(error.message()));
+                    break;
+                }
             }
-            // A Pull over a copy this computer already holds loses the local version; park it first
-            // when the pair keeps versions.
+            // A Pull over a copy this side already holds loses that copy; park it first when the
+            // pair keeps versions.
             if (overwritesLocal(context, step->rel)) {
-                const QString parked = parkLocalVersion(context, step->rel);
+                const QString parked = parkLeftVersion(context, step->rel, transport, stop);
                 if (!parked.isEmpty()) {
                     item.outcome = SyncOutcome::Failed;
                     item.detail = parked;
                     break;
                 }
             }
-            const QString problem = transport.pull(remotePath, pathText(localPath), stop);
+            const QString problem = transferRightToLeft(rightPath, leftPath, stop);
             if (!problem.isEmpty()) {
                 item.outcome = SyncOutcome::Failed;
                 item.detail = problem;
@@ -521,7 +622,7 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
             }
             if (context.pair.preserveAttributes && there != nullptr) {
                 QString detail;
-                if (!applyLocalAttributes(localPath, *there, &detail)) {
+                if (!applyLeftAttributes(leftPath, *there, &detail)) {
                     item.attributeSkipped = true;
                     item.detail = detail;
                 }
@@ -536,25 +637,30 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
                 item.detail = QStringLiteral("both sides are folders");
                 break;
             }
-            // Both copies survive: the phone's version is pulled to a conflict name next to the file,
-            // and this computer's version takes the original name on both sides. One run then ends in
-            // agreement instead of leaving the pair to fight over the name on every later run.
+            // Both copies survive: the right phone's version is kept under a conflict name next to
+            // the file on the left, and the left's version takes the original name on both sides.
+            // One run then ends in agreement instead of leaving the pair to fight over the name on
+            // every later run.
             const QString spareRel = syncConflictName(step->rel, QStringLiteral("remote"), context.now);
-            const std::filesystem::path sparePath = localOf(context.localRoot, spareRel);
-            std::error_code error;
-            std::filesystem::create_directories(sparePath.parent_path(), error);
-            if (error) {
-                item.outcome = SyncOutcome::Failed;
-                item.detail = QStringLiteral("cannot create folder: %1").arg(QString::fromStdString(error.message()));
-                break;
+            const QString sparePath = leftPhone ? remoteOf(leftRoot, spareRel)
+                                                : pathText(localOf(context.localRoot, spareRel));
+            if (!leftPhone) {
+                std::error_code error;
+                std::filesystem::create_directories(localOf(context.localRoot, spareRel).parent_path(), error);
+                if (error) {
+                    item.outcome = SyncOutcome::Failed;
+                    item.detail =
+                        QStringLiteral("cannot create folder: %1").arg(QString::fromStdString(error.message()));
+                    break;
+                }
             }
-            QString problem = transport.pull(remotePath, pathText(sparePath), stop);
+            QString problem = transferRightToLeft(rightPath, sparePath, stop);
             if (!problem.isEmpty()) {
                 item.outcome = SyncOutcome::Failed;
                 item.detail = QStringLiteral("could not keep the phone's copy: %1").arg(problem);
                 break;
             }
-            problem = transport.push(pathText(localPath), remotePath, stop);
+            problem = transferLeftToRight(leftPath, rightPath, stop);
             if (!problem.isEmpty()) {
                 item.outcome = SyncOutcome::Failed;
                 item.detail = QStringLiteral("could not send this computer's copy: %1").arg(problem);
@@ -562,14 +668,14 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
             }
             if (context.pair.preserveAttributes && there != nullptr) {
                 QString detail;
-                if (!applyLocalAttributes(sparePath, *there, &detail)) {
+                if (!applyLeftAttributes(sparePath, *there, &detail)) {
                     item.attributeSkipped = true;
                     item.detail = detail;
                 }
             }
             if (context.pair.preserveAttributes && here != nullptr) {
                 QString detail;
-                if (!applyRemoteAttributes(transport, remotePath, *here, &detail)) {
+                if (!applyRemoteAttributes(transport, rightPath, *here, &detail)) {
                     item.attributeSkipped = true;
                     item.detail = detail;
                 }
@@ -578,18 +684,43 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
         }
 
         case SyncAction::QuarantineLocal: {
-            const std::filesystem::path target = localOf(context.localRoot, syncTrashPath(step->rel, context.now));
-            std::error_code error;
-            std::filesystem::create_directories(target.parent_path(), error);
-            if (error) {
-                item.outcome = SyncOutcome::Failed;
-                item.detail = QStringLiteral("cannot create trash folder: %1").arg(QString::fromStdString(error.message()));
+            const QString trashRel = syncTrashPath(step->rel, context.now);
+            const QString folder = parentOf(trashRel);
+            if (!folder.isEmpty()) {
+                const QString parentPath = leftPhone ? remoteOf(leftRoot, folder)
+                                                     : pathText(localOf(context.localRoot, folder));
+                const QString problem = makeLeftFolder(parentPath);
+                if (!problem.isEmpty()) {
+                    item.outcome = SyncOutcome::Failed;
+                    item.detail = problem;
+                    break;
+                }
+            }
+            if (leftPhone) {
+                const QString target = remoteOf(leftRoot, trashRel);
+                if (directory) {
+                    // Children moved first may already have created this folder on the phone, and
+                    // `mv` refuses an existing target; the empty shell goes first.
+                    const QString cleared = transport.removeLeft(target);
+                    if (!cleared.isEmpty()) {
+                        item.outcome = SyncOutcome::Failed;
+                        item.detail = cleared;
+                        break;
+                    }
+                }
+                const QString problem = transport.renameLeft(leftPath, target);
+                if (!problem.isEmpty()) {
+                    item.outcome = SyncOutcome::Failed;
+                    item.detail = problem;
+                }
                 break;
             }
+            const std::filesystem::path target = localOf(context.localRoot, trashRel);
+            std::error_code error;
             if (directory) {
-                // A folder's children were moved first, which already created the folder it is about to
-                // be moved into. `rename` refuses an existing target on Windows, and on POSIX `mv` would
-                // put the folder inside itself; the empty shell goes first.
+                // A folder's children were moved first, which already created the folder it is about
+                // to be moved into. `rename` refuses an existing target on Windows, and on POSIX `mv`
+                // would put the folder inside itself; the empty shell goes first.
                 std::filesystem::remove(target, error);
                 error.clear();
             }
@@ -602,11 +733,10 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
         }
 
         case SyncAction::DeleteLocal: {
-            std::error_code error;
-            std::filesystem::remove_all(localPath, error);
-            if (error) {
+            const QString problem = removeLeft(leftPath);
+            if (!problem.isEmpty()) {
                 item.outcome = SyncOutcome::Failed;
-                item.detail = QStringLiteral("cannot delete: %1").arg(QString::fromStdString(error.message()));
+                item.detail = problem;
             }
             break;
         }
@@ -615,14 +745,14 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
             const QString trashRel = syncTrashPath(step->rel, context.now);
             const QString folder = parentOf(trashRel);
             if (!folder.isEmpty()) {
-                const QString problem = transport.makeRemoteFolder(remoteOf(context.pair.remote, folder));
+                const QString problem = transport.makeRemoteFolder(remoteOf(rightRoot, folder));
                 if (!problem.isEmpty()) {
                     item.outcome = SyncOutcome::Failed;
                     item.detail = problem;
                     break;
                 }
             }
-            const QString problem = transport.renameRemote(remotePath, remoteOf(context.pair.remote, trashRel));
+            const QString problem = transport.renameRemote(rightPath, remoteOf(rightRoot, trashRel));
             if (!problem.isEmpty()) {
                 item.outcome = SyncOutcome::Failed;
                 item.detail = problem;
@@ -631,7 +761,7 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
         }
 
         case SyncAction::DeleteRemote: {
-            const QString problem = transport.removeRemote(remotePath);
+            const QString problem = transport.removeRemote(rightPath);
             if (!problem.isEmpty()) {
                 item.outcome = SyncOutcome::Failed;
                 item.detail = problem;
@@ -648,9 +778,8 @@ SyncRunResult executeSyncPlan(const SyncRunContext& context, const std::vector<S
 
     for (const PendingAttribute& each : pending) {
         QString detail;
-        const bool applied = each.remote
-                                 ? applyRemoteAttributes(transport, each.remotePath, each.entry, &detail)
-                                 : applyLocalAttributes(each.localPath, each.entry, &detail);
+        const bool applied = each.left ? applyLeftAttributes(each.path, each.entry, &detail)
+                                       : applyRemoteAttributes(transport, each.path, each.entry, &detail);
         if (!applied && each.item < result.items.size()) {
             SyncRunItem& item = result.items[each.item];
             item.attributeSkipped = true;

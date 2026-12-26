@@ -84,6 +84,11 @@ public:
     // Returns an empty string when the pair was added, or the reason it was not.
     Q_INVOKABLE QString addPair(const QString& local, const QString& remote, const QString& name,
                                 const QString& serial);
+    // Adds a pair with both sides spelled out. `leftKind` is "phone" for the left phone (leftSerial
+    // names it), anything else is this computer's local folder. The right side is always a phone.
+    Q_INVOKABLE QString addPairEndpoints(const QString& leftKind, const QString& leftSerial,
+                                         const QString& leftPath, const QString& rightSerial,
+                                         const QString& rightPath, const QString& name);
     Q_INVOKABLE void removePair(const QString& id);
     Q_INVOKABLE void setPairEnabled(const QString& id, bool enabled);
     Q_INVOKABLE void setPairDirection(const QString& id, const QString& direction);
@@ -127,6 +132,10 @@ public:
     // folder-wide deletion on the next run.
     Q_INVOKABLE QString updatePairTarget(const QString& id, const QString& name, const QString& local,
                                          const QString& remote, const QString& serial);
+    Q_INVOKABLE QString updatePairTargetEndpoints(const QString& id, const QString& name,
+                                                  const QString& leftKind, const QString& leftSerial,
+                                                  const QString& leftPath, const QString& rightSerial,
+                                                  const QString& rightPath);
     // A copy of the pair under its own id, switched off so nothing runs twice by accident, and with a
     // name that can be told apart in the list. Returns the new id, or empty when there was nothing to
     // copy.
@@ -237,6 +246,9 @@ private:
     [[nodiscard]] std::filesystem::path configFile() const;
     [[nodiscard]] std::filesystem::path stateFile(const QString& pairId) const;
     [[nodiscard]] std::filesystem::path logFolder() const;
+    // A stable local folder for a pair whose left side is a phone: holds the run lock, parked
+    // versions and the staging files a phone-to-phone copy goes through.
+    [[nodiscard]] std::filesystem::path workFolder(const QString& pairId) const;
 
     const adb::AdbClient m_adb;
     const std::filesystem::path m_data;

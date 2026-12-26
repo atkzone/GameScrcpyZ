@@ -75,4 +75,15 @@ SyncTransport makeAdbSyncTransport(adb::AdbClient client, QString serial)
     return transport;
 }
 
+void attachLeftAdbSyncTransport(SyncTransport& transport, adb::AdbClient client, QString serial)
+{
+    SyncTransport left = makeAdbSyncTransport(std::move(client), std::move(serial));
+    transport.pushLeft = std::move(left.push);
+    transport.pullLeft = std::move(left.pull);
+    transport.shellLeft = std::move(left.shell);
+    transport.makeLeftFolder = std::move(left.makeRemoteFolder);
+    transport.removeLeft = std::move(left.removeRemote);
+    transport.renameLeft = std::move(left.renameRemote);
+}
+
 }

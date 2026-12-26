@@ -8350,6 +8350,18 @@
         <source>Change…</source>
         <translation>更改…</translation>
     </message>
+    <message>
+        <source>Left folder</source>
+        <translation>左侧文件夹</translation>
+    </message>
+    <message>
+        <source>Right folder</source>
+        <translation>右侧文件夹</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>本机</translation>
+    </message>
 </context>
 <context>
     <name>FolderSyncPage</name>
@@ -8761,6 +8773,14 @@
         <source>Run every ticked pair, one after another, without stopping at each plan</source>
         <translation>把勾上的组一个接一个跑完，不在每一组的计划上停下来</translation>
     </message>
+    <message>
+        <source>The left side wins</source>
+        <translation>左侧胜出</translation>
+    </message>
+    <message>
+        <source>The right side wins</source>
+        <translation>右侧胜出</translation>
+    </message>
 </context>
 <context>
     <name>FolderSyncPreview</name>
@@ -8953,6 +8973,22 @@
     <message>
         <source>Click an action to decide about that file alone, or pick rows with Ctrl and Shift to decide about several at once. Nothing is copied or removed until Run this plan.</source>
         <translation>点某一行的动作，只改这一个文件；按住 Ctrl 或 Shift 选中多行，可以一次改一批。点“运行这个计划”之前，什么都不会被复制或删除。</translation>
+    </message>
+    <message>
+        <source>Copy to the right</source>
+        <translation>复制到右侧</translation>
+    </message>
+    <message>
+        <source>Copy to the left</source>
+        <translation>复制到左侧</translation>
+    </message>
+    <message>
+        <source>Delete on the left</source>
+        <translation>删除左侧</translation>
+    </message>
+    <message>
+        <source>Delete on the right</source>
+        <translation>删除右侧</translation>
     </message>
 </context>
 <context>
@@ -24936,6 +24972,14 @@
     <message>
         <source>the comparison program did not start</source>
         <translation>比较程序没能启动</translation>
+    </message>
+    <message>
+        <source>the two folders are the same</source>
+        <translation>两个文件夹相同</translation>
+    </message>
+    <message>
+        <source>the left phone is not connected</source>
+        <translation>左侧手机没有连接</translation>
     </message>
 </context>
 <context>

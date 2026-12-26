@@ -63,7 +63,7 @@ SyncBatchPlan planDeviceSyncBatch(const FolderSyncConfig& config, const QString&
     }
     int matching = 0;
     for (const SyncPair& pair : config.pairs) {
-        if (pair.id.isEmpty() || pair.serial != serial) {
+        if (pair.id.isEmpty() || !syncPairTouchesPhone(pair, serial)) {
             continue;
         }
         ++matching;
